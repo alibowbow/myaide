@@ -16,6 +16,8 @@ import java.util.function.Supplier;
 final class KakaoDateSearch {
     interface Listener {
         void progress(int read, int matches);
+        /** Paging back toward the period by scrolling: the date last seen and how many pages so far. */
+        default void walking(LocalDate seen, int pages) {}
         void done(KakaoChatScreen.Result result, List<KakaoTextSearch.Hit> matches);
     }
     private final Supplier<KakaoChatScreen.Page> layout,visible;
@@ -26,7 +28,7 @@ final class KakaoDateSearch {
     private final KakaoChatScreen.Page origin;
     private final Handler main = new Handler(Looper.getMainLooper());
     private final List<KakaoTextSearch.Hit> hits = new ArrayList<>();
-    private int read, probes;
+    private int read, probes, pages;
     private LocalDate day;
     private boolean fromHere, jumped;
     KakaoDateSearch(Supplier<KakaoChatScreen.Page> layout, Supplier<KakaoChatScreen.Page> visible, BooleanSupplier active, BooleanSupplier stopped,
@@ -36,16 +38,45 @@ final class KakaoDateSearch {
     }
     void start(boolean fromHere) {
         this.fromHere = fromHere;
-        if (origin == null || origin.room().isBlank()) { unavailable(); return; }
+        // A room with no title is still this list in this window: sameRoom checks both (준의 기록: "방 이름 없음" ended it here).
+        if (origin == null) { unavailable(); return; }
         if (fromHere) {
             if (origin.dates().stream().noneMatch(java.util.Objects::nonNull)) { unavailable(); return; }
             scanCurrent(); return;
         }
         var info = origin.list().getCollectionInfo();
         if (info == null || info.getRowCount() < 1 || !origin.can(AccessibilityNodeInfo.AccessibilityAction.ACTION_SCROLL_TO_POSITION.getId())) {
+            // KakaoTalk on 준's phone gives no row positions ("위치 0"), only scrolling: page back to the period, then read forward.
+            if (origin.can(AccessibilityNodeInfo.ACTION_SCROLL_BACKWARD)) { walkBack(origin); return; }
             unavailable(); return;
         }
         seek(origin, 0, info.getRowCount());
+    }
+    private static LocalDate earliest(KakaoChatScreen.Page p) {
+        return p.dates().stream().filter(java.util.Objects::nonNull).findFirst().orElse(null);
+    }
+    /** Back a page at a time until the first date shown is at or before the period, or the room's beginning. */
+    private void walkBack(KakaoChatScreen.Page p) {
+        if (!active.getAsBoolean()) return;
+        if (stopped.getAsBoolean()) { finish(KakaoDeskLog.State.CANCEL, "중지"); return; }
+        LocalDate first = earliest(p);
+        listener.walking(first, pages);
+        if ((first != null && !first.isAfter(period.first())) || !p.can(AccessibilityNodeInfo.ACTION_SCROLL_BACKWARD)) { here(p); return; }
+        if (!p.scroll(AccessibilityNodeInfo.ACTION_SCROLL_BACKWARD)) { here(p); return; }
+        pages++;
+        settle(layout, p, 2, n -> {
+            if (n.messages().equals(p.messages())) { here(n); return; }   // The top: nothing older moved in.
+            walkBack(n);
+        });
+    }
+    /** Reads forward from the page the walk stopped on. The body is read only from here on. */
+    private void here(KakaoChatScreen.Page p) {
+        day = null;
+        if (p.dates().stream().noneMatch(java.util.Objects::nonNull)) { unavailable(); return; }
+        if (words == null) { scan(p, 0); return; }
+        var shown = visible.get();
+        if (!origin.sameRoom(shown)) { finish(KakaoDeskLog.State.MOVED, "채팅방을 확인하지 못했어요"); return; }
+        scan(shown, 0);
     }
     private void scanCurrent() {
         var page = words == null ? layout.get() : visible.get();
@@ -117,6 +148,7 @@ final class KakaoDateSearch {
                         finish(KakaoDeskLog.State.PARTIAL,"날짜 위치를 확인하지 못했어요");
                     },240);
                 }
+                else if (pages > 0) { jumped=true; finish(KakaoDeskLog.State.JUMPED,"날짜 위치로 이동했어요"); }
                 else finish(KakaoDeskLog.State.PARTIAL,"해당 날짜가 현재 화면에 있어요");
                 return;
             }

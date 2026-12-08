@@ -161,6 +161,18 @@ final class KakaoDeskTools {
             MAIN.post(() -> { end(lease); done.accept(ok,result); });
         },"kakao-phone-task").start();
     }
+    /** Why "카톡 연속 조작" ended unfinished, in this app's fixed words for the use log (never the AI's text or the screen). */
+    static String why(boolean ok, String outcome) {
+        if (ok || outcome == null) return "";
+        if (outcome.contains("중지")) return "중지";
+        if (outcome.startsWith("디시전이 다음 동작을")) return "디시전 멈춤";
+        if (outcome.contains("전송 결과를 확인할 수 없어요")) return "전송 확인 못 함";
+        if (outcome.contains("실행 결과를 확인할 수 없어요")) return "결과 확인 못 함";
+        if (outcome.contains("API 키")) return "키 없음";
+        if (outcome.contains("앞에 있을 때")) return "카톡이 앞에 없음";
+        if (dev.jun.gyeot.core.PhoneTools.claimsNoSuccess(outcome)) return "AI가 못 했다고 답함";
+        return "기타";
+    }
     static String runChat(String instruction,String literal,PhoneAgent.Model model,PhoneAgent.Tools tools,Runnable guard) throws Exception {
         // A populated draft or the original bubble can match a completion report while the promised send has yet to happen.
         String command=instruction.split("\\n입력할 정확한 문구:",2)[0].replace(literal,"");

@@ -31,8 +31,12 @@ final class KakaoChatScreen {
         Page(int window, String room, AccessibilityNodeInfo list, List<Message> messages, List<String> links, List<Photo> photos) {
             this(window, room, list, messages, links, photos, java.util.Collections.nCopies(messages.size(), null));
         }
+        /**
+         * Same window, same transcript list and the same title. With no title at all the list itself is the room: Kakao opens
+         * another room as another screen, so its list is another node (준의 기록: "방 이름 없음" stopped every read before).
+         */
         boolean sameRoom(Page other) {
-            return other != null && !room.isEmpty() && room.equals(other.room) && window == other.window && list.equals(other.list);
+            return other != null && room.equals(other.room) && window == other.window && list.equals(other.list);
         }
         boolean can(int action) {
             if (action==AccessibilityNodeInfo.ACTION_SCROLL_FORWARD || action==AccessibilityNodeInfo.ACTION_SCROLL_BACKWARD)
@@ -65,8 +69,23 @@ final class KakaoChatScreen {
         return top == null ? service.getRootInActiveWindow() : top.getRoot();
     }
     static final class Scan {
-        int nodes,lists,fields,texts,photos,cards,addresses; boolean transcript,roomNamed,web,ambiguous,forward,backward,indexed;
-        void clear() { nodes=lists=fields=texts=photos=cards=addresses=0; transcript=roomNamed=web=ambiguous=forward=backward=indexed=false; }
+        int nodes,lists,fields,texts,photos,cards,addresses; boolean transcript,roomNamed,roomGuessed,web,ambiguous,forward,backward,indexed;
+        /** KakaoTalk's own view id names (never text): the header, the lists and the controls in rows, for the next fix. */
+        final Set<String> headIds=new LinkedHashSet<>(), listIds=new LinkedHashSet<>(), tapIds=new LinkedHashSet<>();
+        void clear() {
+            nodes=lists=fields=texts=photos=cards=addresses=0; transcript=roomNamed=roomGuessed=web=ambiguous=forward=backward=indexed=false;
+            headIds.clear(); listIds.clear(); tapIds.clear();
+        }
+        void head(AccessibilityNodeInfo n) { add(headIds,n.getViewIdResourceName(),10); }
+        void list(AccessibilityNodeInfo n) {
+            String id=n.getViewIdResourceName();
+            add(listIds,id!=null?id:String.valueOf(n.getClassName()).replaceAll(".*[.$]","").toLowerCase(java.util.Locale.ROOT),6);
+        }
+        void tap(AccessibilityNodeInfo n) { add(tapIds,n.getViewIdResourceName(),10); }
+        private static void add(Set<String> into,String id,int most) {
+            String name=dev.jun.gyeot.core.KakaoRoomGuess.idName(id);
+            if (!name.isEmpty() && into.size()<most) into.add(name);
+        }
         void timeline(AccessibilityNodeInfo list,String room) {
             roomNamed=!room.isBlank(); transcript=list!=null;
             if (list!=null) {
@@ -92,6 +111,7 @@ final class KakaoChatScreen {
         List<Stamp> stamps = new ArrayList<>();
         var evidence=new java.util.HashMap<AccessibilityNodeInfo,Integer>();
         var photoLists=new java.util.IdentityHashMap<Photo,AccessibilityNodeInfo>();
+        var heads=new ArrayList<dev.jun.gyeot.core.KakaoRoomGuess.Text>();
         String room = root.getPaneTitle() == null ? "" : root.getPaneTitle().toString().strip(); boolean composer = false;
         Rect window = new Rect(); root.getBoundsInScreen(window);
         for (int scans = 0; !queue.isEmpty() && scans < 600; scans++) {
@@ -103,15 +123,23 @@ final class KakaoChatScreen {
             if (type.contains("WebView")) { if (scan!=null) scan.web=true; continue; }
             Rect at = new Rect(); n.getBoundsInScreen(at);
             AccessibilityNodeInfo list=KakaoTimeline.container(n,item.list());
-            if (list!=item.list() && scan!=null) scan.lists++;
+            if (list!=item.list() && scan!=null) { scan.lists++; scan.list(list); }
             if (list!=null && KakaoTimeline.auxiliary(list)) continue;
             if (KakaoChatPreview.replyDecoration(n.getViewIdResourceName())) continue;
             int row = item.row();
             if (list != null && n.getCollectionItemInfo() != null) row = n.getCollectionItemInfo().getRowIndex();
             String id = n.getViewIdResourceName();
-            if ((list != null && n.isHeading() && !KakaoChatPreview.messageId(id)) || (id != null && id.matches(".*/(?:chat_?|message_?|talk_?|item_?|tv_?|sticky_?|floating_?)?(?:date|date_text|date_divider|date_header|date_indicator|date_view|date_label|date_separator|day_header|date_indicator_text|date_indicator_text_view)"))) {
+            // A date divider by its id or heading, or any other row text that is a whole date line ("2024년 5월 17일 금요일"):
+            // KakaoPeriod.date never reads a date out of a sentence, and a message bubble is never a divider.
+            if ((list != null && n.isHeading() && !KakaoChatPreview.messageId(id)) || (id != null && id.matches(".*/(?:chat_?|message_?|talk_?|item_?|tv_?|sticky_?|floating_?)?(?:date|date_text|date_divider|date_header|date_indicator|date_view|date_label|date_separator|day_header|date_indicator_text|date_indicator_text_view)"))
+                    || (list != null && !KakaoChatPreview.messageId(id))) {
                 var tag = KakaoPeriod.date(n.getText() != null ? n.getText().toString() : String.valueOf(n.getContentDescription()));
                 if (tag != null && Rect.intersects(at, window)) stamps.add(new Stamp(list,at.top,tag));
+            }
+            if (list == null && !n.isEditable() && !at.isEmpty() && Rect.intersects(at, window) && at.centerY() < window.top + window.height() * 2 / 5) {
+                CharSequence words = n.getText();
+                if (words != null && words.length() > 0) heads.add(new dev.jun.gyeot.core.KakaoRoomGuess.Text(words.toString(), at.left, at.top, at.right, at.bottom));
+                if (scan != null && (words != null || n.isClickable())) scan.head(n);
             }
             if (list == null && (n.isEditable() || type.endsWith("EditText")) && !at.isEmpty() && at.centerY() >= window.centerY()) { composer = true; if (scan != null) scan.fields++; }
             String name=KakaoTimeline.roomName(n,window,list!=null);
@@ -149,6 +177,11 @@ final class KakaoChatScreen {
         AccessibilityNodeInfo messages=KakaoTimeline.best(evidence);
         if (scan!=null) { scan.timeline(messages,room); scan.ambiguous=messages==null && evidence.size()>1; }
         if (messages==null || (!composer && room.isBlank() && !KakaoTimeline.named(messages))) return null;
+        if (room.isBlank()) {
+            var box=new Rect(); messages.getBoundsInScreen(box);
+            room=dev.jun.gyeot.core.KakaoRoomGuess.pick(heads,box.left,box.top,box.right);
+            if (scan!=null) scan.roomGuessed=!room.isEmpty();
+        }
         bubbles.removeIf(b -> !messages.equals(b.list())); stamps.removeIf(stamp -> !messages.equals(stamp.list()));
         photos.removeIf(photo -> !messages.equals(photoLists.get(photo)));
         links.clear(); for (var bubble:bubbles) links.addAll(bubble.message().links());
@@ -223,7 +256,6 @@ final class KakaoChatScreen {
         void latest(Page p) {
             if (!active.getAsBoolean()) return;
             if (search != null && search.stop.getAsBoolean()) { finish(p, "중지"); return; }
-            if (p.room.isEmpty()) { found.addAll(p.messages); finish(p, "현재 보이는 메시지 · 방 이름 확인 불가"); return; }
             var collection = p.list.getCollectionInfo();
             int last = collection == null ? -1 : collection.getRowCount() - 1;
             boolean atEnd = last >= 0 && p.messages.get(p.messages.size() - 1).row() == last;
