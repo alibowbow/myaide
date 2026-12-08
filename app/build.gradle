@@ -124,8 +124,8 @@ android {
         // 0.4.800: 0.4.799와 같음(음성 대화도 음성조작처럼 앱이 먼저, 휴대폰 홈은 들퍼레 화면이 아님, 개발자 옵션 '최소 너비'를 말로, 잘못 들린 카톡 방 이름) · 0.4.799는 GitHub에서 시간에 민감한 퍼레 음성 테스트 하나로 떨어져 나가지 않음
         // 0.4.801: 디시전(Gemini·GPT·Liquid)이 앞 화면 그림도 받고 두 질문(무엇을·폰에 하는 말인지)으로 판단, 잘못 들린 이름은 소리로, 앱 150·컨트롤 60, 음성조작 규칙은 자르지 않고 짧게(5,022자), 최소 너비 확인은 설정의 숫자로, 차트 '켜줄래'도 명령
         // 0.4.802: 0.4.801과 같음 · 0.4.801은 APK를 묶다 Maven Central이 geckoview 파일에 429(요청이 너무 많음)를 돌려줘 나가지 않음
-        versionCode 827
-        versionName '0.4.802'
+        versionCode 828
+        versionName '0.4.803'
     }
     // The APK the phone installs is built from this type and re-signed with the pinned key (tools/build.py): never debuggable,
     // so a computer with USB debugging cannot run-as the app's files, attach a debugger to its keys or feed GeckoView a config
