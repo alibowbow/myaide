@@ -401,6 +401,9 @@ public class AdaptiveDecisionTests {
                 key != null && !key.isBlank());
         VoiceControlService.openrouterDecisionKey = s -> key;
         OpenRouterModels.poster = old.poster;
+        var account = OpenRouterModels.reader.apply("https://openrouter.ai/api/v1/key", key);
+        assertEquals("Android transport account check", 200, account.status());
+        assertNotNull("Android transport received an API key record", account.body().optJSONObject("data"));
         var url = OpenRouterCatalog.url(OpenRouterCatalog.DECISIONS, 0);
         var page = OpenRouterModels.reader.apply(url, "");
         assertEquals(200, page.status());
