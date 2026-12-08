@@ -1,0 +1,285 @@
+package dev.jun.gyeot;
+
+import android.app.Activity;
+import android.app.Dialog;
+import android.app.job.JobInfo;
+import android.app.job.JobScheduler;
+import android.content.Intent;
+import android.graphics.Bitmap;
+import android.graphics.Canvas;
+import android.os.Looper;
+import android.view.View;
+import android.widget.EditText;
+import android.widget.TextView;
+import dev.jun.gyeot.core.DecisionChoice;
+import dev.jun.gyeot.core.DecisionPicture;
+import dev.jun.gyeot.core.DecisionRegistry;
+import dev.jun.gyeot.core.DecisionStats;
+import dev.jun.gyeot.core.OpenRouterCatalog;
+import java.io.File;
+import java.io.FileOutputStream;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.List;
+import org.json.JSONArray;
+import org.json.JSONObject;
+import org.junit.After;
+import org.junit.Before;
+import org.junit.Test;
+import org.junit.runner.RunWith;
+import org.robolectric.Robolectric;
+import org.robolectric.RobolectricTestRunner;
+import org.robolectric.RuntimeEnvironment;
+import org.robolectric.annotation.Config;
+import org.robolectric.annotation.GraphicsMode;
+import org.robolectric.shadows.ShadowDialog;
+import static org.junit.Assert.*;
+import static org.robolectric.Shadows.shadowOf;
+
+/**
+ * 설정 → 음성 대화 · 조작 → 디시전 and OpenRouter's model list (준, 2026-12-08: Decision Intelligence Layer, OpenRouter 통합 및 AI
+ * 모델 자동 갱신). A fake OpenRouter answers the models API with the six decision models of OpenRouter's own docs (tools/fixtures/
+ * openrouter) and a chat model; openrouter.ai is never reached. The list is read (the three reads), kept, and kept as it was when
+ * a read fails; the job is set every 6 hours while the key is there and gone when 끔; the page shows the direct judges with the
+ * OpenRouter models, filters, OpenRouter 디시전's pick, this phone's own counts and last calls, and a model's menu pins it and
+ * makes it 음성조작's judge; a decision to OpenRouter carries the screen as an image_url part (none to a model that reads no
+ * images) and is counted. Phone and an unfolded Fold.
+ */
+@RunWith(RobolectricTestRunner.class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+@Config(sdk = 35, application = GyeotApp.class, qualifiers = PopupMenuTests.PHONE)
+public class DecisionCenterTests {
+    private final java.util.function.BiFunction<String, String, OpenRouterModels.Read> realReader = OpenRouterModels.reader;
+    private final java.util.function.BiFunction<String, JSONObject, OpenRouterModels.Read> realPoster = OpenRouterModels.poster;
+    private static AppStore store() { return ((GyeotApp) RuntimeEnvironment.getApplication()).store(); }
+    private static void idle() { shadowOf(Looper.getMainLooper()).idle(); }
+    private final List<String> read = new ArrayList<>();
+    private boolean down;
+
+    @Before public void fake() throws Exception {
+        JSONObject decisions = new JSONObject(fixture());
+        JSONObject chat = new JSONObject("{\"id\":\"meta/llama-5\",\"name\":\"Meta: Llama 5\",\"created\":1795000000,\"context_length\":131072,"
+            + "\"architecture\":{\"input_modalities\":[\"text\"],\"output_modalities\":[\"text\"]},\"pricing\":{\"prompt\":\"0\",\"completion\":\"0\"},\"endpoints\":[\"/api/v1/chat/completions\"]}");
+        JSONArray all = new JSONArray(); all.put(chat);
+        for (int i = 0; i < decisions.getJSONArray("data").length(); i++) all.put(decisions.getJSONArray("data").get(i));
+        JSONObject unavailable = new JSONObject().put("error", new JSONObject().put("message", "Service Unavailable"));
+        JSONObject none = new JSONObject().put("data", new JSONArray()).put("total_count", 0);
+        JSONObject every = new JSONObject().put("data", all).put("total_count", all.length());
+        OpenRouterModels.reader = (url, key) -> {
+            read.add(url);
+            if (down) return new OpenRouterModels.Read(503, unavailable);
+            if (url.contains("endpoints=/api/alpha/decisions")) return new OpenRouterModels.Read(200, decisions);
+            if (url.contains("endpoints=")) return new OpenRouterModels.Read(200, none);
+            return new OpenRouterModels.Read(200, every);
+        };
+    }
+    /** OpenRouter's docs sample (the tests run in app/, the build in the repository). */
+    static String fixture() throws Exception {
+        Path p = Path.of("../tools/fixtures/openrouter/models_decisions_image.json");
+        if (!Files.exists(p)) p = Path.of("tools/fixtures/openrouter/models_decisions_image.json");
+        return new String(Files.readAllBytes(p), StandardCharsets.UTF_8);
+    }
+    @After public void restore() {
+        OpenRouterModels.reader = realReader; OpenRouterModels.poster = realPoster;
+        RuntimeEnvironment.getApplication().getSharedPreferences("secret", 0).edit().remove(SecretStore.OPENROUTER).commit();
+        store().settings.edit().remove(VoiceControlService.JUDGE).remove(DecisionChoice.KEY).remove(OpenRouterModels.MODE).remove(OpenRouterModels.MODEL).remove(OpenRouterModels.SYNC_HOURS).commit();
+        store().openrouterModels.kept = OpenRouterCatalog.Kept.none();
+        DecisionPicture.forget();
+    }
+    private static void keyed() { RuntimeEnvironment.getApplication().getSharedPreferences("secret", 0).edit().putString(SecretStore.OPENROUTER, "iv:sealed").commit(); }
+
+    private static void settle(Activity a) {
+        View d = a.getWindow().getDecorView(); var m = d.getResources().getDisplayMetrics();
+        for (int i = 0; i < 3; i++) {
+            d.measure(View.MeasureSpec.makeMeasureSpec(m.widthPixels, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(m.heightPixels, View.MeasureSpec.EXACTLY));
+            d.layout(0, 0, d.getMeasuredWidth(), d.getMeasuredHeight()); idle();
+        }
+    }
+    private static View starts(View root, String start) { return PopupMenuTests.find(root, x -> x instanceof TextView t && x.isShown() && t.getText().toString().startsWith(start)); }
+    private static View has(View root, String part) { return PopupMenuTests.find(root, x -> x instanceof TextView t && x.isShown() && t.getText().toString().contains(part)); }
+    private static void click(View v) { while (!v.isClickable() && v.getParent() instanceof View p) v = p; assertTrue(v.performClick()); idle(); }
+    private static void shot(View v, String name) throws Exception {
+        Bitmap b = Bitmap.createBitmap(Math.max(1, v.getWidth()), Math.max(1, v.getHeight()), Bitmap.Config.ARGB_8888);
+        Canvas c = new Canvas(b); c.drawColor(Ui.BG); v.draw(c);
+        File dir = new File(System.getProperty("ui.output", "build/ui-verification")); dir.mkdirs();
+        try (FileOutputStream out = new FileOutputStream(new File(dir, name + ".png"))) { b.compress(Bitmap.CompressFormat.PNG, 100, out); }
+    }
+    private static void tall(Activity a, String name) throws Exception {
+        List<View> scrolls = new ArrayList<>();
+        PopupMenuTests.find(a.getWindow().getDecorView(), v -> { if (v instanceof android.widget.ScrollView && v.isShown()) scrolls.add(v); return false; });
+        View scroll = scrolls.stream().max(java.util.Comparator.comparingInt(View::getWidth)).orElse(null);
+        shot(scroll == null ? a.getWindow().getDecorView() : ((android.view.ViewGroup) scroll).getChildAt(0), name);
+    }
+    private static MainActivity page(String name) {
+        MainActivity a = Robolectric.buildActivity(MainActivity.class, new Intent().putExtra(MainActivity.SETTINGS_PAGE, name)).setup().get();
+        settle(a); return a;
+    }
+
+    private void center(String suffix) throws Exception {
+        AppStore store = store();
+        // Without an OpenRouter key: the three direct judges, 키 넣기, no calls yet.
+        MainActivity a = page(DecisionCenterUi.PAGE);
+        View decor = a.getWindow().getDecorView();
+        assertNotNull("음성조작's judge row", starts(decor, "음성조작"));
+        assertNotNull("폰 조작's row", starts(decor, "폰 조작 · 퍼레 반응"));
+        assertNotNull("OpenRouter's key first", starts(decor, "OpenRouter 키 넣기"));
+        assertNotNull("the direct three", starts(decor, "모델 3개"));
+        assertNotNull(starts(decor, "Gemini 디시전")); assertNotNull(starts(decor, "Liquid 디시전"));
+        tall(a, "decisions_empty" + suffix);
+
+        // The key and OpenRouter's list (the three reads).
+        keyed();
+        assertTrue("a good sync", store.openrouterModels.syncNow("시험"));
+        assertTrue("every model, the decision models and the extraction models read · " + read, read.stream().anyMatch(u -> u.contains("output_modalities=all&limit=1000"))
+            && read.stream().anyMatch(u -> u.contains("endpoints=/api/alpha/decisions")) && read.stream().anyMatch(u -> u.contains("endpoints=/api/alpha/extractions")));
+        assertEquals("seven models kept", 7, store.openrouterModels.kept.models().size());
+        assertEquals("six of them decision models", 6, store.openrouterModels.kept.decisions().size());
+        assertTrue("kept on the phone", new File(RuntimeEnvironment.getApplication().getFilesDir(), "openrouter/catalog.json").exists());
+        // This phone's own calls (as DecisionLog counts them): the last ones and the counts.
+        for (int i = 0; i < 3; i++) store.decisionLog.record(new DecisionStats.Call(System.currentTimeMillis() - 1000 + i, DecisionStats.VOICE_CONTROL, DecisionChoice.OPENROUTER,
+            "microsoft/microsoft-decision-1.1", "microsoft/microsoft-decision-1.1-20261117", "Microsoft", 700 + i * 100, true, "", 0.91, true, 0.00005));
+        store.decisionLog.flush();
+        a = page(DecisionCenterUi.PAGE); decor = a.getWindow().getDecorView();
+        assertNotNull("how it picks", starts(decor, "고르는 방식 · 자동"));
+        assertEquals("자동 picks Microsoft-Decision-1.1 (outside index 67.8 and the cheaper of its band)", "microsoft/microsoft-decision-1.1", store.openrouterModels.pick().id());
+        assertNotNull("the pick said", has(decor, "Microsoft-Decision-1.1 · 외부 지수 67.8"));
+        assertNotNull("every decision model in one list (three direct, Gemini's twin on its row, five more)", starts(decor, "모델 8개"));
+        assertNotNull("Gemini 디시전 with its OpenRouter path", has(decor, "OpenRouter도"));
+        assertNotNull("an OpenRouter-only model", starts(decor, "Bison 1"));
+        assertNotNull("this phone's own counts on its row", has(decor, "이 폰 3번 · 답 100%"));
+        assertNotNull("the last calls", has(decor, "음성조작 · OpenRouter · Microsoft-Decision-1.1"));
+        assertNotNull("the cost said", has(decor, "모델이 알려 준 비용"));
+        assertNull("no chat model among decision models", starts(decor, "Llama 5"));
+        tall(a, "decisions_keyed" + suffix);
+        // The filter: 무료 has none (every one has a price).
+        click(PopupMenuTests.text(decor, "무료"));
+        a = page(DecisionCenterUi.PAGE); decor = a.getWindow().getDecorView();
+        assertNotNull(starts(decor, "이 보기에 맞는 모델이 없어요"));
+        click(PopupMenuTests.text(decor, "전체"));
+
+        // A model's menu: pinned as OpenRouter 디시전's, then 음성조작's judge.
+        a = page(DecisionCenterUi.PAGE); decor = a.getWindow().getDecorView();
+        click(starts(decor, "HeyGen Decision"));
+        Dialog menu = ShadowDialog.getLatestDialog(); assertTrue("the model's menu", menu.isShowing()); View card = menu.getWindow().getDecorView();
+        shot(card, "decisions_model_menu" + suffix);
+        assertNotNull("test it (a paid model: its price said)", has(card, "테스트 · 화면 10개 · $0.07 / 100만 입력"));
+        click(PopupMenuTests.text(card, "음성조작에 OpenRouter 디시전"));
+        assertEquals(DecisionRegistry.PINNED, store.openrouterModels.mode());
+        assertEquals("heygen/heygen-decision-1", store.openrouterModels.pinned());
+        assertEquals("음성조작 judges with it", DecisionChoice.OPENROUTER, VoiceControlService.judging(store));
+        if (menu.isShowing()) menu.dismiss(); idle();
+        a = page(DecisionCenterUi.PAGE); decor = a.getWindow().getDecorView();
+        assertNotNull("the row says so", has(decor, "OpenRouter 디시전 · HeyGen Decision"));
+        // 폰 조작's menu lists OpenRouter 디시전.
+        click(starts(decor, "폰 조작 · 퍼레 반응"));
+        menu = ShadowDialog.getLatestDialog(); card = menu.getWindow().getDecorView();
+        View or = starts(card, "OpenRouter 디시전");
+        assertNotNull(or);
+        click(or);
+        assertTrue("폰 조작 on OpenRouter 디시전", Decisions.resolveQuiet(store).openrouter());
+        if (menu.isShowing()) menu.dismiss(); idle();
+
+        // OpenRouter's page: the list's section, and every model to browse.
+        a = page("openrouter"); decor = a.getWindow().getDecorView();
+        assertNotNull(starts(decor, "지금 새로 받기"));
+        assertNotNull("counted · " , has(decor, "7개 · 디시전 6 · 무료 1"));
+        assertNotNull(starts(decor, "자동 업데이트"));
+        assertNotNull(starts(decor, "새 무료 디시전 모델 자동 평가"));
+        assertNotNull(has(decor, "대화 1 · 디시전 6"));
+        tall(a, "openrouter_models" + suffix);
+        click(starts(decor, "모든 모델 보기"));
+        Dialog sheet = ShadowDialog.getLatestDialog(); assertTrue(sheet.isShowing());
+        View s = sheet.getWindow().getDecorView();
+        assertNotNull("the chat model too", starts(s, "Llama 5"));
+        EditText search = (EditText) PopupMenuTests.find(s, v -> v instanceof EditText);
+        search.setText("micro"); idle();
+        assertNotNull(starts(s, "Microsoft-Decision-1.1"));
+        assertNull("only what matches", starts(s, "Llama 5"));
+        sheet.dismiss(); idle();
+    }
+    @Test public void thePageOnAPhone() throws Exception { center(""); }
+    @Config(qualifiers = PopupMenuTests.FOLD)
+    @Test public void thePageOnAnUnfoldedFold() throws Exception { center("_fold"); }
+
+    /** A failed read keeps the last good list (with why); the job comes every 6 hours with the key, goes with 끔 or without it. */
+    @Test public void theListIsKeptAndSynced() throws Exception {
+        AppStore store = store(); android.content.Context c = RuntimeEnvironment.getApplication();
+        keyed();
+        assertTrue(store.openrouterModels.syncNow("시험"));
+        long good = store.openrouterModels.kept.syncedAt();
+        down = true;
+        assertFalse("a failed read", store.openrouterModels.syncNow("시험"));
+        assertEquals("the last good list kept", 7, store.openrouterModels.kept.models().size());
+        assertEquals("its time kept", good, store.openrouterModels.kept.syncedAt());
+        assertTrue("why kept · " + store.openrouterModels.kept.error(), store.openrouterModels.kept.error().contains("503"));
+        assertTrue("said in the line", DecisionCenterUi.syncLine(store.openrouterModels).contains("지난 목록 그대로"));
+        // Read back after the process: the same list.
+        OpenRouterModels again = new OpenRouterModels(store, c.getFilesDir(), () -> {});
+        java.lang.reflect.Method read = OpenRouterModels.class.getDeclaredMethod("read"); read.setAccessible(true); read.invoke(again);
+        assertEquals(7, again.kept.models().size());
+        // The job.
+        JobScheduler jobs = c.getSystemService(JobScheduler.class);
+        store.openrouterModels.schedule(c);
+        JobInfo job = jobs.getPendingJob(OpenRouterModels.JOB);
+        assertNotNull("set with the key", job);
+        assertTrue(job.isPeriodic());
+        assertEquals(6 * 3_600_000L, job.getIntervalMillis());
+        store.openrouterModels.hours(c, 24);
+        assertEquals(24 * 3_600_000L, jobs.getPendingJob(OpenRouterModels.JOB).getIntervalMillis());
+        store.openrouterModels.hours(c, 0);
+        assertNull("끔: no job", jobs.getPendingJob(OpenRouterModels.JOB));
+        store.openrouterModels.hours(c, 6);
+        assertNotNull(jobs.getPendingJob(OpenRouterModels.JOB));
+        RuntimeEnvironment.getApplication().getSharedPreferences("secret", 0).edit().remove(SecretStore.OPENROUTER).commit();
+        store.openrouterModels.schedule(c);
+        assertNull("no key: no job", jobs.getPendingJob(OpenRouterModels.JOB));
+    }
+
+    /** A decision to OpenRouter: the screen as an image_url part in state (never "images"), none to a model that reads no images; counted. */
+    @Test public void aDecisionCarriesThePictureAndIsCounted() throws Exception {
+        AppStore store = store();
+        keyed();
+        assertTrue(store.openrouterModels.syncNow("시험"));
+        List<JSONObject> sent = new ArrayList<>();
+        int[] status = {200};
+        JSONObject tooLarge = new JSONObject().put("error", new JSONObject().put("message", "Image too large"));
+        String answered = new JSONObject().put("model", "baseten/bison-1-20261120").put("answers", new JSONObject()
+            .put("next", new JSONObject().put("type", "choice").put("choice", "done").put("confidence", 0.8))).put("usage", new JSONObject().put("input_tokens", 900).put("output_tokens", 0).put("cost", 0.00009)).toString();
+        OpenRouterModels.poster = (key, request) -> {
+            sent.add(request);
+            if (status[0] != 200) { int st = status[0]; status[0] = 200; return new OpenRouterModels.Read(st, tooLarge); }
+            try { return new OpenRouterModels.Read(200, new JSONObject(answered)); } catch (Exception e) { throw new IllegalStateException(e); }
+        };
+        JSONObject body = DecisionPicture.with(dev.jun.gyeot.core.DecisionPhone.request("설정 열기", "", List.of(), new JSONObject().put("ok", true).put("app", "설정").put("snapshot_id", "s").put("elements", new JSONArray()),
+            java.util.Map.of("done", "Done")), "QUJDRA==");
+        dev.jun.gyeot.core.DecisionPhone.Client client = DecisionLog.watched(store, DecisionStats.PHONE, DecisionChoice.OPENROUTER, "baseten/bison-1", store.openrouterModels.client("sk-or-v1-test", "baseten/bison-1"));
+        JSONObject answer = client.decide(body);
+        assertEquals("done", answer.getJSONObject("answers").getJSONObject("next").optString("choice"));
+        JSONObject request = sent.get(0);
+        assertEquals("baseten/bison-1", request.optString("model"));
+        JSONArray state = request.getJSONArray("state");
+        assertEquals("image_url", state.getJSONObject(1).optString("type"));
+        assertTrue(state.getJSONObject(1).getJSONObject("image_url").optString("url").startsWith("data:image/jpeg;base64,"));
+        assertFalse(request.has("images"));
+        store.decisionLog.flush();
+        DecisionStats.Call c = store.decisionLog.calls().get(store.decisionLog.calls().size() - 1);
+        assertTrue(c.ok() && c.picture());
+        assertEquals("baseten/bison-1-20261120", c.served());
+        assertEquals(0.00009, c.cost(), 1e-12);
+        // A 413 with the picture: asked again at once without it (that model only).
+        status[0] = 413; sent.clear();
+        client.decide(body);
+        assertEquals("asked twice", 2, sent.size());
+        assertTrue("first with the picture", sent.get(0).opt("state") instanceof JSONArray);
+        assertTrue("then without", sent.get(1).opt("state") instanceof String);
+        // A model that reads no images is sent none.
+        OpenRouterCatalog.Model textOnly = OpenRouterCatalog.model(new JSONObject("{\"id\":\"inception/mercury-decide\",\"name\":\"Inception: Mercury Decide\",\"architecture\":{\"input_modalities\":[\"text\"],\"output_modalities\":[\"decisions\"]},\"pricing\":{\"prompt\":\"0.0000001\",\"completion\":\"0\"}}"));
+        List<OpenRouterCatalog.Model> more = new ArrayList<>(store.openrouterModels.kept.models()); more.add(textOnly);
+        store.openrouterModels.kept = OpenRouterCatalog.synced(store.openrouterModels.kept, more, System.currentTimeMillis());
+        sent.clear();
+        store.openrouterModels.client("sk-or-v1-test", "inception/mercury-decide").decide(body);
+        assertTrue("text only: no image part", sent.get(0).opt("state") instanceof String);
+    }
+}

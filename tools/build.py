@@ -919,6 +919,14 @@ if __name__ == '__main__':
     decisions.mkdir(parents=True, exist_ok=True)
     javac(['-encoding', 'UTF-8', '-d', decisions, '-cp', os.pathsep.join(map(str, jars)), '-sourcepath', ROOT / 'app/src/main/java', ROOT / 'tools/DecisionsRegression.java'])
     run(['java', '-ea', '-Dstdout.encoding=UTF-8', '-cp', os.pathsep.join(map(str, (decisions, *jars))), 'dev.jun.gyeot.core.DecisionsRegression'])
+    # OpenRouter 디시전 and the decision models' registry (core/OpenRouterDecisions, OpenRouterCatalog, DecisionRegistry, DecisionStats):
+    # requests with image_url parts in state (never a top-level images field), answers read with no confidence made up, OpenRouter's
+    # catalog from a real answer (tools/fixtures/openrouter), kinds, free by every price, paging, changes between syncs, the last
+    # good list kept, one row a model, OpenRouter 디시전's modes, and this phone's own counts.
+    openrouter_decisions = BUILD / 'openrouter-decisions-checks'
+    openrouter_decisions.mkdir(parents=True, exist_ok=True)
+    javac(['-encoding', 'UTF-8', '-d', openrouter_decisions, '-cp', os.pathsep.join(map(str, jars)), '-sourcepath', ROOT / 'app/src/main/java', ROOT / 'tools/OpenRouterDecisionsRegression.java'])
+    run(['java', '-ea', '-Dstdout.encoding=UTF-8', '-cp', os.pathsep.join(map(str, (openrouter_decisions, *jars))), 'dev.jun.gyeot.core.OpenRouterDecisionsRegression'])
     # 음성 대화's models (core/VoiceModels) by how they are paid for, every model a list offers (OpenAI's voice models, Grok's
     # chat and voice models, Gemini's Live models, NVIDIA's without a cap).
     voice_models = BUILD / 'voice-models-checks'

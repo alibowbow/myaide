@@ -240,6 +240,8 @@
         <service android:name=".SpareJob" android:exported="true" android:permission="android.permission.BIND_JOB_SERVICE" />
         <!-- 메타 레이더's own schedule (RadarJob: US sessions and after each close), kept apart from 예약 작업. -->
         <service android:name=".RadarJob" android:exported="true" android:permission="android.permission.BIND_JOB_SERVICE" />
+        <!-- OpenRouter's model list read again (OpenRouterJob: every 6 hours by default, with a network). -->
+        <service android:name=".OpenRouterJob" android:exported="true" android:permission="android.permission.BIND_JOB_SERVICE" />
         <!-- 업데이트 뒤 이어서 (RunningWork): after an update replaced the app (a protected broadcast only Android sends, to this
              app alone), its process starts and what the update cut goes on by itself, once, hosted by Going (dataSync, its
              notice goes when they end). Again: a notice's '다시 하기'. -->

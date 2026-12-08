@@ -198,7 +198,9 @@ final class VoiceControlUi {
         java.util.List<ModelPopover.Pick> picks = new java.util.ArrayList<>();
         for (DecisionModels.Judge j : DecisionModels.ALL) {
             boolean ok = VoiceControlService.judgeUsable(store, j), on = j.key().equals(inEffect);
-            picks.add(new ModelPopover.Pick(j.name(), ok ? "" : "키 필요", on, () -> {
+            // OpenRouter 디시전 says the model it uses (its mode picks it: 설정 → 디시전).
+            String note = ok ? (DecisionModels.OPENROUTER.equals(j.engine()) ? store.openrouterModels.pickName() : "") : DecisionModels.OPENROUTER.equals(j.engine()) && store.openrouter.connected() ? "모델 없음" : "키 필요";
+            picks.add(new ModelPopover.Pick(j.name(), note, on, () -> {
                 if (!VoiceControlService.judgeUsable(store, j)) { store.error(j.need()); openKey(activity, store, j); return; }
                 if (j.key().equals(VoiceControlService.judging(store))) return;
                 VoiceControlService.judge(store, j.key()); told.run();
@@ -227,6 +229,11 @@ final class VoiceControlUi {
         try {
             if (WorkBook.OPENAI.equals(judge.engine())) OpenAiApiUi.keySheet(activity, new Ui(activity), store);
             else if (DecisionModels.LIQUID.equals(judge.engine())) LiquidUi.keySheet(activity, new Ui(activity), store);
+            // OpenRouter 디시전: the key sheet, or (key there, no model yet) the 디시전 page where its model and list are.
+            else if (DecisionModels.OPENROUTER.equals(judge.engine())) {
+                if (!store.openrouter.connected()) OpenRouterUi.keySheet(activity, new Ui(activity), store);
+                else activity.startActivity(new Intent(activity, MainActivity.class).putExtra(MainActivity.SETTINGS_PAGE, DecisionCenterUi.PAGE));
+            }
             else activity.startActivity(new Intent(activity, MainActivity.class).putExtra(MainActivity.SETTINGS_PAGE, "key"));
         } catch (RuntimeException ignored) { /* the line said what it needs */ }
     }

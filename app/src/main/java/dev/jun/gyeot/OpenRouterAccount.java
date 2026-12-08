@@ -23,6 +23,8 @@ final class OpenRouterAccount {
     volatile String notice = ""; volatile boolean busy, reading;
     /** The key's information as last read, why the last read failed, and a number that goes up whenever either changes. */
     volatile OpenRouterKey.Info info; volatile String why = ""; volatile int version; private volatile long readAt;
+    /** What follows a key saved (the model list read, its job set) and a key removed (the job gone): AppStore puts them. */
+    volatile Runnable afterSave, afterRemove;
     OpenRouterAccount(SecretStore secrets, Runnable changed) { this.secrets = secrets; this.changed = changed; }
 
     boolean connected() { return secrets.has(SecretStore.OPENROUTER); }
@@ -62,6 +64,7 @@ final class OpenRouterAccount {
                 OpenRouterKey.Info got = status == 200 ? OpenRouterKey.read(r.body()) : null;
                 info = got; why = got != null ? "" : OpenRouterKey.refusal(status, r == null ? null : r.body()); readAt = SystemClock.elapsedRealtime(); version++;
                 notice(got != null ? "연결됐어요 · 키를 확인했어요" : "키를 저장했어요 · 지금은 OpenRouter에 물어보지 못해서 다음에 이 페이지를 열 때 다시 확인해요");
+                Runnable then = afterSave; if (then != null) then.run();
             } catch (Exception e) { notice(e.getMessage() == null ? "키를 저장하지 못했어요." : e.getMessage()); }
             finally { busy = false; changed.run(); }
         });
@@ -90,6 +93,7 @@ final class OpenRouterAccount {
         try { secrets.put(SecretStore.OPENROUTER, ""); } catch (Exception ignored) {}
         info = null; why = ""; readAt = 0; version++;
         notice("");
+        Runnable then = afterRemove; if (then != null) then.run();
     }
     private void notice(String value) { notice = value; changed.run(); }
 }

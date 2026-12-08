@@ -27,7 +27,7 @@ final class Decisions {
     }
     /** What the choice comes to for a talk with this voice (null: no voice — 퍼레, 음성조작, a macro). */
     static DecisionChoice.Resolved resolve(AppStore store, RealtimeVoice.Kind voice) {
-        return DecisionChoice.resolve(chosen(store), voiceName(voice), geminiKey(store), GptDecisions.usable(store), controlGpt(store), store.liquid.connected());
+        return DecisionChoice.resolve(chosen(store), voiceName(voice), geminiKey(store), GptDecisions.usable(store), controlGpt(store), store.liquid.connected(), store.openrouterModels.ready());
     }
     /** The talk's voice as DecisionChoice names it: null is Gemini Live in a talk; for no talk use resolve(store, null) with talk false. */
     static String voiceName(RealtimeVoice.Kind voice) {
@@ -35,7 +35,7 @@ final class Decisions {
     }
     /** For work with no voice (퍼레's phone jobs, a macro): AUTO matches nothing but the keys. */
     static DecisionChoice.Resolved resolveQuiet(AppStore store) {
-        return DecisionChoice.resolve(chosen(store), "", geminiKey(store), GptDecisions.usable(store), controlGpt(store), store.liquid.connected());
+        return DecisionChoice.resolve(chosen(store), "", geminiKey(store), GptDecisions.usable(store), controlGpt(store), store.liquid.connected(), store.openrouterModels.ready());
     }
 
     static boolean geminiKey(AppStore store) { return store.secrets.hasKey() || store.secrets.hasWorkKey(); }
@@ -57,18 +57,24 @@ final class Decisions {
     /** The client for a resolved choice (null when it is off or its key cannot be read). surface: UsageLedger's, for GPT's bill. */
     static DecisionPhone.Client client(AppStore store, DecisionChoice.Resolved resolved, String surface, AtomicReference<Runnable> cancel) {
         if (resolved == null || !resolved.on()) return null;
+        // Every call counted on this phone (DecisionLog: the 디시전 page's 최근 판단 and 이 폰 결과).
+        String where = UsageLedger.VOICE.equals(surface) ? dev.jun.gyeot.core.DecisionStats.TALK : dev.jun.gyeot.core.DecisionStats.PHONE;
+        if (resolved.openrouter()) {
+            // OpenRouter 디시전 on 준's OpenRouter key, the model its mode picks (OpenRouterModels): the cost OpenRouter says is counted.
+            return store.openrouterModels.judge(where);
+        }
         if (resolved.liquid()) {
             // Liquid 디시전 on 준's Liquid key (its spending is on Liquid's console: the app does not count it).
             String key = store.liquid.key();
-            return key.isBlank() ? null : LiquidAccount.client(key, cancel);
+            return key.isBlank() ? null : DecisionLog.watched(store, where, DecisionChoice.LIQUID, dev.jun.gyeot.core.LiquidDecisions.MODEL, LiquidAccount.client(key, cancel));
         }
         if (resolved.gpt()) {
             String key = GptDecisions.key(store);
             if (key.isBlank()) return null;
-            return body -> counted(store, surface, GptDecisions.decide(key, body, cancel));
+            return DecisionLog.watched(store, where, DecisionChoice.GPT, dev.jun.gyeot.core.OpenAiDecisions.MODEL, body -> counted(store, surface, GptDecisions.decide(key, body, cancel)));
         }
         String key = geminiSecret(store);
-        return key.isBlank() ? null : GeminiDecisions.client(key, cancel);
+        return key.isBlank() ? null : DecisionLog.watched(store, where, DecisionChoice.GEMINI, DecisionPhone.MODEL, GeminiDecisions.client(key, cancel));
     }
     /** GPT 디시전 bills the input only (its output is free): what a decision used goes into OpenAI API's spending. */
     static JSONObject counted(AppStore store, String surface, JSONObject response) {

@@ -26,11 +26,17 @@ public final class DecisionModels {
      * the mode's AI (VoiceControlService.JUDGE) and this is no engine any list knows.
      */
     public static final String LIQUID = "liquid";
+    /**
+     * OpenRouter 디시전's place: OpenRouter is no AI of the app's either (here it only judges), and its model is whichever its
+     * mode picks from OpenRouter's catalog (DecisionRegistry, OpenRouterModels), so it is one judge, not one a model.
+     */
+    public static final String OPENROUTER = DecisionRegistry.OPENROUTER;
     /** Every judge, in the menu's order. */
     public static final List<Judge> ALL = List.of(
         new Judge(DecisionChoice.GEMINI, WorkBook.GEMINI, DecisionPhone.MODEL, "Gemini 디시전", "Gemini API 키가 필요해요"),
         new Judge(DecisionChoice.GPT, WorkBook.OPENAI, OpenAiDecisions.MODEL_ID, OpenAiDecisions.LABEL, "OpenAI API 키가 필요해요"),
-        new Judge(DecisionChoice.LIQUID, LIQUID, LiquidDecisions.MODEL_ID, LiquidDecisions.LABEL, "Liquid API 키가 필요해요 · 설정 → AI 연결 → Liquid AI"));
+        new Judge(DecisionChoice.LIQUID, LIQUID, LiquidDecisions.MODEL_ID, LiquidDecisions.LABEL, "Liquid API 키가 필요해요 · 설정 → AI 연결 → Liquid AI"),
+        new Judge(DecisionChoice.OPENROUTER, OPENROUTER, OpenRouterDecisions.MODEL_ID, OpenRouterDecisions.LABEL, "OpenRouter API 키와 디시전 모델 목록이 필요해요 · 설정 → AI 연결 → OpenRouter"));
 
     /** The judge of a key ("gemini", "gpt", "liquid"), or null (NONE, or a word it does not know). */
     public static Judge byKey(String key) {

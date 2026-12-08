@@ -14,9 +14,10 @@ package dev.jun.gyeot.core;
  */
 public final class DecisionChoice {
     public static final String KEY = "phoneDecision";
-    public static final String AUTO = "auto", GEMINI = "gemini", GPT = "gpt", LIQUID = "liquid", OFF = "off";
+    public static final String AUTO = "auto", GEMINI = "gemini", GPT = "gpt", LIQUID = "liquid", OPENROUTER = "openrouter", OFF = "off";
     /** LIQUID: Liquid AI's d1.3-ultra on 준's Liquid key (core/LiquidDecisions); like GPT, only when picked, never AUTO's. */
-    public static final String[] IDS = {AUTO, GEMINI, GPT, LIQUID, OFF};
+    /** OPENROUTER: OpenRouter 디시전 on 준's OpenRouter key, its model by its mode (DecisionRegistry); only when picked, never AUTO's. */
+    public static final String[] IDS = {AUTO, GEMINI, GPT, LIQUID, OPENROUTER, OFF};
     /** The voice a talk speaks with, for AUTO: "gemini" (Gemini Live), "gpt" (GPT-Live or GPT Realtime), "grok", "" (no voice: 퍼레, 음성조작). */
     public static final String VOICE_GEMINI = "gemini", VOICE_GPT = "gpt", VOICE_GROK = "grok";
 
@@ -25,6 +26,7 @@ public final class DecisionChoice {
         public boolean on() { return !OFF.equals(id); }
         public boolean gpt() { return GPT.equals(id); }
         public boolean liquid() { return LIQUID.equals(id); }
+        public boolean openrouter() { return OPENROUTER.equals(id); }
     }
     private DecisionChoice() {}
 
@@ -48,7 +50,14 @@ public final class DecisionChoice {
     }
     /** liquidKey: a Liquid AI key is saved. Liquid 디시전 without it goes to Gemini 디시전 when there is a Gemini key, else off. */
     public static Resolved resolve(String chosen, String voice, boolean geminiKey, boolean gptKey, boolean controlGpt, boolean liquidKey) {
+        return resolve(chosen, voice, geminiKey, gptKey, controlGpt, liquidKey, false);
+    }
+    /** openrouter: the OpenRouter key is saved and OpenRouter 디시전 has a model; without, as Liquid's: Gemini 디시전 with a Gemini key, else off. */
+    public static Resolved resolve(String chosen, String voice, boolean geminiKey, boolean gptKey, boolean controlGpt, boolean liquidKey, boolean openrouter) {
         switch (id(chosen)) {
+            case OPENROUTER:
+                if (openrouter) return new Resolved(OPENROUTER, "");
+                return geminiKey ? new Resolved(GEMINI, "OpenRouter 디시전을 못 써서 Gemini 디시전으로 해요") : new Resolved(OFF, "OpenRouter 디시전을 못 써서 디시전 없이 해요");
             case LIQUID:
                 if (liquidKey) return new Resolved(LIQUID, "");
                 return geminiKey ? new Resolved(GEMINI, "Liquid API 키가 없어 Gemini 디시전으로 해요") : new Resolved(OFF, "Liquid API 키가 없어 디시전 없이 해요");
@@ -73,6 +82,7 @@ public final class DecisionChoice {
             case GEMINI -> "Gemini 디시전";
             case GPT -> OpenAiDecisions.LABEL;
             case LIQUID -> LiquidDecisions.LABEL;
+            case OPENROUTER -> OpenRouterDecisions.LABEL;
             case OFF -> "끔";
             default -> "자동";
         };
@@ -83,6 +93,7 @@ public final class DecisionChoice {
             case GEMINI -> "Gemini 키로 · 무료 키는 하루 1만 번";
             case GPT -> "OpenAI API 키로 · 100만 토큰 입력 $0.10";
             case LIQUID -> "Liquid API 키로 · d1.3-ultra · 100만 토큰 입력 $0.042";
+            case OPENROUTER -> "OpenRouter 키로 · 모델은 설정 → 디시전에서";
             case OFF -> "대화 AI가 화면을 읽고 직접 눌러요 · 느려요";
             default -> "음성에 맞춰요 · GPT 음성은 GPT 디시전, 그 밖은 Gemini 디시전";
         };

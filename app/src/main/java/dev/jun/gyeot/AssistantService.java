@@ -5732,7 +5732,7 @@ public final class AssistantService extends Service {
         }
         phoneRun = run; voicePhoneAsk = request; voicePhoneHeard = userWords == null ? "" : userWords;
         PhoneAgent agent = phoneAgent;
-        String model = choice.gpt() ? dev.jun.gyeot.core.OpenAiDecisions.MODEL : choice.liquid() ? dev.jun.gyeot.core.LiquidDecisions.MODEL : dev.jun.gyeot.core.DecisionPhone.MODEL, clock = GeminiProtocol.clock(ZonedDateTime.now());
+        String model = choice.gpt() ? dev.jun.gyeot.core.OpenAiDecisions.MODEL : choice.liquid() ? dev.jun.gyeot.core.LiquidDecisions.MODEL : choice.openrouter() ? store.openrouterModels.pick().id() : dev.jun.gyeot.core.DecisionPhone.MODEL, clock = GeminiProtocol.clock(ZonedDateTime.now());
         // Decision's goal is the user's own words, with the voice model's summary of them; the text to type and the app come from its call.
         String phoneGoal = request + (voiceCall == null || voiceCall.optString("request").isBlank() ? "" : "\n(정리: " + voiceCall.optString("request").strip() + ")");
         phoneGoal = PhoneAgent.clip(phoneGoal);
@@ -5889,7 +5889,7 @@ public final class AssistantService extends Service {
                     && answer.startsWith(dev.jun.gyeot.core.DecisionPhone.HANDED_BACK) ? decision.handedBack() : null;
                 if (handedBack != null) {
                     result = dev.jun.gyeot.core.DecisionPhone.handedBackResult(handedBack);
-                    put(result, "provider", decisions ? (choice.gpt() ? "gpt_decision" : choice.liquid() ? "liquid_decision" : "gemini_decision") : "none");
+                    put(result, "provider", decisions ? (choice.gpt() ? "gpt_decision" : choice.liquid() ? "liquid_decision" : choice.openrouter() ? "openrouter_decision" : choice.openrouter() ? "openrouter_decision" : "gemini_decision") : "none");
                     if (refused.get() > 0) put(result, "not_done", lastRefusal[0].isBlank() ? PhoneTools.NOT_RUN : lastRefusal[0]);
                     store.phoneLog("↩ " + who + " 멈춤 · 이어 할 화면과 함께 돌려줌 · " + ((SystemClock.elapsedRealtime() - started) / 1000.0) + "초");
                 } else {

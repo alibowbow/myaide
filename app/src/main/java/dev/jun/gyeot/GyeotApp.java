@@ -72,6 +72,10 @@ public final class GyeotApp extends Application {
                 // 메타 레이더's schedule (RadarJob), once the user has started the radar: a job that is kept is left as it is
                 // (this process may have been started to run it, and setting it again would stop that run).
                 try { RadarJob.keep(this); } catch (RuntimeException ignored) {}
+                // Every decision call counted (DecisionLog), and OpenRouter's model list: its job as the settings say, and a sync now
+                // when the last good list is older than its interval (OpenRouterModels.started).
+                saved.decisionLog.load();
+                try { saved.openrouterModels.started(this); } catch (RuntimeException ignored) {}
             }, "media-index"); index.setDaemon(true); index.start();
         }
     }
