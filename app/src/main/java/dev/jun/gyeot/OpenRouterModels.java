@@ -6,7 +6,6 @@ import android.content.ComponentName;
 import android.content.Context;
 import android.content.SharedPreferences;
 import dev.jun.gyeot.core.DecisionBench;
-import dev.jun.gyeot.core.DecisionChoice;
 import dev.jun.gyeot.core.DecisionPhone;
 import dev.jun.gyeot.core.DecisionPicture;
 import dev.jun.gyeot.core.DecisionRegistry;
@@ -95,20 +94,17 @@ final class OpenRouterModels {
     }
 
     // ── OpenRouter 디시전 ─────────────────────────────────────────────────────────────────────────────────────────────────────
-    /** The direct judges whose key is there (their models are not picked through OpenRouter by itself). */
-    Set<String> direct() {
-        Set<String> out = new HashSet<>();
-        if (Decisions.geminiKey(store)) out.add(DecisionChoice.GEMINI);
-        if (GptDecisions.usable(store)) out.add(DecisionChoice.GPT);
-        if (store.liquid.connected()) out.add(DecisionChoice.LIQUID);
-        return out;
-    }
     /** The model OpenRouter 디시전 uses now (a picture goes with its calls: models that read images first). */
     DecisionRegistry.Pick pick() {
-        List<OpenRouterCatalog.Model> candidates = DecisionRegistry.candidates(kept.models(), direct());
-        if (DecisionRegistry.PINNED.equals(mode())) candidates = DecisionRegistry.candidates(kept.models(), Set.of());
+        List<OpenRouterCatalog.Model> candidates = DecisionRegistry.candidates(kept.models());
         return DecisionRegistry.pick(mode(), pinned(), candidates, DecisionStats.stats(store.decisionLog.calls(), 0), bench, true, verifiedOnly());
     }
+    /** What a mode (not PINNED) would pick now: 음성조작's menu shows it beside "앱이 고름". */
+    DecisionRegistry.Pick pickFor(String mode) {
+        return DecisionRegistry.pick(mode, "", DecisionRegistry.candidates(kept.models()), DecisionStats.stats(store.decisionLog.calls(), 0), bench, true, verifiedOnly());
+    }
+    /** The models OpenRouter 디시전 can use (never Gemini's, GPT's or Liquid's own: they go direct), the best known first. */
+    List<OpenRouterCatalog.Model> choices() { return DecisionRegistry.byQuality(DecisionRegistry.candidates(kept.models()), bench); }
     /** The picked model's short name for a row ("Microsoft-Decision-1.1"), "" none. */
     String pickName() {
         DecisionRegistry.Pick p = pick();
@@ -174,6 +170,8 @@ final class OpenRouterModels {
     // ── sync ──────────────────────────────────────────────────────────────────────────────────────────────────────────────────
     /** A sync in the background (why: 키를 넣어서, 앱 시작, 직접 …); one at a time. */
     void sync(String why) { net.execute(() -> syncNow(why)); }
+    /** Waits for the work queued before it (tests: a sync a screen started has ended before the next is asked). */
+    void drained() throws Exception { net.submit(() -> {}).get(10, java.util.concurrent.TimeUnit.SECONDS); }
     /** A sync on this thread (the job's): the three reads, paged; the last good list kept on a failure. */
     boolean syncNow(String why) {
         read();

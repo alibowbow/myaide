@@ -175,7 +175,7 @@ final class DecisionCenterUi {
         OpenRouterCatalog.Model m = r.openrouter();
         if (!r.direct().isEmpty()) {
             boolean usable = directUsable(r.direct());
-            parts.add((DecisionChoice.GEMINI.equals(r.direct()) ? "Gemini 키" : DecisionChoice.GPT.equals(r.direct()) ? "OpenAI API 키" : "Liquid 키") + (usable ? "" : "(없음)") + (m != null ? " · OpenRouter도" : ""));
+            parts.add((DecisionChoice.GEMINI.equals(r.direct()) ? "Gemini 키" : DecisionChoice.GPT.equals(r.direct()) ? "OpenAI API 키" : "Liquid 키") + (usable ? "" : "(없음)") + " · 직접 연결");
         } else parts.add(maker(r.maker()) + " · OpenRouter");
         if (m != null) {
             parts.add(OpenRouterCatalog.price(m));
@@ -310,7 +310,7 @@ final class DecisionCenterUi {
         }
         if (m != null && !m.gone()) {
             boolean pinnedHere = DecisionRegistry.PINNED.equals(models.mode()) && m.id().equals(models.pinned());
-            card.choice(r.direct().isEmpty() ? "OpenRouter 디시전으로 고정" : "OpenRouter로 이 모델 고정", pinnedHere, () -> {
+            card.choice("OpenRouter 디시전으로 고정", pinnedHere, () -> {
                 if (!store.openrouter.connected()) { OpenRouterUi.keySheet(activity, ui, store); return; }
                 models.choose(DecisionRegistry.PINNED, m.id()); redraw.run();
             });

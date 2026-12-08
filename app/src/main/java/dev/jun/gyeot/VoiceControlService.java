@@ -100,6 +100,11 @@ public final class VoiceControlService extends Service {
     /** The judge in effect, or null. */
     static dev.jun.gyeot.core.DecisionModels.Judge judgeNow(AppStore store) { return dev.jun.gyeot.core.DecisionModels.byKey(judging(store)); }
     static void judge(AppStore store, String key) { store.settings.edit().putString(JUDGE, dev.jun.gyeot.core.DecisionModels.key(key)).apply(); }
+    /** A judge's name as the button, the settings line and the bubble say it: OpenRouter 디시전 by the model it uses ("Jev 1.14"). */
+    static String judgeName(AppStore store, dev.jun.gyeot.core.DecisionModels.Judge judge) {
+        if (dev.jun.gyeot.core.DecisionModels.OPENROUTER.equals(judge.engine())) { String m = store.openrouterModels.pickName(); if (!m.isEmpty()) return m; }
+        return judge.name();
+    }
     static boolean liquidJudging(AppStore store) { return dev.jun.gyeot.core.DecisionChoice.LIQUID.equals(judging(store)); }
     static boolean aiAuto(AppStore store) { judgeChosen(store); return store.settings.getBoolean(AI_AUTO, true); }
     static void aiAuto(AppStore store, boolean on) { store.settings.edit().putBoolean(AI_AUTO, on).apply(); }
@@ -1856,7 +1861,7 @@ public final class VoiceControlService extends Service {
     /** Who judges, as the button and the bubble name it: the judge ("Liquid 디시전"), else the AI's model; "" none. */
     private String modelShort() {
         dev.jun.gyeot.core.DecisionModels.Judge judge = judgeNow(store);
-        if (judge != null) return judge.name();
+        if (judge != null) return judgeName(store, judge);
         try { String[] ai = ai(store, ScopedModels.voiceControl(store)); return ai[0].isEmpty() ? "" : shortName(ai[0], ai[1]); }
         catch (Exception unknown) { return ""; }
     }

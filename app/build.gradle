@@ -127,8 +127,9 @@ android {
         // 0.4.806: OpenRouter 디시전(넷째 디시전, 고르는 방식 여섯·이 폰 기록으로), OpenRouter 모델 목록 자동 갱신(6시간마다·실패하면 지난 목록), 설정 → 음성 대화 · 조작 → 디시전 페이지;
         // 실제 OpenRouter 목록으로 맞춤: 디시전은 디시전 API를 서비스하는 모델만(clairic 빼기), 요청당 가격도 가격, 0.4.805 빌드의 같은 ms 실패 줄
         // 0.4.809: 0.4.807(카톡 사진 분석)과 0.4.808(OpenRouter는 디시전에만)을 합친 판
-        versionCode 834
-        versionName '0.4.809'
+        // 0.4.810: 음성조작 메뉴에서 OpenRouter 디시전 모델을 하나씩 고르기, GPT·Gemini·Liquid 디시전은 직접 연결만
+        versionCode 835
+        versionName '0.4.810'
     }
     // The APK the phone installs is built from this type and re-signed with the pinned key (tools/build.py): never debuggable,
     // so a computer with USB debugging cannot run-as the app's files, attach a debugger to its keys or feed GeckoView a config

@@ -9,6 +9,8 @@ import android.widget.LinearLayout;
 import android.widget.TextView;
 import dev.jun.gyeot.core.VoiceControl;
 import dev.jun.gyeot.core.DecisionModels;
+import dev.jun.gyeot.core.DecisionRegistry;
+import dev.jun.gyeot.core.OpenRouterCatalog;
 import dev.jun.gyeot.core.WorkBook;
 
 /**
@@ -31,7 +33,7 @@ final class VoiceControlUi {
         String stt = VoiceControl.sttShort(store.settings.getString(VoiceControlService.STT, VoiceControl.STT_GEMINI));
         try {
             DecisionModels.Judge judge = VoiceControlService.judgeNow(store);
-            if (judge != null) return judge.name() + " · 받아쓰기 " + stt;
+            if (judge != null) return VoiceControlService.judgeName(store, judge) + " · 받아쓰기 " + stt;
             ScopedModels s = ScopedModels.voiceControl(store); String[] ai = VoiceControlService.ai(store, s);
             return (ai[0].isEmpty() ? "AI 고르기" : new TeamRoster(store, s).label(ai[0], ai[1])) + " · 받아쓰기 " + stt;
         } catch (Exception unavailable) { return "받아쓰기 " + stt; }
@@ -141,7 +143,7 @@ final class VoiceControlUi {
     private String[] parts() {
         try {
             DecisionModels.Judge judge = VoiceControlService.judgeNow(store);
-            if (judge != null) return new String[]{judge.name(), ""};
+            if (judge != null) return new String[]{VoiceControlService.judgeName(store, judge), ""};
             ScopedModels s = models(); String[] ai = VoiceControlService.ai(store, s); String engine = ai[0];
             if (engine.isEmpty()) return new String[]{"AI 고르기", ""};
             String id = ai[1]; TeamRoster roster = new TeamRoster(store, s);
@@ -198,6 +200,7 @@ final class VoiceControlUi {
         java.util.List<ModelPopover.Pick> picks = new java.util.ArrayList<>();
         for (DecisionModels.Judge j : DecisionModels.ALL) {
             boolean ok = VoiceControlService.judgeUsable(store, j), on = j.key().equals(inEffect);
+            if (DecisionModels.OPENROUTER.equals(j.engine())) { picks.add(openRouter(activity, store, j, on, told)); continue; }
             // OpenRouter 디시전 says the model it uses (its mode picks it: 설정 → 디시전).
             String note = ok ? (DecisionModels.OPENROUTER.equals(j.engine()) ? store.openrouterModels.pickName() : "") : DecisionModels.OPENROUTER.equals(j.engine()) && store.openrouter.connected() ? "모델 없음" : "키 필요";
             picks.add(new ModelPopover.Pick(j.name(), note, on, () -> {
@@ -221,6 +224,36 @@ final class VoiceControlUi {
             VoiceControlService.aiAuto(store, true); told.run();
         });
         return new ModelPopover.Front(head, picks, title, value, autoPick);
+    }
+    /**
+     * OpenRouter's decision models one by one (준: "음성조작에 open라우터 모델이 선택이 안돼", "기존에 우리가 쓰는 지피티 제미나이
+     * 리퀴드는 그걸 쓰고 나머지는 오픈라우터꺼 쓰기"): a row (›) whose side card has 앱이 고름 (the mode's pick) and every model
+     * OpenRouter 디시전 can use (never Gemini's, GPT's or Liquid's own), the best known first, each with its price; choosing one
+     * pins it and makes OpenRouter 디시전 the judge. No key: the key sheet. No list yet: it is fetched and the card says so.
+     */
+    private static ModelPopover.Pick openRouter(Activity activity, AppStore store, DecisionModels.Judge j, boolean on, Runnable told) {
+        OpenRouterModels models = store.openrouterModels;
+        if (!store.openrouter.connected()) return new ModelPopover.Pick("OpenRouter", "키 필요", false, () -> openKey(activity, store, j), java.util.List.of());
+        java.util.List<OpenRouterCatalog.Model> list = models.choices();
+        java.util.List<ModelPopover.Pick> side = new java.util.ArrayList<>();
+        if (list.isEmpty()) {
+            if (!models.syncing()) models.sync("음성조작 메뉴");
+            side.add(new ModelPopover.Pick("목록을 받는 중이에요", "잠시 뒤 다시 열어 주세요", false, () -> {}));
+            return new ModelPopover.Pick("OpenRouter", "목록 받는 중", false, null, side);
+        }
+        boolean pinned = DecisionRegistry.PINNED.equals(models.mode());
+        String mode = pinned ? DecisionRegistry.AUTO : models.mode();
+        DecisionRegistry.Pick auto = models.pickFor(mode);
+        side.add(new ModelPopover.Pick("앱이 고름 · " + DecisionRegistry.label(mode), auto.none() ? "없음" : auto.model() == null ? auto.id() : OpenRouterCatalog.shortName(auto.model()),
+            on && !pinned, () -> { models.choose(mode, null); VoiceControlService.judge(store, DecisionModels.OPENROUTER); told.run(); }));
+        for (OpenRouterCatalog.Model m : list) {
+            String detail = DecisionRegistry.shortPrice(m) + (m.takes("image") ? " · 그림" : "");
+            side.add(new ModelPopover.Pick(OpenRouterCatalog.shortName(m), detail, on && pinned && m.id().equals(models.pinned()), () -> {
+                models.choose(DecisionRegistry.PINNED, m.id()); VoiceControlService.judge(store, DecisionModels.OPENROUTER); told.run();
+            }));
+        }
+        String now = models.pickName();
+        return new ModelPopover.Pick("OpenRouter", on ? (now.isEmpty() ? "사용 중" : "사용 중 · " + now) : list.size() + "개", false, null, side);
     }
     /** Whether a judge can be used now: its AI's key is saved. */
     static boolean usable(AppStore store, DecisionModels.Judge judge) { return VoiceControlService.judgeUsable(store, judge); }

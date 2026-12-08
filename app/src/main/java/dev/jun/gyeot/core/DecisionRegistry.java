@@ -84,19 +84,34 @@ public final class DecisionRegistry {
     }
 
     /**
-     * The models OpenRouter 디시전 may pick by itself: decision models still listed, not an alias (a pinned build keeps its
-     * thresholds: OpenRouter's advice), and not one the app reaches directly with a key that is there (direct: the judges usable).
+     * The models OpenRouter 디시전 may use: decision models still listed, not an alias (a pinned build keeps its thresholds:
+     * OpenRouter's advice), and never one the app has its own judge for (준, 2026-12-09: "기존에 우리가 쓰는 지피티 제미나이 리퀴드는
+     * 그걸 쓰고 나머지는 오픈라우터꺼 쓰기": Gemini Decision 1, GPT-6 Luna Decisions and Liquid d1.3-ultra go only direct).
      */
-    public static List<OpenRouterCatalog.Model> candidates(List<OpenRouterCatalog.Model> catalog, Set<String> direct) {
+    public static List<OpenRouterCatalog.Model> candidates(List<OpenRouterCatalog.Model> catalog) {
         List<OpenRouterCatalog.Model> out = new ArrayList<>();
         for (OpenRouterCatalog.Model m : catalog) {
-            if (!m.decision() || m.gone() || m.alias()) continue;
-            String d = directOf(m.id());
-            if (!d.isEmpty() && direct != null && direct.contains(d)) continue;
+            if (!m.decision() || m.gone() || m.alias() || !directOf(m.id()).isEmpty()) continue;
             out.add(m);
         }
         return out;
     }
+    /**
+     * The candidates as a menu lists them: the best known first (this phone's test, else the outside index; unknown last), then the
+     * cheaper call, then the name.
+     */
+    public static List<OpenRouterCatalog.Model> byQuality(List<OpenRouterCatalog.Model> candidates, Map<String, Bench> bench) {
+        List<OpenRouterCatalog.Model> out = new ArrayList<>(candidates);
+        out.sort(Comparator.comparingDouble((OpenRouterCatalog.Model c) -> -quality(c, bench)).thenComparingDouble(DecisionRegistry::price)
+            .thenComparing(c -> c.name().toLowerCase(java.util.Locale.ROOT)));
+        return out;
+    }
+    /** A model's price as a menu row says it, short: "무료", "$0.042/M", "요청당 $0.001", "가격 모름". */
+    public static String shortPrice(OpenRouterCatalog.Model m) {
+        return OpenRouterCatalog.price(m).replace(" / 100만 입력", "/M");
+    }
+    /** What a pinned model that is one of the app's own judges says: it goes direct, never through OpenRouter. */
+    public static final String DIRECT_ONLY = "Gemini·GPT·Liquid 디시전은 직접 연결로 써요 · OpenRouter 모델을 골라 주세요";
 
     /** What OpenRouter 디시전 comes to: the model (null none) and why, in a short line. */
     public record Pick(OpenRouterCatalog.Model model, String id, String why) {
@@ -113,6 +128,7 @@ public final class DecisionRegistry {
         String m = mode(mode);
         if (PINNED.equals(m)) {
             if (pinned == null || pinned.isBlank()) return new Pick(null, "", "고른 모델이 없어요 · 모델을 골라 주세요");
+            if (!directOf(pinned).isEmpty()) return new Pick(null, "", DIRECT_ONLY);
             for (OpenRouterCatalog.Model c : candidates) if (c.id().equals(pinned)) return new Pick(c, pinned, "직접 고름");
             return new Pick(null, pinned, "직접 고름");
         }
@@ -148,7 +164,7 @@ public final class DecisionRegistry {
         return Double.isNaN(c.decisionIndex()) ? -1 : c.decisionIndex() / 100.0;
     }
     /** What a call costs for the order: its input tokens and any price a request (OpenRouterCatalog.perCall); unknown last. */
-    private static double price(OpenRouterCatalog.Model c) {
+    static double price(OpenRouterCatalog.Model c) {
         double v = OpenRouterCatalog.perCall(c, OpenRouterCatalog.CALL_TOKENS);
         return Double.isNaN(v) ? Double.MAX_VALUE : v;
     }
@@ -177,8 +193,8 @@ public final class DecisionRegistry {
         public boolean free() { return openrouter != null && openrouter.free(); }
     }
     /**
-     * The rows: the three direct judges first (each with its OpenRouter twin when the catalog has it), then OpenRouter's decision
-     * models still listed (aliases included, said so), the newest first.
+     * The rows: the three direct judges first (direct only: their OpenRouter twins are neither shown nor used), then OpenRouter's
+     * other decision models still listed (aliases included, said so), the newest first.
      */
     public static List<Row> rows(List<OpenRouterCatalog.Model> catalog) {
         List<Row> out = new ArrayList<>();
@@ -188,10 +204,10 @@ public final class DecisionRegistry {
             OpenRouterCatalog.Model twin = null;
             for (OpenRouterCatalog.Model m : catalog) if (m.decision() && !m.gone() && !m.alias() && d[0].equals(directOf(m.id()))) { twin = m; break; }
             if (twin != null) twins.add(twin.id());
-            out.add(new Row(d[0], d[1], d[2], d[0], twin));
+            out.add(new Row(d[0], d[1], d[2], d[0], null));
         }
         List<OpenRouterCatalog.Model> rest = new ArrayList<>();
-        for (OpenRouterCatalog.Model m : catalog) if (m.decision() && !twins.contains(m.id())) rest.add(m);
+        for (OpenRouterCatalog.Model m : catalog) if (m.decision() && !twins.contains(m.id()) && directOf(m.id()).isEmpty()) rest.add(m);
         rest.sort(Comparator.comparing((OpenRouterCatalog.Model m) -> m.gone()).thenComparingLong(m -> -m.created()).thenComparing(OpenRouterCatalog.Model::id));
         for (OpenRouterCatalog.Model m : rest) out.add(new Row(m.id(), OpenRouterCatalog.shortName(m), OpenRouterCatalog.maker(m.id()), "", m));
         return out;

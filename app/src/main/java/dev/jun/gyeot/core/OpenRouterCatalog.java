@@ -261,7 +261,7 @@ public final class OpenRouterCatalog {
     }
     public static String dollars(double v) {
         if (Double.isNaN(v)) return "";
-        double a = Math.abs(v);
+        double a = Math.round(Math.abs(v) * 1e9) / 1e9;  // 0.0000001 × 1,000,000 is 0.0999…: $0.10, not $0.1
         String s = a == 0 ? "0" : a >= 0.1 ? String.format(Locale.US, "%.2f", a) : new java.math.BigDecimal(a).round(new java.math.MathContext(2)).stripTrailingZeros().toPlainString();
         return (v < 0 ? "-$" : "$") + s;
     }

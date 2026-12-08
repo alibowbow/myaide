@@ -68,8 +68,14 @@ final class ModelPopover {
         card.setClipToOutline(true);
     }
 
-    /** One choice in a side card of this screen's own (extraSide): its name, a quiet detail, a check when it is the one. */
-    record Pick(String label, String detail, boolean on, Runnable action) {}
+    /**
+     * One choice in a side card of this screen's own (extraSide): its name, a quiet detail, a check when it is the one. On a
+     * Front's first page a pick with side picks is a row (›) that opens them in a side card (음성조작's OpenRouter models); with an
+     * empty side list it runs action instead (the key sheet when there is no key).
+     */
+    record Pick(String label, String detail, boolean on, Runnable action, List<Pick> side) {
+        Pick(String label, String detail, boolean on, Runnable action) { this(label, detail, on, action, null); }
+    }
     /** Rows of this screen's own under 모델 설정 (메타 레이더's 자동 and 실패하면): {title, value, on, action, picks or null}. */
     private final List<Object[]> extras = new java.util.ArrayList<>();
     /** A row that does one thing (a check when it is the one in effect); the menu closes. */
@@ -258,7 +264,18 @@ final class ModelPopover {
     private void frontPage() {
         card.removeAllViews();
         card.addView(caption(front.title()));
-        for (Pick p : front.picks()) card.addView(choice(p.label(), p.detail(), p.on(), () -> { dismiss(); p.action().run(); }));
+        for (Pick p : front.picks()) {
+            if (p.side() == null) { card.addView(choice(p.label(), p.detail(), p.on(), () -> { dismiss(); p.action().run(); })); continue; }
+            View[] sideRow = new View[1];
+            sideRow[0] = row(p.label(), p.detail(), true, () -> {
+                if (p.side().isEmpty()) { dismiss(); if (p.action() != null) p.action().run(); return; }
+                openSide(sideRow[0], box -> {
+                    box.addView(caption(p.label()));
+                    for (Pick q : p.side()) box.addView(row(q.label(), q.detail(), false, q.on(), () -> { dismiss(); q.action().run(); }));
+                });
+            });
+            card.addView(sideRow[0]);
+        }
         card.addView(divider());
         card.addView(row(front.aiTitle(), front.aiValue(), true, () -> { closeSide(); onAi = true; main(); }));
         resize();

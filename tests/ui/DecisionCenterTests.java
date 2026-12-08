@@ -12,6 +12,7 @@ import android.view.View;
 import android.widget.EditText;
 import android.widget.TextView;
 import dev.jun.gyeot.core.DecisionChoice;
+import dev.jun.gyeot.core.DecisionModels;
 import dev.jun.gyeot.core.DecisionPicture;
 import dev.jun.gyeot.core.DecisionRegistry;
 import dev.jun.gyeot.core.DecisionStats;
@@ -83,7 +84,8 @@ public class DecisionCenterTests {
         return new String(Files.readAllBytes(p), StandardCharsets.UTF_8);
     }
     /** A sync a page started on its own thread (net) has ended: a test's syncNow is never turned away by the one before. */
-    private static void settled() throws InterruptedException {
+    private static void settled() throws Exception {
+        store().openrouterModels.drained();
         for (int i = 0; i < 500 && store().openrouterModels.syncing(); i++) Thread.sleep(10);
     }
     @After public void restore() throws Exception {
@@ -153,7 +155,7 @@ public class DecisionCenterTests {
         assertEquals("자동 picks Microsoft-Decision-1.1 (outside index 67.8 and the cheaper of its band)", "microsoft/microsoft-decision-1.1", store.openrouterModels.pick().id());
         assertNotNull("the pick said", has(decor, "Microsoft-Decision-1.1 · 외부 지수 67.8"));
         assertNotNull("every decision model in one list (three direct, Gemini's twin on its row, five more)", starts(decor, "모델 8개"));
-        assertNotNull("Gemini 디시전 with its OpenRouter path", has(decor, "OpenRouter도"));
+        assertNull("Gemini 디시전 is direct only (its OpenRouter twin is not used)", has(decor, "OpenRouter도"));
         assertNotNull("an OpenRouter-only model", starts(decor, "Bison 1"));
         assertNotNull("this phone's own counts on its row", has(decor, "이 폰 3번 · 답 100%"));
         assertNotNull("the last calls", has(decor, "음성조작 · OpenRouter · Microsoft-Decision-1.1"));
@@ -210,12 +212,91 @@ public class DecisionCenterTests {
     @Config(qualifiers = PopupMenuTests.FOLD)
     @Test public void thePageOnAnUnfoldedFold() throws Exception { center("_fold"); }
 
+    private static View laidOut(android.widget.PopupWindow window) {
+        View card = window.getContentView();
+        card.measure(View.MeasureSpec.makeMeasureSpec(window.getWidth(), View.MeasureSpec.EXACTLY), View.MeasureSpec.UNSPECIFIED); card.layout(0, 0, card.getMeasuredWidth(), card.getMeasuredHeight());
+        return card;
+    }
+    private static View said(View root, String description) { return PopupMenuTests.find(root, v -> description.equals(String.valueOf(v.getContentDescription()))); }
+    private static android.widget.PopupWindow openControlMenu() {
+        MainActivity a = page("control");
+        View line = PopupMenuTests.find(a.getWindow().getDecorView(), v -> ModelLine.TAG.equals(v.getTag()) && v.isShown());
+        assertNotNull("음성조작's model line", line);
+        click(line);
+        return BrowserModelTests.latest();
+    }
+    /**
+     * 음성조작's menu picks OpenRouter's models one by one (준: "음성조작에 open라우터 모델이 선택이 안돼", "기존에 우리가 쓰는 지피티
+     * 제미나이 리퀴드는 그걸 쓰고 나머지는 오픈라우터꺼 쓰기"): the OpenRouter row opens a side card of every decision model but
+     * the app's own three (Gemini Decision 1 goes direct), and no chat model; one picked judges, by its name on the line.
+     */
+    private void voiceControl(String suffix) throws Exception {
+        AppStore store = store();
+        settled();
+        // No key: the row says 키 필요.
+        android.widget.PopupWindow menu = openControlMenu();
+        View card = laidOut(menu);
+        assertNotNull("OpenRouter on the judges' page, 키 필요", said(card, "OpenRouter, 키 필요"));
+        assertNotNull("the direct three", PopupMenuTests.text(card, "Gemini 디시전"));
+        menu.dismiss(); idle();
+        // The key, no list yet: it is fetched as the menu opens and the card says so.
+        keyed();
+        menu = openControlMenu(); card = laidOut(menu);
+        View row = said(card, "OpenRouter, 목록 받는 중");
+        assertNotNull("no list yet: 목록 받는 중", row);
+        click(row);
+        View side = laidOut(BrowserModelTests.latest());
+        assertNotNull("the side card says it", has(side, "목록을 받는 중이에요"));
+        menu.dismiss(); idle(); settled();
+        assertFalse("the list was fetched · " + read, store.openrouterModels.kept.models().isEmpty());
+        // The list: every OpenRouter decision model but Gemini's own, the best known first; no chat model.
+        menu = openControlMenu(); card = laidOut(menu);
+        row = said(card, "OpenRouter, 5개");
+        assertNotNull("five OpenRouter models (Gemini Decision 1 goes direct)", row);
+        click(row);
+        android.widget.PopupWindow sideWindow = BrowserModelTests.latest();
+        side = laidOut(sideWindow);
+        shot(side, "voice_control_openrouter" + suffix);
+        assertNotNull("앱이 고름 with what it picks", said(side, "앱이 고름 · 자동, Microsoft-Decision-1.1"));
+        assertNotNull(said(side, "Microsoft-Decision-1.1, $0.042/M · 그림"));
+        assertNotNull(said(side, "Bison 1, $0.10/M · 그림"));
+        assertNull("Gemini Decision 1 is Gemini 디시전's, never OpenRouter's", has(side, "Gemini Decision 1"));
+        assertNull("no chat model", has(side, "Llama 5"));
+        click(said(side, "Bison 1, $0.10/M · 그림"));
+        assertEquals("OpenRouter 디시전 judges", DecisionModels.OPENROUTER, VoiceControlService.judging(store));
+        assertEquals("Bison 1 pinned", "baseten/bison-1", store.openrouterModels.pinned());
+        assertEquals(DecisionRegistry.PINNED, store.openrouterModels.mode());
+        assertEquals("named by its model", "Bison 1", VoiceControlService.judgeName(store, VoiceControlService.judgeNow(store)));
+        assertTrue("the settings line names it · " + VoiceControlUi.summary(store), VoiceControlUi.summary(store).startsWith("Bison 1"));
+        if (menu.isShowing()) menu.dismiss(); idle();
+        // Opened again: the row says it, and the model in use is checked.
+        menu = openControlMenu(); card = laidOut(menu);
+        row = said(card, "OpenRouter, 사용 중 · Bison 1");
+        assertNotNull("사용 중 · Bison 1", row);
+        click(row);
+        side = laidOut(BrowserModelTests.latest());
+        assertNotNull("checked", said(side, "Bison 1, $0.10/M · 그림, 선택됨"));
+        // 앱이 고름 again: the mode's pick, still OpenRouter 디시전.
+        click(said(side, "앱이 고름 · 자동, Microsoft-Decision-1.1"));
+        assertEquals(DecisionRegistry.AUTO, store.openrouterModels.mode());
+        assertEquals("Microsoft-Decision-1.1", VoiceControlService.judgeName(store, VoiceControlService.judgeNow(store)));
+        if (menu.isShowing()) menu.dismiss(); idle();
+        // Gemini Decision 1 pinned by an older menu is not used through OpenRouter.
+        store.openrouterModels.choose(DecisionRegistry.PINNED, "google/gemini-decision-1");
+        assertTrue("a pinned twin: none", store.openrouterModels.pick().none());
+        assertEquals(DecisionRegistry.DIRECT_ONLY, store.openrouterModels.pick().why());
+    }
+    @Test public void voiceControlPicksOpenRouterModelsOnAPhone() throws Exception { voiceControl(""); }
+    @Config(qualifiers = PopupMenuTests.FOLD)
+    @Test public void voiceControlPicksOpenRouterModelsOnAnUnfoldedFold() throws Exception { voiceControl("_fold"); }
+
     /** A failed read keeps the last good list (with why); the job comes every 6 hours with the key, goes with 끔 or without it. */
     @Test public void theListIsKeptAndSynced() throws Exception {
         AppStore store = store(); android.content.Context c = RuntimeEnvironment.getApplication();
         settled();
         keyed();
-        assertTrue(store.openrouterModels.syncNow("시험"));
+        boolean first = store.openrouterModels.syncNow("시험");
+        assertTrue("a good sync · syncing " + store.openrouterModels.syncing() + " · " + store.openrouterModels.kept.error() + " · read " + read, first);
         long good = store.openrouterModels.kept.syncedAt();
         down = true;
         assertFalse("a failed read", store.openrouterModels.syncNow("시험"));
