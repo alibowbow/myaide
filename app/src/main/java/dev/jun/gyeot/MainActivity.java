@@ -568,7 +568,7 @@ public final class MainActivity extends Activity {
         hideMainChat();
         if(hostStarted)recoverLegacyWork();
         if (!shownPage.isEmpty()) pageScroll.put(shownPage, scroll.getScrollY());
-        grokBox = null; nimBox = null; openAiApiBox = null; usageBox = null; typecastUsageBox = null; typecastListRow = null; elevenLabsBox = null; liquidBox = null;
+        grokBox = null; nimBox = null; openAiApiBox = null; usageBox = null; typecastUsageBox = null; typecastListRow = null; elevenLabsBox = null; liquidBox = null; openRouterBox = null;
         // A search box keeps its focus when the page is drawn again (searchBox looks for this tag).
         View focused = getCurrentFocus();
         searchFocus = focused != null && focused.getTag() instanceof String key && key.startsWith("search:") ? key : "";
@@ -1532,6 +1532,7 @@ public final class MainActivity extends Activity {
         if (typecastUsageBox != null || typecastListRow != null) refreshTypecastUsage();
         if (elevenLabsBox != null) refreshElevenLabs();
         if (liquidBox != null) refreshLiquid();
+        if (openRouterBox != null) refreshOpenRouter();
         dev.jun.gyeot.core.UpdateCheck.Update update = store.updater.available;
         updateBanner.setText(update == null ? "" : "새 버전 " + update.version + "이 나왔어요 · 눌러서 업데이트 ›");
         updateBanner.setVisibility(update == null || tab == 2 ? View.GONE : View.VISIBLE);
@@ -1902,6 +1903,7 @@ public final class MainActivity extends Activity {
             case "typecast" -> pageTypecast();
             case "elevenlabs" -> { elevenLabsBox = ui.column(); add(elevenLabsBox, 16); lastElevenLabs = null; refreshElevenLabs(); }
             case "liquid" -> { liquidBox = ui.column(); add(liquidBox, 16); lastLiquid = null; refreshLiquid(); }
+            case "openrouter" -> { openRouterBox = ui.column(); add(openRouterBox, 16); lastOpenRouter = null; refreshOpenRouter(); }
             case OPENAI_API_PAGE -> { openAiApiBox = ui.column(); add(openAiApiBox, 16); lastOpenAiApi = ""; refreshOpenAiApi(); }
             case "antigravity" -> pageAntigravity();
             case "claude" -> pageClaude();
@@ -1983,7 +1985,7 @@ public final class MainActivity extends Activity {
         return page != null && !page.isEmpty() && SETTINGS_PAGES.contains(page) ? page : null;
     }
     /** Every settings page id; anything else opens the list. */
-    private static final java.util.Set<String> SETTINGS_PAGES = java.util.Set.of("", "key", "chatgpt", MainActivity.OPENAI_API_PAGE, "grok", "nim", "groq", "typecast", "elevenlabs", "liquid", "antigravity", "claude", "ai", "connectors", "voice",
+    private static final java.util.Set<String> SETTINGS_PAGES = java.util.Set.of("", "key", "chatgpt", MainActivity.OPENAI_API_PAGE, "grok", "nim", "groq", "typecast", "elevenlabs", "liquid", "openrouter", "antigravity", "claude", "ai", "connectors", "voice",
         "quick", "control", "interpret", "phone", "look", "persona", "routines", "memory", "briefing", "background", "update", "usage", "calendar", "wake", "about", "github", "drive", "gmail", "memories", "backup", "screens");
     /**
      * A page that now lives inside another one (준: "설정메뉴들 정리 좀 해줘 / 흩어진 메뉴 / 중복되는 메뉴 통합"): the page it
@@ -2012,7 +2014,7 @@ public final class MainActivity extends Activity {
         return switch (page) {
             case "grok" -> "Grok";
             case "github" -> "GitHub"; case "drive" -> "Google Drive"; case "gmail" -> "Gmail"; case "memories" -> "기억한 것";
-            case "nim" -> "NVIDIA NIM"; case "groq" -> "Groq"; case "typecast" -> "타입캐스트"; case "elevenlabs" -> "ElevenLabs"; case "liquid" -> "Liquid AI"; case "antigravity" -> "Antigravity (Gemini)";
+            case "nim" -> "NVIDIA NIM"; case "groq" -> "Groq"; case "typecast" -> "타입캐스트"; case "elevenlabs" -> "ElevenLabs"; case "liquid" -> "Liquid AI"; case "openrouter" -> "OpenRouter"; case "antigravity" -> "Antigravity (Gemini)";
             case "key" -> "Gemini"; case "chatgpt" -> "ChatGPT"; case OPENAI_API_PAGE -> "OpenAI API"; case "claude" -> "Claude"; case "ai" -> "AI 역할"; case "connectors" -> "커넥터"; case "voice" -> "음성 대화 · 조작"; case "interpret" -> "통역 · 받아쓰기";
             case "quick" -> "바로 부르기"; case "control" -> "음성조작 모드"; case "phone" -> "폰 조작"; case "look" -> "화면 보기"; case "persona" -> "나에 대해"; case "routines" -> "한마디 루틴"; case "memory" -> "기억"; case "briefing" -> "먼저 챙기기"; case "screens" -> "화면별 설정";
             case "background" -> "다른 앱 쓰는 동안"; case "backup" -> "백업 · 복원"; case "update" -> "업데이트"; case "usage" -> "사용량 · 남은 한도"; case "calendar" -> "휴대폰 캘린더"; case "wake" -> "차에서 호출어"; default -> "정보";
@@ -4242,6 +4244,18 @@ public final class MainActivity extends Activity {
      * 설정 → ElevenLabs, drawn again when its credits are read or a notice is said (준: "일레븐랩스 남은 크레딧이 안떠": the page
      * was drawn once, so credits read after it opened, or after the key was saved, never showed until it was opened again).
      */
+    /** 설정 → OpenRouter, drawn again when its key is checked or read (asked as the page opens, at most once in two minutes). */
+    private LinearLayout openRouterBox; private String lastOpenRouter;
+    private void refreshOpenRouter() {
+        if (openRouterBox == null) return;
+        OpenRouterAccount o = store.openrouter;
+        o.refresh(false);
+        String seen = o.connected() + "|" + o.version + "|" + o.busy + "|" + o.reading + "|" + o.notice;
+        if (seen.equals(lastOpenRouter)) return;
+        lastOpenRouter = seen;
+        openRouterBox.removeAllViews();
+        openRouterBox.addView(new OpenRouterUi(this, ui, store, this::refreshOpenRouter).page());
+    }
     /** 설정 → Liquid AI, drawn again when its key is checked or a notice is said. */
     private LinearLayout liquidBox; private String lastLiquid;
     private void refreshLiquid() {
@@ -4375,6 +4389,8 @@ public final class MainActivity extends Activity {
         settingsRow(connect, "grok", "Grok", store.grok.connected() ? "연결됨 · 구독 로그인" : "연결 안 됨", null);
         settingsRow(connect, "nim", "NVIDIA NIM", store.nim.connected() ? "연결됨 · " + NimProtocol.label(store.nim.model()) : "연결 안 됨", null);
         settingsRow(connect, "groq", "Groq", store.groq.connected() ? "연결됨 · 모델 " + store.groq.models().length() + "개 · 무료 한도" : "연결 안 됨", null);
+        // OpenRouter: one key for many companies' models (OpenRouterUi); its key and what is left of it for now.
+        settingsRow(connect, "openrouter", "OpenRouter", store.openrouter.state(), null);
         // The brains first; then the two services of a voice (퍼레's, 음성조작's ears).
         settingsRow(connect, "antigravity", "Antigravity (Gemini)", !LinuxRuntime.supported(this) ? "이 휴대폰에서는 쓸 수 없어요" : LinuxRuntime.installed(this) ? (store.antigravity.connected() ? "로그인됨 · " + store.antigravity.label(store.antigravity.model()) : AntigravityCli.installed(this) ? "CLI 설치됨 · 로그인 필요" : "Linux 환경 설치됨 · CLI 설치 필요") : "Linux 환경 설치 필요 · 구독 한도 쓰기", null);
         if (store.typecast.connected()) {
@@ -4478,6 +4494,7 @@ public final class MainActivity extends Activity {
             case "typecast" -> new int[]{R.drawable.ic_wave, Ui.PURPLE};
             case "elevenlabs" -> new int[]{R.drawable.ic_mic, Ui.INDIGO};
             case "liquid" -> new int[]{R.drawable.ic_key, Ui.TEAL};
+            case "openrouter" -> new int[]{R.drawable.ic_sparkle, Ui.INDIGO};
             case "antigravity" -> new int[]{R.drawable.ic_sparkle, Ui.PURPLE};
             case "ai" -> new int[]{R.drawable.ic_tune, Ui.INDIGO};
             case "connectors" -> new int[]{R.drawable.ic_plug, Ui.TEAL};

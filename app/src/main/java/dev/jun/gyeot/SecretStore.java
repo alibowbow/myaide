@@ -22,6 +22,8 @@ final class SecretStore {
     static final String ELEVENLABS = "elevenlabs";
     /** Liquid AI's API key (liquid.ai), sent only to api.liquid.ai for Liquid 디시전 (LiquidAccount). */
     static final String LIQUID = "liquid";
+    /** OpenRouter's API key (openrouter.ai), sent only to openrouter.ai (OpenRouterAccount). */
+    static final String OPENROUTER = "openrouter";
     /** 네이버 길안내: the user's NAVER API HUB application, {"id","secret"} (NaverPlacesClient). */
     static final String NAVER_PLACES = "naverPlaces";
     /** The retired Gemini subscription sign-in's slot: AppStore deletes it at start, and nothing reads it. */

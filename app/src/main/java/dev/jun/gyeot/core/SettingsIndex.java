@@ -45,6 +45,8 @@ public final class SettingsIndex {
         page("typecast", "타입캐스트", "AI 연결", "Typecast, 퍼레 목소리, 음성 합성, TTS, 캐릭터 목소리, API 키"),
         // ElevenLabs (core/Scribe): 음성조작 모드's Scribe speech to text, its key here.
         page("elevenlabs", "ElevenLabs", "AI 연결", "일레븐랩스, 일레븐 랩스, 스크라이브, Scribe, 받아쓰기, 음성 인식, Speech to Text, STT, API 키, 크레딧"),
+        // OpenRouter (OpenRouterUi): one key for many companies' models; its key, the dollars used and what is left.
+        page("openrouter", "OpenRouter", "AI 연결", "오픈라우터, 오픈 라우터, 오픈루터, OpenRouter, Open Router, API 키, 키, 크레딧, 잔액, 한도, 남은 한도, 무료 모델, free, 여러 모델"),
         page("liquid", "Liquid AI", "AI 연결", "리퀴드, 리퀴드 AI, Liquid, Liquid 디시전, 리퀴드 디시전, d1.3-ultra, 디시전, 디시전 모델, Decisions, API 키"),
         page("ai", "AI 역할", "AI 활용", "두뇌, 외부 두뇌, Gemini Flash, 생각, 코드 실행, 파일 만들기, 그림 그리기, 이미지, 자동 분류, 웹 검색, 출처, 작업 기능, 분석"),
         page("connectors", "커넥터", "AI 활용", "연결, 서비스, MCP, 마이아카이브, 서재, 네이버 길안내, 지도, Runpod, 런팟, TradingView, 트레이딩뷰, 커넥터 추가, 토큰"),

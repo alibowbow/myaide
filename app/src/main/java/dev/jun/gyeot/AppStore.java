@@ -57,6 +57,7 @@ final class AppStore {
     /** ElevenLabs: Scribe speech to text for 음성조작 모드 (core/Scribe). */
     final ElevenLabsAccount elevenlabs;
     final LiquidAccount liquid;
+    final OpenRouterAccount openrouter;
     /** 퍼레's voice talk on the home screen is on (BuddyVoice): the edge handle hides meanwhile, so a touch near 퍼레 never starts the assistant. */
     volatile boolean buddyTalking;
     final GeminiKeyRing geminiKeys;
@@ -216,6 +217,7 @@ final class AppStore {
         typecast = new TypecastAccount(secrets, settings, this::changed);
         elevenlabs = new ElevenLabsAccount(secrets, settings, this::changed);
         liquid = new LiquidAccount(secrets, this::changed);
+        openrouter = new OpenRouterAccount(secrets, this::changed);
         // The files the browser's AI may attach (fetched by the app for the user): kept across restarts and updates.
         dev.jun.gyeot.core.BrowserUploads.persistWith(settings.getString("browserUploads", ""), json -> settings.edit().putString("browserUploads", json).apply(), System.currentTimeMillis());
         geminiKeys = new GeminiKeyRing(secrets);

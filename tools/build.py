@@ -931,6 +931,12 @@ if __name__ == '__main__':
     talk_voice.mkdir(parents=True, exist_ok=True)
     javac(['-encoding', 'UTF-8', '-d', talk_voice, '-cp', os.pathsep.join(map(str, jars)), '-sourcepath', ROOT / 'app/src/main/java', ROOT / 'tools/TalkVoiceRegression.java'])
     run(['java', '-ea', '-Dstdout.encoding=UTF-8', '-cp', os.pathsep.join(map(str, (talk_voice, *jars))), 'dev.jun.gyeot.core.TalkVoiceRegression'])
+    # OpenRouter's key (core/OpenRouterKey): which pasted keys are asked, how one is shown, OpenRouter's current-key answer read with
+    # every field optional (a cap, none, the free tier, the free models' daily count), the lines said, and which answers refuse the key.
+    openrouter = BUILD / 'openrouter-checks'
+    openrouter.mkdir(parents=True, exist_ok=True)
+    javac(['-encoding', 'UTF-8', '-d', openrouter, '-cp', os.pathsep.join(map(str, jars)), '-sourcepath', ROOT / 'app/src/main/java', ROOT / 'tools/OpenRouterRegression.java'])
+    run(['java', '-ea', '-Dstdout.encoding=UTF-8', '-cp', os.pathsep.join(map(str, (openrouter, *jars))), 'dev.jun.gyeot.core.OpenRouterRegression'])
     # OpenAI API as its own AI (WorkBook.OPENAI, core/OpenAiApiModels): the models ChatGPT's plan lacks first, the plan's marked,
     # snapshots folded and ids named; a GPT for labels and the judge, never on an automatic team, paid on the key, said "api".
     openai_api = BUILD / 'openai-api-checks'
