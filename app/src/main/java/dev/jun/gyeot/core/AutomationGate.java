@@ -438,16 +438,16 @@ public final class AutomationGate {
     // Passing words on to someone: a quoted ending ("늦는다고", "언제 오냐고", "확인했다고") right before a telling or asking verb.
     // What comes before the ending is the message, not the request (reported).
     private static final String TELL = "해\\s*(?:줘|주|줄|드려|달라)|알려\\s*(?:줘|주|줄|드려|라)|말해\\s*(?:줘|주|줄|드려|라)|말씀\\s*(?:해|드려)|전해|물어\\s*(?:봐|줘|주|볼래)"
-        + "|여쭤|카톡\\s*(?:해|보내)|문자\\s*(?:해|보내)|연락\\s*해|답(?:장)?\\s*(?:해|보내)|보내|써\\s*(?:줘|주|줄|라)|남겨\\s*(?:줘|주)";
+        + "|여쭤|카톡\\s*(?:해|보내)|문자\\s*(?:해|보내)|연락\\s*해|답(?:장|변)?\\s*(?:해|보내)|보내|써\\s*(?:줘|주|줄|라)|남겨\\s*(?:줘|주)";
     private static final Pattern QUOTE_TELL = Regex.unicode("(?:다|냐|라|자)고(?:만|는|도|요)?\\s*(?:좀\\s*)?(" + TELL + ")");
     // A person the words go to ("엄마한테", "팀장님께", "동료에게"), not the user ("나한테", "저에게") nor a sender ("엄마한테 온",
     // "엄마께서"), then a verb that tells, asks or messages them.
     private static final String RECIPIENT_TELL = "(?<![가-힣a-z0-9])(?!(?:나|저|우리|저희|함)(?:한테|에게|께))[가-힣a-z0-9]+?(?:한테|에게|께)(?!서)"
         + "(?:(?!왔|받은|받았|보낸|(?<![가-힣])온(?![가-힣])).)*?"
-        + "(?:알려(?!\\s*(?:줬|준|드렸|드린))|말해|말씀|전해(?!\\s*(?:들|온))|물어(?!\\s*(?:봤|본))|여쭤(?!\\s*(?:봤|본))|카톡\\s*해|문자\\s*해|연락\\s*해|답\\s*해|답장\\s*해)";
+        + "(?:알려(?!\\s*(?:줬|준|드렸|드린))|말해|말씀|전해(?!\\s*(?:들|온))|물어(?!\\s*(?:봤|본))|여쭤(?!\\s*(?:봤|본))|카톡\\s*해|문자\\s*해|연락\\s*해|답\\s*해|답(?:장|변)\\s*해)";
     // Words that change something. Opening an app, a page or a screen is no change (routine) and is not here. A noun of the same
     // stem is no change: 게시글, 재생목록, 팔로워, 작성자, 켜져 있어, 변경 내역, 구매 내역.
-    private static final Pattern ACTION = Regex.unicode("(?i)보내|전송(?!된|\\s*(?:내역|기록))|부쳐|부치|답장" + PARTICLE + "(?:해|하|보내|써|쓰|남겨|달아)|답해|회신|올려|올리|게시(?!\\s*(?:글|물|판))|업로드(?!된|한)"
+    private static final Pattern ACTION = Regex.unicode("(?i)보내|전송(?!된|\\s*(?:내역|기록))|부쳐|부치|답(?:장|변)" + PARTICLE + "(?:해|하|보내|써|쓰|남겨|달아)|답해|회신|올려|올리|게시(?!\\s*(?:글|물|판))|업로드(?!된|한)"
         + "|포스팅" + PARTICLE + "(?:해|하)|공유" + PARTICLE + "(?:해|하)"
         + "|댓글" + PARTICLE + "(?:달|남겨|남기|써|쓰|작성|등록)|남겨\\s*(?:줘|주)|써\\s*(?:줘|주|줄|서|라)|쓰자|작성(?!자|된|한|했)|적어|입력(?!된|한|했|창|란)|채워|넣어|담아(?!\\s*(?:둔|놓은|놨|뒀|있))"
         + "|제출|신청" + PARTICLE + "(?:해|하)"
@@ -519,6 +519,26 @@ public final class AutomationGate {
     }
     /** Whether the user's words ask for a change beyond reading or opening ("보내 줘", "눌러 줘", "켜 줘"), outside a "don't". */
     public static boolean asksForAction(String userWords) { return asks(ACTION, userWords); }
+    private static final Pattern DRAFT_ONLY = Regex.unicode("(?i)초안|임시\\s*저장|입력\\s*만|쓰기\\s*만|써\\s*놓|적기\\s*만|적어\\s*놓|보내기\\s*전(?:에)?\\s*(?:물어|확인|보여|알려)|(?<![A-Za-z0-9])draft(?![A-Za-z0-9])");
+    private static final Pattern SEND_ASK = Regex.unicode("(?i)보내|전송(?!된|\\s*(?:내역|기록))|발송(?!된|\\s*(?:내역|기록))|부쳐|부치"
+        + "|답장" + PARTICLE + "(?:해|하|보내|전송|남겨|달아)|답변" + PARTICLE + "(?:보내|전송)|회신"
+        + "|(?:카톡|문자|메시지)" + PARTICLE + "(?:해|보내|전송)"
+        + "|" + RECIPIENT_TELL + "|(?:다|냐|라|자)고(?:만|는|도|요)?\\s*(?:좀\\s*)?(?:" + TELL + ")"
+        + "|^\\s*(?:(?:please|pls|can\\s+you|could\\s+you|would\\s+you|will\\s+you|just|now|go\\s+ahead\\s+and)\\s+)*reply(?![A-Za-z0-9])|\\byou\\s+to\\s+reply(?![A-Za-z0-9])"
+        + "|(?<![A-Za-z0-9])(?:send(?!\\s+money\\b)|forward)(?![A-Za-z0-9])");
+    private static final Pattern REPLY_ASK = Regex.unicode("(?i)답변" + PARTICLE + "(?:해|하|남겨|달아)|답해");
+    private static final Pattern MESSENGER_CONTEXT = Regex.unicode("(?i)카카오\\s*톡|카톡|톡방|대화\\s*창|대화\\s*방|채팅|단톡|문자|메시지|왓츠앱|텔레그램|라인|디스코드|슬랙|위챗|인스타\\s*dm|dm"
+        + "|com\\.kakao\\.talk|com\\.samsung\\.android\\.messaging|com\\.google\\.android\\.apps\\.messaging|com\\.whatsapp|org\\.telegram\\.messenger|jp\\.naver\\.line\\.android|com\\.discord|com\\.slack"
+        + "|(?<![A-Za-z0-9])(?:kakaotalk|kakao|whatsapp|telegram|discord|slack|messenger|messages|sms)(?![A-Za-z0-9])");
+    /** Whether the user asked to actually send a message or reply (excluding drafts, "ask before sending", negations and money transfers). */
+    public static boolean requestsSend(String userWords) { return requestsSend(userWords, ""); }
+    public static boolean requestsSend(String userWords, String app) {
+        if (userWords == null || userWords.isBlank() || DRAFT_ONLY.matcher(userWords).find()) return false;
+        String clean = MONEY_ASK.matcher(userWords).replaceAll(" ");
+        if (asks(SEND_ASK, clean)) return true;
+        String where = (app == null ? "" : app) + " " + userWords;
+        return MESSENGER_CONTEXT.matcher(where).find() && asks(REPLY_ASK, clean);
+    }
     /** Whether the user's own goal was a forbidden step ("결제해 줘", "이 메일 삭제해 줘"); mentioning one ("결제 내역 보여 줘") is not. */
     public static boolean requestsForbidden(String userWords) { return asks(FORBIDDEN_ASK, userWords); }
 
