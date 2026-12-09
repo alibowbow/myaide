@@ -1164,8 +1164,8 @@ final class MainChatPage implements AutoCloseable {
             sheet.body.addView(talk);
 
             sheet.body.addView(ui.sectionHeader("이미지"));
-            LinearLayout images = ui.group(); boolean connected = !AssistantProfileUi.route(store).isEmpty();
-            switchRow(images, R.drawable.ic_gallery, PINK, "이미지 만들기", connected ? "대화에서 GPT 이미지로 그리고 갤러리·들퍼레 폴더에 저장해요" : "연결이 필요해요 · 설정 → ChatGPT에서 이미지용 Codex 계정이나 API 키", MainChatPictures.SETTING, false);
+            LinearLayout images = ui.group(); boolean connected = !MainChatPictures.imageRoute(store).isEmpty();
+            switchRow(images, R.drawable.ic_gallery, PINK, "이미지 만들기", connected ? "대화에서 그림을 만들고 갤러리에 저장해요" : "설정에서 Antigravity 또는 ChatGPT 이미지 연결", MainChatPictures.SETTING, false);
             item(images, sheet, R.drawable.ic_layers, MINT, "갤러리 열기", "만든 그림 모아 보기·공유·편집", true, () -> openMain(4));
             sheet.body.addView(images);
 
@@ -1202,7 +1202,7 @@ final class MainChatPage implements AutoCloseable {
         LinearLayout first = ui.group(); boolean draft = !input.getText().toString().isBlank();
         int picked = store.mainFiles.length();
         item(first, sheet, R.drawable.ic_file, BLUE, "사진·파일 첨부", picked > 0 ? "첨부 " + picked + "개 · 이 메시지와 함께 보내요" : "사진·PDF·글·영상·음성을 골라 이 메시지와 함께 보내요", false, activity::pickMainFiles);
-        item(first, sheet, R.drawable.ic_gallery, PINK, "이미지 만들기", "그릴 내용을 적어 보내면 GPT 이미지로 그려요", false, this::startPicture);
+        item(first, sheet, R.drawable.ic_gallery, PINK, "이미지 만들기", "그릴 내용을 적어 보내세요", false, this::startPicture);
         item(first, sheet, R.drawable.ic_layers, ACCENT, "입력한 내용을 작업으로 보내기", draft ? "확인한 요청만 새 작업창에 전달해요" : "입력창에 요청을 적은 뒤 눌러요", false, () -> confirmJob(0, input.getText().toString()));
         sheet.body.addView(first);
         popup(sheet);

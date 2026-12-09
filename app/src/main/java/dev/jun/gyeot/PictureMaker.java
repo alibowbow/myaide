@@ -16,8 +16,14 @@ import org.json.JSONObject;
 final class PictureMaker {
     private PictureMaker() {}
 
+    static boolean prefersAntigravity(AppStore store, String engine) {
+        return dev.jun.gyeot.core.WorkBook.ANTIGRAVITY.equals(engine)
+            || AssistantProfileUi.route(store).isEmpty() && store.antigravity.connected();
+    }
+
     static JSONObject draw(AppStore store, JSONObject args, JSONArray sources, AtomicReference<Runnable> cancel, Runnable guard, boolean codex) throws Exception {
         if (args.optBoolean("edit") && sources.length() == 0) throw new IllegalStateException("고칠 사진을 먼저 첨부해 주세요.");
+        if (Drawing.antigravity(args)) return AgyPictures.draw(store, args, sources, cancel, guard);
         if (codex) return store.codexImages.draw(args, sources, cancel, guard);
         if (store.openai.usesPlan()) throw new IllegalStateException("이미지용 Codex 연결이 필요해요. 설정 → ChatGPT에서 연결해 주세요.");
         guard.run();

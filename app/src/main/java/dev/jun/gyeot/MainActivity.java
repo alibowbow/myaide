@@ -130,6 +130,7 @@ public final class MainActivity extends Activity {
     private LinearLayout workTeamView, workLeadView;
     private String teamDrawn = "", leadDrawn = "";
     /** 작업창's composer, docked over the page; it lives across redraws, so typed text survives a streaming answer. */
+    private boolean composerAgyImage;
     private String composerImageAspect = ""; private boolean composerImageEdit;
     private boolean composerVideo; private String composerVideoSource = "";
     private int galleryMedia; private long workGalleryDrawn = -1;
@@ -237,7 +238,7 @@ public final class MainActivity extends Activity {
         super.onCreate(state); store = ((GyeotApp) getApplication()).store(); ui = new Ui(this);
         sessionMode = Math.max(0, Math.min(Sessions.MODES.length - 1, store.settings.getInt("sessionMode", 0)));
         galleryView = Math.max(0, Math.min(Gallery.VIEWS.length - 1, store.settings.getInt("galleryView", 0)));
-        if (state != null) { recordingPage = state.getBoolean("recordingPage", false); mode = state.getString("mode", mode); query = state.getString("query", ""); tab = state.getInt("tab"); recordsView = state.getInt("records"); settingsPage = state.getString("page", ""); workId = state.getString("work", ""); composerImageAspect = state.getString("imageAspect", ""); composerImageEdit = state.getBoolean("imageEdit", false); }
+        if (state != null) { recordingPage = state.getBoolean("recordingPage", false); mode = state.getString("mode", mode); query = state.getString("query", ""); tab = state.getInt("tab"); recordsView = state.getInt("records"); settingsPage = state.getString("page", ""); workId = state.getString("work", ""); composerImageAspect = state.getString("imageAspect", ""); composerImageEdit = state.getBoolean("imageEdit", false); composerAgyImage = state.getBoolean("imageAntigravity", false); }
         else if (fromSignIn(getIntent())) { tab = 2; settingsPage = signInPage(getIntent()); }
         else if (PhoneCalendar.PAGE.equals(getIntent().getStringExtra(PhoneCalendar.PAGE_EXTRA))) { tab = 2; settingsPage = PhoneCalendar.PAGE; }
         else if (settingsPageAsked(getIntent()) != null) { tab = 2; settingsPage = settingsPageAsked(getIntent()); updateNowAsked(getIntent()); }
@@ -359,7 +360,7 @@ public final class MainActivity extends Activity {
         state.putBoolean("pendingLaunchVoice",pendingLaunchVoice);
         state.putBoolean("mainChatShown",showingMainChat);state.putInt("chatReturnTab",chatReturnTab);
         if(mainChat!=null){Bundle chat=new Bundle();mainChat.save(chat);state.putBundle("mainChatPage",chat);}else if(mainChatSaved!=null)state.putBundle("mainChatPage",mainChatSaved);
-        state.putBoolean("recordingPage", recordingPage); state.putString("mode", mode); state.putString("query", query); state.putInt("tab", tab); state.putInt("records", recordsView); state.putString("page", settingsPage); state.putString("work", workId); state.putString("imageAspect", composerImageAspect); state.putBoolean("imageEdit", composerImageEdit); state.putString("composerText", composerInput == null ? "" : composerInput.getText().toString());
+        state.putBoolean("recordingPage", recordingPage); state.putString("mode", mode); state.putString("query", query); state.putInt("tab", tab); state.putInt("records", recordsView); state.putString("page", settingsPage); state.putString("work", workId); state.putString("imageAspect", composerImageAspect); state.putBoolean("imageEdit", composerImageEdit); state.putBoolean("imageAntigravity", composerAgyImage); state.putString("composerText", composerInput == null ? "" : composerInput.getText().toString());
         state.putBoolean("videoMode", composerVideo); state.putString("videoSource", composerVideoSource); state.putInt("galleryMedia", galleryMedia);
         if (videoDialog != null && videoDialog.isShowing()) state.putBundle("videoPlayer", videoDialog.snapshot());
         super.onSaveInstanceState(state);
@@ -2287,7 +2288,7 @@ public final class MainActivity extends Activity {
             LinearLayout empty = ui.card(); empty.setPadding(ui.dp(20), ui.dp(22), ui.dp(20), ui.dp(20));
             empty.addView(ui.feature(R.drawable.ic_gallery, "장면을 모으는 공간", "그림과 영상, 프롬프트까지", Ui.ORANGE, () -> askDrawing(null)));
             empty.addView(ui.title("첫 장면을 만들어 보세요", 21));
-            empty.addView(ui.label("작업창에서 ChatGPT에게 “봄 느낌 카페 포스터를 그려 줘”처럼 부탁하면, 그린 그림이 여기에 날짜·종류·대화별로 정리돼요. 사진을 첨부해 “배경을 바다로 바꿔 줘”라고 해도 돼요.", 14, MUTED));
+            empty.addView(ui.label("작업창에서 “봄 느낌 카페 포스터를 그려 줘”처럼 부탁하면, 그린 그림이 여기에 날짜·종류·대화별로 정리돼요. 사진을 첨부해 “배경을 바다로 바꿔 줘”라고 해도 돼요.", 14, MUTED));
             empty.addView(ui.button("이미지 만들기", true, () -> askDrawing(null)));
             empty.addView(ui.button("Grok 동영상 만들기", false, () -> { showTab(3); workVideoOptions(); }));
             add(empty, 12); return;
@@ -2307,11 +2308,11 @@ public final class MainActivity extends Activity {
     }
     /** A new conversation with ChatGPT, ready for a drawing request. */
     private void askDrawing(String text) {
-        if (!store.openai.connected()) { store.error("그림은 ChatGPT가 그려요. ChatGPT를 먼저 연결해 주세요."); openSettings("chatgpt"); return; }
-        if (!canDraw()) { store.error(drawingUnavailable()); openSettings("chatgpt"); return; }
-        if (!store.workImages()) store.error("설정 → AI 역할에서 ‘작업창에서 그림 그리기’를 켜야 그려요.");
+        boolean agy = PictureMaker.prefersAntigravity(store, workModels().engine());
+        if (!agy && AssistantProfileUi.route(store).isEmpty()) { store.error("이미지를 만들 계정을 선택해 주세요."); showTab(3); drawInWork(); return; }
+
         workId = "";
-        if (!WorkBook.CHATGPT.equals(workModels().engine())) chooseEngine(WorkBook.CHATGPT);
+        composerAgyImage = agy; composerImageAspect = "square"; composerImageEdit = false;
         showTab(3);
         typeInComposer(text);
     }
@@ -2399,7 +2400,7 @@ public final class MainActivity extends Activity {
         ui.menu(Gallery.prompt(current).isBlank() ? "그림" : Gallery.prompt(current))
             .item(favorite ? R.drawable.ic_heart_filled : R.drawable.ic_heart, favorite ? "즐겨찾기 빼기" : "즐겨찾기", () -> { changePicture(list -> Gallery.favorite(list, id, !favorite)); if (done != null) done.run(); })
             .item(R.drawable.ic_folder, "앨범에 넣기", () -> pickAlbum(current, done, anchor))
-            .item(R.drawable.ic_pen, "이어서 고치기 (ChatGPT)", () -> editPicture(current, null))
+            .item(R.drawable.ic_pen, "이어서 고치기", () -> editPicture(current, null))
             .item(R.drawable.ic_share, "공유", () -> sharePicture(current))
             .danger(R.drawable.ic_close, "지우기", () -> deletePicture(current, done, anchor))
             .show(anchor);
@@ -2428,8 +2429,7 @@ public final class MainActivity extends Activity {
     }
     /** Attaches a copy of the picture to the next message for ChatGPT, in the conversation it came from when that is still there. */
     private void editPicture(JSONObject entry, Runnable done) {
-        if (!store.openai.connected()) { store.error("그림은 ChatGPT가 고쳐요. ChatGPT를 먼저 연결해 주세요."); openSettings("chatgpt"); return; }
-        if (!canDraw()) { store.error(drawingUnavailable()); openSettings("chatgpt"); return; }
+        boolean agy = AgyPictures.LABEL.equals(entry.optString("model")) || PictureMaker.prefersAntigravity(store, workModels().engine());
         if (store.workFiles.length() >= WorkBook.ATTACHMENTS) { store.error("한 번에 " + WorkBook.ATTACHMENTS + "개까지 첨부할 수 있어요."); return; }
         String id = entry.optString("id"), name = entry.optString("name", "그림.png"), thread = entry.optString("thread");
         try {
@@ -2440,7 +2440,7 @@ public final class MainActivity extends Activity {
                         if (store.workFiles.length() >= WorkBook.ATTACHMENTS) { store.attachmentFile(copy.optString("id")).delete(); return; }
                         store.workFiles.put(copy); if (!composerImageAspect.isEmpty()) composerImageEdit = true; refreshFiles();
                         workId = WorkBook.find(store.works(), thread) != null ? thread : "";
-                        if (!WorkBook.CHATGPT.equals(workModels().engine())) chooseEngine(WorkBook.CHATGPT);
+                        composerAgyImage = agy; composerImageAspect = entry.optString("aspect", "square"); composerImageEdit = true;
                         if (done != null) done.run();
                         showTab(3); typeInComposer(null);
                         store.status("그림을 첨부했어요 · 어떻게 고칠지 적어 주세요");
@@ -3637,7 +3637,7 @@ public final class MainActivity extends Activity {
         if (!composerImageAspect.isEmpty()) {
             LinearLayout mode = ui.row(); mode.setBackground(ui.shape(ACCENT_SOFT, 99));
             String ratio = switch (composerImageAspect) { case "square" -> "1:1"; case "portrait" -> "2:3"; case "landscape" -> "3:2"; default -> composerImageAspect; };
-            TextView label = ui.text((composerImageEdit ? "이미지 편집 · " : "이미지 · ") + ratio, 13, 600, ACCENT); label.setPadding(ui.dp(12), 0, ui.dp(6), 0);
+            TextView label = ui.text((composerAgyImage ? "Antigravity · " : "") + (composerImageEdit ? "이미지 편집 · " : "이미지 · ") + ratio, 13, 600, ACCENT); label.setPadding(ui.dp(12), 0, ui.dp(6), 0);
             label.setGravity(android.view.Gravity.CENTER); label.setMinHeight(ui.dp(40)); label.setOnClickListener(v -> drawInWork()); label.setContentDescription("이미지 옵션 바꾸기, " + ratio); mode.addView(label);
             android.widget.ImageView close = ui.iconButton(R.drawable.ic_close, 0, ACCENT, "이미지 모드 해제", () -> { composerImageAspect = ""; composerImageEdit = false; refreshFiles(); updateComposer(); });
             mode.addView(close, new LinearLayout.LayoutParams(ui.dp(36), ui.dp(40)));
@@ -3789,7 +3789,7 @@ public final class MainActivity extends Activity {
         TextView state = ((Ui.ListRow) github).parts.subtitle(); state.setSingleLine(false); state.setMaxLines(2);
         sheet.body.addView(github);
         sheet.body.addView(ui.listRow(R.drawable.ic_add, Ui.GRAY, "사진·파일 첨부", "사진과 문서를 대화에 첨부", ui.chevron(), () -> { sheet.dismiss(); pickFiles(); }));
-        sheet.body.addView(ui.listRow(R.drawable.ic_gallery, Ui.MINT, "이미지 생성", "ChatGPT · 비율과 편집 옵션", ui.chevron(), () -> { sheet.dismiss(); drawInWork(); }));
+        sheet.body.addView(ui.listRow(R.drawable.ic_gallery, Ui.MINT, "이미지 생성", "GPT 이미지 · Antigravity", ui.chevron(), () -> { sheet.dismiss(); drawInWork(); }));
         sheet.body.addView(ui.listRow(R.drawable.ic_video, Ui.INDIGO, "동영상 생성", "Grok · 720p / 1080p", ui.chevron(), () -> { sheet.dismiss(); workVideoOptions(); })); sheet.show();
     }
     private void workVideoOptions() {
@@ -3830,7 +3830,10 @@ public final class MainActivity extends Activity {
         boolean edit = composerImageEdit;
         if (composerImageAspect.isEmpty()) for (int i = 0; i < store.workFiles.length(); i++)
             if (WorkBook.IMAGE.equals(store.workFiles.optJSONObject(i).optString("kind"))) edit = true;
-        ui.imageOptions(aspect, edit, (chosen, editing) -> {
+        boolean agy = composerImageAspect.isEmpty() ? PictureMaker.prefersAntigravity(store, workModels().engine()) : composerAgyImage;
+        ui.imageOptions(aspect, edit, agy, (chosen, editing, useAgy) -> {
+            if (useAgy && !store.antigravity.connected()) { store.error(AgyPictures.LOGIN); openSettings("antigravity"); return; }
+            composerAgyImage = useAgy;
             composerVideo = false; composerVideoSource = ""; lastEngines = ""; composerImageAspect = chosen; composerImageEdit = editing; refreshFiles(); updateComposer(); typeInComposer(null);
         }).show();
     }
@@ -3890,8 +3893,11 @@ public final class MainActivity extends Activity {
         if (text.isEmpty() && (store.workFiles.length() == 0 || !composerImageAspect.isEmpty())) { input.setError(composerImageAspect.isEmpty() ? "맡길 일을 적어 주세요." : "그릴 내용을 대화 입력창에 적어 주세요."); return; }
         JSONObject picture = null, thread = WorkBook.find(store.works(), threadId);
         if (!composerImageAspect.isEmpty()) {
-            if (!store.codexImages.connected() && (!store.openai.connected() || store.openai.usesPlan())) { store.error("이미지용 Codex 연결이 필요해요. 설정 → ChatGPT에서 연결해 주세요."); openSettings("chatgpt"); return; }
-            try { picture = Drawing.composerArguments(text, thread == null ? null : thread.optJSONArray("messages"), composerImageAspect, composerImageEdit, store.codexImages.connected()); }
+            if (composerAgyImage && !store.antigravity.connected()) { store.error(AgyPictures.LOGIN); openSettings("antigravity"); return; }
+            if (!composerAgyImage && !store.codexImages.connected() && (!store.openai.connected() || store.openai.usesPlan())) { store.error("이미지용 Codex 연결이 필요해요. 설정 → ChatGPT에서 연결해 주세요."); openSettings("chatgpt"); return; }
+            try { picture = Drawing.composerArguments(text, thread == null ? null : thread.optJSONArray("messages"), composerImageAspect, composerImageEdit, !composerAgyImage && store.codexImages.connected());
+                if (composerAgyImage) picture.put("renderer", WorkBook.ANTIGRAVITY);
+            }
             catch (Exception e) { input.setError(e.getMessage()); return; }
         }
         if (picture == null && workModels().readyEngine().isEmpty()) {
@@ -3915,7 +3921,7 @@ public final class MainActivity extends Activity {
         }
         Intent intent = new Intent(this, AssistantService.class).setAction(AssistantService.WORK_SEND).putExtra("thread", threadId).putExtra("text", text).putExtra("engine", selection.readyEngine()).putExtra("modelSelection", selection.snapshot().toString());
         if (picture != null) {
-            store.settings.edit().putBoolean("workImages", true).apply(); intent.putExtra("picture", picture.toString()).putExtra("engine", WorkBook.CHATGPT);
+            store.settings.edit().putBoolean("workImages", true).apply(); intent.putExtra("picture", picture.toString()).putExtra("engine", composerAgyImage ? WorkBook.ANTIGRAVITY : WorkBook.CHATGPT);
         }
         input.setText("");
         if (store.workFiles.length() > 0) { String key = UUID.randomUUID().toString(); store.workOutbox.put(key, store.workFiles); intent.putExtra("files", key); store.workFiles = new JSONArray(); }
@@ -4113,7 +4119,7 @@ public final class MainActivity extends Activity {
         if (in) actions.add(ui.pill("질문해 보기", 0, false, this::askAntigravity));
         cli.addView(ui.pills(actions.toArray(new View[0])));
         add(cli, 0);
-        add(ui.footer("Google 공식 Antigravity CLI(agy)를 앱 안의 Linux에서 실행해요. 로그인은 CLI가 직접 하고, 로그인 정보는 Linux 안에만 있어요. 메인 대화·작업창·나의학교의 모델 메뉴에서 ‘Antigravity’를 고르면 agy의 Gemini·Claude·GPT 모델로 답해요(앱의 도구·검색·첨부 없이 글로만)."), 16);
+        add(ui.footer("Google 공식 Antigravity CLI(agy)를 앱 안의 Linux에서 실행해요. 로그인은 CLI가 직접 하고, 로그인 정보는 Linux 안에만 있어요. 메인 대화·작업창·나의학교의 모델 메뉴에서 ‘Antigravity’를 고르면 agy의 Gemini·Claude·GPT 모델로 답해요. 이미지 생성·사진 편집은 작업창의 ＋ → 이미지 생성 → Antigravity에서도 쓸 수 있어요."), 16);
         if (st == null && !agyChecking) {
             agyChecking = true;
             new Thread(() -> { AntigravityCli.Status found = store.antigravity.refresh(); agyStatus = found; agyChecking = false;
@@ -4915,7 +4921,7 @@ public final class MainActivity extends Activity {
         add(ui.sectionHeader("작업 기능"), 0);
         LinearLayout work = ui.group();
         ui.addRow(work, ui.switchRow("작업창에서 코드 실행 (파일 만들기)", "계산하고 엑셀·그래프·문서를 들퍼레 폴더로 보내요", store.workCode(), value -> store.settings.edit().putBoolean("workCode", value).apply()), false);
-        ui.addRow(work, ui.switchRow("작업창에서 그림 그리기 (ChatGPT)", "그려 달라고 할 때만 그려요 · 음성 비서의 그림도 따라요", store.workImages(), value -> store.settings.edit().putBoolean("workImages", value).apply()), false);
+        ui.addRow(work, ui.switchRow("작업창에서 그림 그리기", "그려 달라고 할 때만 그려요 · 음성 비서의 그림도 따라요", store.workImages(), value -> store.settings.edit().putBoolean("workImages", value).apply()), false);
         ui.addRow(work, ui.switchRow("작업창 대화 자동 분류 (AI)", "첫 답이 오면 분류·제목·태그를 붙여요", store.autoSort(), value -> { store.settings.edit().putBoolean("autoSort", value).apply(); store.changed(); }), false);
         boolean refused = store.chatgptSearchRefused || store.claudeSearchRefused;
         LinearLayout search = ui.switchRow("웹 검색 사용 (최신 정보·출처)", refused ? "이번 실행에서는 연결이 검색을 거부했어요 · 껐다 켜면 다시 시도해요" : "작업창과 분석에서 웹을 찾고 출처를 붙여요",
@@ -4936,7 +4942,7 @@ public final class MainActivity extends Activity {
         add(work, 0);
         add(ui.footer("API 키로 연결했다면 코드 실행·그림·검색마다 요금이 붙을 수 있어요. 자동 분류는 대화마다 짧은 요청이 한두 번 더 가요."), 0);
         add(ui.details("자세히", "코드 · ChatGPT·Claude는 각자의 격리된 공간에서 코드를 돌려 계산하고 엑셀·그래프·문서 파일을 휴대폰 다운로드 → 들퍼레 폴더로 보내요. Gemini·Grok은 코드로 계산·확인만 하고 파일은 보내지 못해요. 휴대폰에서 코드를 실행하지는 않고, 쓸 수 없는 연결이면 코드 없이 답해요.\n"
-            + "그림 · “고양이 일러스트 그려 줘”, “이 사진 배경을 바다로 바꿔 줘”처럼 말하면 OpenAI 이미지 생성으로 그려 사진 → 들퍼레 폴더에 저장하고 대화에 보여 줘요. Claude·Gemini·Grok·NIM도 같은 이미지 연결로 그리고 앞에서 만든 그림을 고쳐요. “더 밝게”처럼 이어서 고치거나 Claude로 바꿔 평가받을 수 있고, 연결 방식에 따라 거부될 수 있어요.\n"
+            + "그림 · “고양이 일러스트 그려 줘”, “이 사진 배경을 바다로 바꿔 줘”처럼 말하면 선택한 이미지 도구로 그려 사진 → 들퍼레 폴더에 저장하고 대화에 보여 줘요. Claude·Gemini·Grok·NIM도 같은 이미지 연결로 그리고 앞에서 만든 그림을 고쳐요. “더 밝게”처럼 이어서 고치거나 Claude로 바꿔 평가받을 수 있고, 연결 방식에 따라 거부될 수 있어요.\n"
             + "분류 · 그 작업창에서 고른 모델과 생각 깊이로 대화를 읽어요. 대화가 길어지면 한 번 더 정리하고, 직접 지은 이름과 분류는 바꾸지 않아요. 끄면 키워드로만 추정해요.\n"
             + "다른 곳 · 메인 대화의 검색은 입력창 위 ‘검색’에서, 그림은 메인 대화의 대화 설정에서, 음성 비서의 검색은 음성 대화 · 조작 → 검색에서 따로 정해요."), 0);
         TextView where = ui.label("모델과 생각 깊이는 각 작업창에서, 녹음 요약 모델은 음성 비서 화면의 ‘녹음’에서 골라요.", 12, MUTED); where.setPadding(ui.dp(16), ui.dp(4), ui.dp(16), 0); add(where, 16);

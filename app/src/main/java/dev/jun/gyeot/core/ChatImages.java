@@ -100,19 +100,26 @@ public final class ChatImages {
     public static JSONObject failure(JSONObject ask, String reason) {
         JSONObject record = Jsons.obj("error", reason == null || reason.isBlank() ? "그림을 만들지 못했어요." : reason, "prompt", ask.optString("prompt"), "aspect", ask.optString("aspect"));
         if (!ask.optString("edit").isEmpty()) Jsons.put(record, "edit", ask.optString("edit"));
-        return record;
+        return carryRoute(ask, record);
     }
     /**
      * The card for a request the app draws after the answer is shown ("그리는 중"): token names that one drawing, so only
      * its own picture or reason ever replaces the card.
      */
     public static JSONObject pending(JSONObject ask, String token) {
-        return Jsons.obj("pending", token, "prompt", ask.optString("prompt"), "aspect", ask.optString("aspect"), "edit", ask.optString("edit"));
+        return carryRoute(ask, Jsons.obj("pending", token, "prompt", ask.optString("prompt"), "aspect", ask.optString("aspect"), "edit", ask.optString("edit")));
     }
     /** Whether a record is a card still waiting for its drawing. */
     public static boolean pending(JSONObject record) { return record != null && WorkBook.safeId(record.optString("pending")); }
     /** What a card asks for, to draw it again: {prompt, aspect, edit}, edit only for a picture id. */
-    public static JSONObject ask(JSONObject record) { return parse(Jsons.obj("prompt", record.optString("prompt"), "aspect", record.optString("aspect"), "edit", record.optString("edit")).toString()); }
+    public static JSONObject ask(JSONObject record) { return carryRoute(record, parse(Jsons.obj("prompt", record.optString("prompt"), "aspect", record.optString("aspect"), "edit", record.optString("edit", record.optString("from"))).toString())); }
+    /** Only app-created card data can carry a source or renderer; model-authored image blocks pass through parse(). */
+    public static JSONObject carryRoute(JSONObject source, JSONObject out) {
+        String route = source.optString("renderer");
+        if (java.util.Set.of("antigravity","api","codex").contains(route)) Jsons.put(out, "renderer", route);
+        if (source.optBoolean("attachedPhotos")) Jsons.put(out, "attachedPhotos", true);
+        return out;
+    }
     /** The picture blocks' records in order; null for a block that is not one of the app's records. */
     public static List<JSONObject> pictures(String text) {
         List<JSONObject> out = new ArrayList<>();

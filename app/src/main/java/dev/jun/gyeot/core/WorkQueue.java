@@ -48,6 +48,7 @@ public final class WorkQueue {
         if (thread == null || !WorkBook.RUNNING.equals(thread.optString("state")) || next == null || !WorkBook.engine(engine).equals(next.optString("engine"))) return false;
         JSONObject checkpoint = WorkCheckpoint.get(thread);
         if (checkpoint != null && checkpoint.optBoolean("readOnly")) return false;
+        if (next.has("picture")) return false;
         if (next.has("model") && (checkpoint == null || !next.optString("model").equals(checkpoint.optString("model"))
                 || !next.optString("effort").equals(checkpoint.optString("effort")))) return false;
         JSONObject requestedSelection = next.optJSONObject("modelSelection"), activeSelection = checkpoint == null ? null : checkpoint.optJSONObject("modelSelection");
