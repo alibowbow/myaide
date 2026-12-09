@@ -2873,7 +2873,6 @@ public final class MainActivity extends Activity {
                 String retry = lastUser, unfinished = message.optString("interruptedDraft");
                 TextView again = retry.isBlank() ? null : ui.pill("같은 지시 다시 보내기", R.drawable.ic_refresh, true, () -> { composerInput.setText(retry); composerInput.setSelection(retry.length()); composerInput.requestFocus(); });
                 if (dev.jun.gyeot.core.WorkCheckpoint.canFinishAnswer(thread, message)) {
-                    long at = message.optLong("at");
                     again = ui.pill("답변 이어받기", R.drawable.ic_play, true, () -> send(new Intent(this, AssistantService.class)
                         .setAction(AssistantService.WORK_FINISH_ANSWER).putExtra("thread", id).putExtra("at", at)));
                 }
@@ -3001,7 +3000,7 @@ public final class MainActivity extends Activity {
             if (workBottomPin != null && e.getActionMasked() == android.view.MotionEvent.ACTION_DOWN) clearWorkBottomPin();
             return false;
         });
-        scroll.postDelayed(() -> { if (workBottomPin == pin) clearWorkBottomPin(); }, 700);
+        scroll.postDelayed(() -> { if (workBottomPin == pin) clearWorkBottomPin(); }, 1200);
     }
     static String workDayLabel(long millis) {
         return millis <= 0 ? "" : WORK_DAY.format(Instant.ofEpochMilli(millis).atZone(ZoneId.systemDefault()));
