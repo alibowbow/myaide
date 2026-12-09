@@ -600,7 +600,7 @@ final class KakaoDesk {
         // 2) Recent kept result banner (never lost when desk closes).
         if (note != null && note.fresh()) {
             ui.add(content, signalCard("최근 결과 · " + note.title() + " · " + ago(note.at()),
-                    KakaoDeskCore.clean(note.text(), 72), "보기", Ui.ACCENT, this::showNote), 6);
+                    "눌러서 저장된 결과 보기", "보기", Ui.ACCENT, this::showNote), 6);
         }
 
         // 3) Live Context Signal Cards (Question / Photo / Schedule / Link / Place).
@@ -684,7 +684,10 @@ final class KakaoDesk {
         cp.leftMargin = ui.dp(8);
         card.addView(cta, cp);
         card.setContentDescription(title);
-        card.setOnClickListener(v -> { if (canShow()) onClick.run(); else hide(); });
+        View.OnClickListener trigger = v -> { if (canShow()) onClick.run(); else hide(); };
+        card.setOnClickListener(trigger);
+        head.setOnClickListener(trigger);
+        cta.setOnClickListener(trigger);
         return card;
     }
 
