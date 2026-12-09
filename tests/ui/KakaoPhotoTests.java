@@ -259,6 +259,79 @@ public class KakaoPhotoTests {
         assertEquals(480,KakaoChatScreen.bounds(page.list()).left);
         assertEquals(List.of("사진","이거 어때?"),page.messages().stream().map(Message::text).toList());
     }
+    @Test public void linksUseTheOpenConversationInOneOrTwoWindowsAndRejectTheDirectoryAlone() {
+        String actual="https://x.com/room/status/123?a=exact&src=20";
+        var directory=list("chat_list",new Rect(0,100,476,960),
+            view("message_text","https://wrong.example/preview",new Rect(8,120,450,180)),
+            view("scrap_card","https://wrong.example/card",new Rect(8,210,450,350)));
+        var left=view("directory",null,LEFT,directory);
+        left.setPaneTitle("채팅");
+        var address=view("scrap_card","X에서 받은 글",new Rect(515,260,920,440));
+        address.getExtras().putString("link_url",actual);
+        var right=view("pane",null,RIGHT,view("title","팀 대화",new Rect(512,25,720,75)),
+            list("recycler",new Rect(480,110,1050,905),address),openChat()[1]);
+        var one=view("root",null,new Rect(0,0,1050,1000),left,right,
+            view("scrap_card","https://wrong.example/banner",new Rect(6,10,270,70)));
+        assertEquals(List.of(actual),KakaoLinkScreen.read(one,null).urls());
+        assertEquals(List.of(),KakaoLinkScreen.read(left,null).urls());
+        assertTrue(KakaoLinkScreen.read(left,null).cards().isEmpty());
+        var noLinks=view("pane",null,RIGHT,openChat());
+        assertTrue(KakaoLinkScreen.read(view("root",null,new Rect(0,0,1050,1000),left,noLinks),null).urls().isEmpty());
+        var noEditor=view("pane",null,RIGHT,view("title","팀 대화",new Rect(512,25,720,75)),
+            list("recycler",new Rect(480,110,1050,905),view("scrap_card",actual,new Rect(515,260,920,440))));
+        assertEquals(List.of(actual),KakaoLinkScreen.read(view("root",null,new Rect(0,0,1050,1000),left,noEditor),null).urls());
+        var service=service(left);
+        shadowOf(service).setWindows(List.of(window(left,31,true),window(right,32,false)));
+        var links=KakaoLinkScreen.read(service,null);
+        assertEquals(List.of(actual),links.urls());
+        assertEquals(32,links.page().window());
+        assertEquals("팀 대화",links.page().room());
+    }
+
+    @Test public void authenticationInTheDirectoryDoesNotBlockTheChatButCodesInTheCaptureDo() {
+        var sensitive=view("message_text","인증번호 [482913]",new Rect(8,120,450,200));
+        var help=view("message_text","비밀번호 변경 방법 알아?",new Rect(500,165,875,250));
+        var root=view("root",null,new Rect(0,0,1050,1000),list("chat_list",LEFT,sensitive),
+            list("recycler",new Rect(480,110,1050,905),help),openChat()[1]);
+        var service=service(root);
+        var state=new AtomicReference<KakaoDeskLog.State>();
+        var detail=new AtomicReference<String>();
+        var calls=new AtomicInteger();
+        KakaoDeskPhoto.camera=(svc,id,shot,failed)->{
+            calls.incrementAndGet();
+            shot.accept(Bitmap.createBitmap(1050,1000,Bitmap.Config.ARGB_8888));
+        };
+        Runnable read=()->KakaoDeskPhoto.frame(service,()->root,()->true,h->{},true,(image,page,why,result)->{
+            state.set(result); detail.set(why);
+            if (image!=null) { assertEquals(570,image.getWidth()); image.recycle(); }
+        });
+        read.run();
+        assertEquals(KakaoDeskLog.State.DONE,state.get()); assertEquals(1,calls.get());
+        assertTrue("the whole screen still includes the code",KakaoDeskPhoto.secret(root));
+        help.setText("복구 코드 AB12-CD34");
+        read.run();
+        assertEquals(KakaoDeskLog.State.BLOCKED,state.get()); assertEquals(1,calls.get());
+        assertTrue(detail.get().contains("읽을 영역"));
+        help.setText("회의 시간 정했어?");
+        SecurityWatch.prefs(service).edit().putBoolean("paused",true).commit();
+        read.run();
+        assertEquals(KakaoDeskLog.State.BLOCKED,state.get()); assertEquals(1,calls.get());
+        assertTrue(detail.get().contains("자동화 재개"));
+    }
+
+    @Test public void credentialsAppearingDuringCaptureDiscardTheBitmap() {
+        var first=room();
+        var service=service(first);
+        var end=new AtomicReference<KakaoDeskLog.State>();
+        KakaoDeskPhoto.camera=(svc,id,shot,failed)->{
+            var field=node("otp_code","android.widget.EditText",null,new Rect(40,200,320,280));
+            field.setEditable(true);
+            ((ShadowAccessibilityNodeInfo)shadowOf(first)).addChild(field);
+            shot.accept(Bitmap.createBitmap(800,1000,Bitmap.Config.ARGB_8888));
+        };
+        KakaoDeskPhoto.frame(service,()->first,()->true,h->{},true,(image,page,why,state)->{assertNull(image); end.set(state);});
+        assertEquals(KakaoDeskLog.State.BLOCKED,end.get());
+    }
     @Test public void unlistedConversationUsesThePaneAroundItsComposer() {
         var input=view("hint","메시지 입력",new Rect(550,930,1000,985));
         var chat=view("panel",null,RIGHT,view("drawing",null,new Rect(480,90,1050,920)),input);
@@ -324,6 +397,7 @@ public class KakaoPhotoTests {
         var state=new AtomicReference<KakaoDeskLog.State>();
         KakaoDeskPhoto.frame(service,()->KakaoChatScreen.windowForArea(service,selected),()->true,curtain::add,true,selected,(image,page,why,out)->{
             state.set(out); assertEquals(300,image.getWidth()); assertEquals(620,image.getHeight());
+            assertNotNull(page); assertTrue(page.messages().isEmpty());
             assertEquals(Color.GREEN,image.getPixel(0,0)); assertEquals(Color.GREEN,image.getPixel(299,619)); image.recycle();
         });
         shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(1));

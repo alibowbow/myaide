@@ -84,21 +84,29 @@ final class KakaoCardActions {
                      Consumer<String> done) {
         if (!allowed.getAsBoolean()) return;
         try {
-            if (copyItem(KakaoChatScreen.root(service),false)!=null ||
-                !perform(card.hold(),AccessibilityNodeInfo.ACTION_LONG_CLICK)) { done.accept(""); return; }
-            waitMenu(service,card.window(),card.room(),card.host(),allowed,focus,done,14);
+            var root=KakaoChatScreen.conversationRoot(service);
+            var scan=new KakaoChatScreen.Scan();
+            var current=KakaoLinkScreen.read(root,scan);
+            var area=current.page()==null?scan.editorPane:current.page().list();
+            var target=KakaoLinkScreen.match(card,current.cards());
+            if (area==null || target==null || copyItem(KakaoChatScreen.root(service),false)!=null ||
+                !perform(target.hold(),AccessibilityNodeInfo.ACTION_LONG_CLICK)) { done.accept(""); return; }
+            waitMenu(service,card.window(),card.room(),card.host(),KakaoChatScreen.bounds(area),allowed,focus,done,14);
         } catch (RuntimeException stale) { done.accept(""); }
     }
     static void pick(PhoneService service,BooleanSupplier allowed,Runnable focus,Consumer<String> done) {
         if (!allowed.getAsBoolean()) return;
         try {
-            var root=KakaoChatScreen.root(service);
+            var root=KakaoChatScreen.conversationRoot(service);
             if (!KakaoLinkScreen.kakao(root) || copyItem(root,false)!=null) { done.accept(""); return; }
-            var page=KakaoLinkScreen.read(root,null).page();
-            waitMenu(service,root.getWindowId(),page==null?"":page.room(),"",allowed,focus,done,100);
+            var scan=new KakaoChatScreen.Scan();
+            var page=KakaoLinkScreen.read(root,scan).page();
+            var area=page==null?scan.editorPane:page.list();
+            if (area==null) { done.accept(""); return; }
+            waitMenu(service,root.getWindowId(),page==null?"":page.room(),"",KakaoChatScreen.bounds(area),allowed,focus,done,100);
         } catch (RuntimeException gone) { done.accept(""); }
     }
-    private static void waitMenu(PhoneService service,int window,String room,String host,BooleanSupplier allowed,
+    private static void waitMenu(PhoneService service,int window,String room,String host,android.graphics.Rect pane,BooleanSupplier allowed,
                                  Runnable focus, Consumer<String> done, int remaining) {
         new Handler(Looper.getMainLooper()).postDelayed(() -> {
             if (!allowed.getAsBoolean()) return;
@@ -108,6 +116,8 @@ final class KakaoCardActions {
                 boolean newWindow=root.getWindowId()!=window;
                 var item=copyItem(root,newWindow);
                 if (item!=null) {
+                    var button=KakaoChatScreen.bounds(item);
+                    if (button.isEmpty() || button.centerX()<pane.left || button.centerX()>=pane.right) { done.accept(""); return; }
                     var scan=new KakaoChatScreen.Scan();
                     var page=KakaoLinkScreen.read(root,scan).page();
                     if ((newWindow && scan.fields>0) || (page!=null && !room.isBlank() && !page.room().isBlank()
@@ -115,7 +125,7 @@ final class KakaoCardActions {
                     long started=System.currentTimeMillis();
                     if (!perform(item,AccessibilityNodeInfo.ACTION_CLICK)) { done.accept(""); return; }
                     focus.run(); waitClip(service,host,started,allowed,done,10);
-                } else if (remaining>1) waitMenu(service,window,room,host,allowed,focus,done,remaining-1);
+                } else if (remaining>1) waitMenu(service,window,room,host,pane,allowed,focus,done,remaining-1);
                 else done.accept("");
             } catch (RuntimeException stale) { done.accept(""); }
         },240);

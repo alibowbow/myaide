@@ -16,7 +16,8 @@ public final class KakaoRoomGuess {
     /** A text outside any list, with its bounds on screen. */
     public record Text(String text, int left, int top, int right, int bottom) {}
     private static final Set<String> TOOLBAR = Set.of("뒤로", "뒤로가기", "검색", "메뉴", "더보기", "채팅", "친구", "오픈채팅", "쇼핑",
-        "더보기메뉴", "설정", "알림", "통화", "전화", "보이스톡", "페이스톡", "공지", "닫기", "back", "search", "menu", "more");
+        "더보기메뉴", "설정", "알림", "통화", "전화", "보이스톡", "페이스톡", "공지", "닫기", "back", "search", "menu", "more",
+        "채팅목록", "채팅방목록", "대화목록", "전체대화", "전체채팅", "카카오톡", "kakaotalk", "chats", "chatlist");
 
     /** The first title-like text in the band above the transcript; "" when there is none. */
     public static String pick(List<Text> texts, int listLeft, int listTop, int listRight) {
@@ -27,7 +28,7 @@ public final class KakaoRoomGuess {
             .map(t -> KakaoDeskCore.clean(t.text(), 64))
             .findFirst().orElse("");
     }
-    static boolean title(String raw) {
+    public static boolean title(String raw) {
         if (raw == null) return false;
         String s = raw.strip();
         if (s.isEmpty() || s.length() > 80 || !s.codePoints().anyMatch(Character::isLetter)) return false;

@@ -480,19 +480,26 @@ final class KakaoDesk {
         var scan = new KakaoChatScreen.Scan();
         var snapshot = KakaoLinkScreen.read(service, scan);
         List<String> urls = snapshot.urls();
-        if (urls.isEmpty() && snapshot.cards().isEmpty()) urls = KakaoBrowserHandoff.addresses(service);
         int count = urls.size() + snapshot.cards().size();
         finishStep(count==0?State.EMPTY:snapshot.cards().isEmpty()?State.DONE:State.PARTIAL,urls.size(),-1);
         if (count==0 || !snapshot.cards().isEmpty()) log.screen(scan);
         if (count == 0) {
-            info("주소가 숨겨진 카드는 카톡에서 길게 눌러 선택할 수 있어요.");
-            if (KakaoBrowserHandoff.isBrowser(service)) action("카톡 메뉴로 외부 브라우저 열기", () -> {
-                long began = log.start(Action.BROWSER); hide();
-                KakaoBrowserHandoff.open(service, status -> {
-                    log.record(Action.BROWSER, status.contains("요청했어요") ? State.REQUEST : State.FAILED, -1, -1, began);
-                    toast(status); later();
+            boolean chat=snapshot.page()!=null || scan.composer!=null;
+            info(chat ? "지금 보이는 대화에서 링크를 찾지 못했어요." : "링크를 가져올 카톡 대화방을 열어 주세요.");
+            if (!chat && KakaoBrowserHandoff.isBrowser(service)) {
+                action("현재 웹페이지 주소 보기", () -> {
+                    var addresses=KakaoBrowserHandoff.addresses(service);
+                    if (addresses.isEmpty()) toast("현재 웹페이지의 주소를 확인할 수 없어요.");
+                    else { clearContent(); action("← 링크 목록",this::showLinks); linkRows(addresses); }
                 });
-            });
+                action("카톡 메뉴로 외부 브라우저 열기", () -> {
+                    long began = log.start(Action.BROWSER); hide();
+                    KakaoBrowserHandoff.open(service, status -> {
+                        log.record(Action.BROWSER, status.contains("요청했어요") ? State.REQUEST : State.FAILED, -1, -1, began);
+                        toast(status); later();
+                    });
+                });
+            }
         }
         linkRows(urls);
         cardRows(snapshot.cards(), snapshot.page());
@@ -823,7 +830,10 @@ final class KakaoDesk {
         BooleanSupplier active=()->lease==previewLease && content!=null && canShow() && store.screenView();
         main.postDelayed(()-> {
             if (!active.getAsBoolean()) return;
-            KakaoDeskPhoto.frame(service,()->KakaoChatScreen.conversationRoot(service),active,this::veil,true,(bitmap,page,detail,state)-> {
+            var front=KakaoChatScreen.conversationRoot(service);
+            var scan=new KakaoChatScreen.Scan();
+            boolean inRoom=KakaoChatScreen.read(front,scan,true)!=null || scan.editorPane!=null;
+            KakaoDeskPhoto.frame(service,()->KakaoChatScreen.conversationRoot(service),active,this::veil,inRoom,(bitmap,page,detail,state)-> {
                 if (!active.getAsBoolean()) return;
                 finishStep(state,bitmap==null?0:1,-1,bitmap==null?"":detail);
                 if (bitmap==null) { clearContent(); action("← 돌아가기",back); info(detail); return; }
@@ -1011,6 +1021,14 @@ final class KakaoDesk {
                 finishStep(state,pixels==null?0:1,page==null?-1:page.photos().size(),detail);
                 if (pixels==null) {
                     visualPage("대화 읽기","← 돌아가기",back); info(detail);
+                    if (state==State.BLOCKED && SecurityWatch.paused(service)) {
+                        control(controls(),"휴대폰 보안 열기",true,()->{
+                            service.startActivity(new android.content.Intent(service,PhoneSecurityActivity.class)
+                                .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK));
+                            hide();
+                        });
+                        return;
+                    }
                     recovery(controls(),goal,mode,back); return;
                 }
                 if (reader==null || !reader.engine().equals(selected.engine()) || !reader.model().equals(selected.model())) {

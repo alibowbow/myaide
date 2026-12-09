@@ -16,6 +16,11 @@ final class KakaoTimeline {
         String id=KakaoLinkScreen.id(n);
         return id.matches(".*(?:chat_room_list|chatroom_list|room_list|friend|recommend|emoticon|sticker|profile|reaction|suggest|notice|banner|drawer|toolbar|quick_reply|search_result|attachment_list).*") && !id.contains("message_list");
     }
+    /** Unlike chat_list, these IDs specifically identify messages rather than the directory of rooms. */
+    static boolean messageList(AccessibilityNodeInfo n) {
+        String key=KakaoLinkScreen.id(n);
+        return key.equals("chatlog_list") || named(n) && key.contains("message");
+    }
     static AccessibilityNodeInfo container(AccessibilityNodeInfo node,AccessibilityNodeInfo inherited) {
         if (!KakaoLinkScreen.isList(node)) return inherited;
         if (inherited==null || auxiliary(node) || named(node)) return node;

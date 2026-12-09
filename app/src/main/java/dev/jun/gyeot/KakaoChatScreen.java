@@ -10,6 +10,7 @@ import android.view.accessibility.AccessibilityWindowInfo;
 import dev.jun.gyeot.core.KakaoChatPreview;
 import dev.jun.gyeot.core.KakaoChatPreview.Message;
 import dev.jun.gyeot.core.KakaoDeskCore;
+import dev.jun.gyeot.core.KakaoRoomGuess;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -117,7 +118,7 @@ final class KakaoChatScreen {
     private static int roomScore(AccessibilityNodeInfo root) {
         var scan=new Scan();
         var page=read(root,scan,true);
-        return (scan.fields>0?4:0)+(page==null?0:1)+(page!=null && KakaoTimeline.named(page.list())?1:0);
+        return (scan.fields>0?4:0)+(page==null?0:1)+(page!=null && KakaoTimeline.messageList(page.list())?1:0);
     }
 
     /** First visible application at the selected area. Never use a different app or a covered room. */
@@ -183,6 +184,7 @@ final class KakaoChatScreen {
         var heads=new ArrayList<dev.jun.gyeot.core.KakaoRoomGuess.Text>();
         var titles=new ArrayList<dev.jun.gyeot.core.KakaoRoomGuess.Text>();
         String room = root.getPaneTitle() == null ? "" : root.getPaneTitle().toString().strip(); Rect composer = null;
+        if (!KakaoRoomGuess.title(room)) room="";
         Rect window = new Rect(); root.getBoundsInScreen(window);
         for (int scans = 0; !queue.isEmpty() && scans < 600; scans++) {
             Node item = queue.removeFirst(); AccessibilityNodeInfo n = item.value();
@@ -228,7 +230,9 @@ final class KakaoChatScreen {
                 boolean messageField=field.matches("(?:chat_)?(?:message_input|input_message|input_box)(?:_field|_text)?")
                     || "메시지 입력".contentEquals(String.valueOf(n.getText()))
                     || "메시지 입력".contentEquals(String.valueOf(n.getContentDescription()));
-                if (!field.contains("search") && (editable || messageField)) {
+                String hint=String.valueOf(n.getHintText())+" "+String.valueOf(n.getContentDescription());
+                boolean search=field.contains("search") || hint.contains("검색") || hint.toLowerCase(java.util.Locale.ROOT).contains("search");
+                if (!search && (editable || messageField)) {
                     composer=at;
                     if (scan!=null) {
                         scan.fields++;
@@ -280,13 +284,28 @@ final class KakaoChatScreen {
                 var child = n.getChild(i); if (child != null) queue.addLast(new Node(child, list, row, nearest));
             }
         }
-        if (composer!=null) {
+        if (composer!=null && !composer.contains(window)) {
             final Rect input=composer;
             evidence.keySet().removeIf(n -> !KakaoTimeline.aboveInput(bounds(n),input));
             // A transcript of image-only or custom-drawn rows may expose no recognized message IDs.
             if (evidence.isEmpty()) for (var candidate:lists) {
                 var box=bounds(candidate);
                 if (box.height()>=window.height()/4 && KakaoTimeline.aboveInput(box,input)) evidence.put(candidate,1);
+            }
+        } else {
+            // Without a usable editor rectangle, prefer the list under a room title. The directory's
+            // header ("채팅") and its often more numerous preview rows do not identify a conversation.
+            var titled=new LinkedHashSet<AccessibilityNodeInfo>();
+            for (var candidate:lists) {
+                var box=bounds(candidate);
+                if (!KakaoRoomGuess.pick(titles,box.left,box.top,box.right).isEmpty()) titled.add(candidate);
+            }
+            if (!titled.isEmpty()) {
+                evidence.keySet().retainAll(titled);
+                for (var candidate:titled) evidence.putIfAbsent(candidate,1);
+            } else if (evidence.isEmpty()) {
+                for (var candidate:lists) if (KakaoTimeline.messageList(candidate) || !room.isEmpty() && KakaoTimeline.named(candidate))
+                    evidence.put(candidate,1);
             }
         }
         AccessibilityNodeInfo messages=KakaoTimeline.best(evidence);
@@ -295,8 +314,9 @@ final class KakaoChatScreen {
             String title=dev.jun.gyeot.core.KakaoRoomGuess.pick(titles,box.left,box.top,box.right);
             if (!title.isBlank()) room=title;
         }
-        if (scan!=null) { scan.timeline(messages,room); scan.ambiguous=messages==null && evidence.size()>1; }
-        if (messages==null || (composer==null && room.isBlank() && !KakaoTimeline.named(messages))) return null;
+        if (scan!=null) scan.ambiguous=messages==null && evidence.size()>1;
+        if (messages==null || (composer==null && room.isBlank() && !KakaoTimeline.messageList(messages))) return null;
+        if (scan!=null) scan.timeline(messages,room);
         if (room.isBlank()) {
             var box=new Rect(); messages.getBoundsInScreen(box);
             room=dev.jun.gyeot.core.KakaoRoomGuess.pick(heads,box.left,box.top,box.right);

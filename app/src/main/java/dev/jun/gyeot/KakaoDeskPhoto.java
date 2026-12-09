@@ -96,7 +96,8 @@ final class KakaoDeskPhoto {
         try {
             if (window >= 0) service.takeScreenshotOfWindow(window, service.getMainExecutor(), callback);
             else service.takeScreenshot(Display.DEFAULT_DISPLAY, service.getMainExecutor(), callback);
-        } catch (RuntimeException refused) { failed.accept(THREW); }
+        } catch (SecurityException denied) { failed.accept(AccessibilityService.ERROR_TAKE_SCREENSHOT_NO_ACCESSIBILITY_ACCESS); }
+        catch (RuntimeException refused) { failed.accept(THREW); }
     }
 
     /**
@@ -111,7 +112,7 @@ final class KakaoDeskPhoto {
             done.accept(image, false, "");
         }, code -> {
             if (!active.getAsBoolean()) return;
-            if (code == 6) { failed.accept(null, ScreenView.failure(code), State.BLOCKED); return; }
+            if (denied(code)) { failed.accept(null, ScreenView.failure(code), State.BLOCKED); return; }
             display(service, veil, active, done, failed, "카톡 창 캡처 " + (code == THREW ? "거절" : "오류 " + code) + " → 휴대폰 화면 캡처");
         });
     }
@@ -199,13 +200,17 @@ final class KakaoDeskPhoto {
 
     interface Frame { void accept(Bitmap image, KakaoChatScreen.Page page, String detail, State state); }
 
+    private static final String PAUSED = "들퍼레 자동화가 일시 중지돼 있어요. 휴대폰 보안에서 ‘들퍼레 자동화 재개’를 눌러 주세요.";
+    private static final String PROTECTED = "읽을 영역에 비밀번호 입력칸이나 인증 정보가 보여서 중단했어요.";
+
     private record Region(KakaoChatScreen.Page page, AccessibilityNodeInfo node) {}
     private static Region region(AccessibilityNodeInfo root,boolean conversation,Rect selection) {
         if (!conversation) return new Region(null,root);
         var scan=new KakaoChatScreen.Scan();
         var page=KakaoChatScreen.read(root,scan,false);
         var pane=page==null?scan.editorPane:page.list();
-        return new Region(page,selection!=null || pane==null?root:pane);
+        if (page==null && (scan.ambiguous || scan.lists>0 && root.equals(pane))) pane=null;
+        return new Region(page,selection!=null?root:pane);
     }
 
     /** Capture once. Resolve the transcript and its words against that same frame, before downsampling. */
@@ -220,11 +225,12 @@ final class KakaoDeskPhoto {
         if (!active.getAsBoolean()) return;
         var root = front.get();
         if (!kakao(root)) { done.accept(null, null, "카톡 화면을 앞에 띄운 뒤 다시 눌러 주세요.", State.MOVED); return; }
-        if (SecurityWatch.paused(service) || secret(root)) { done.accept(null, null, "보안 멈춤 또는 인증 정보가 보이는 화면이라 캡처를 중단했어요.", State.BLOCKED); return; }
+        if (SecurityWatch.paused(service)) { done.accept(null, null, PAUSED, State.BLOCKED); return; }
         int window = root.getWindowId();
         var initial=region(root,conversation,selection);
         var page=initial.page();
         var region=initial.node();
+        if (region==null) { done.accept(null,null,"열린 대화 영역을 확인할 수 없어요. 대화방을 열거나 ‘영역 선택’을 눌러 주세요.",State.NOT_VISIBLE); return; }
         Rect screenBounds = bounds(region);
         Rect local = new Rect();
         region.getBoundsInWindow(local);
@@ -240,15 +246,19 @@ final class KakaoDeskPhoto {
             local.right=local.left+selection.width(); local.bottom=local.top+selection.height();
             screenBounds.set(selection);
         }
+        Rect protectedArea=conversation?screenBounds:null;
+        if (secret(root,protectedArea)) { done.accept(null,null,PROTECTED,State.BLOCKED); return; }
         Shot received=(image, display, how) -> {
             try {
                 var current = front.get();
-                if (!kakao(current) || current.getWindowId() != window || SecurityWatch.paused(service) || secret(current)) {
+                if (!kakao(current) || current.getWindowId() != window) {
                     done.accept(null, null, "캡처 중 카톡 화면이 바뀌었어요.", State.MOVED); return;
                 }
+                if (SecurityWatch.paused(service)) { done.accept(null,null,PAUSED,State.BLOCKED); return; }
+                if (secret(current,protectedArea)) { done.accept(null,null,PROTECTED,State.BLOCKED); return; }
                 var latest=region(current,conversation,selection);
                 var now=latest.page();
-                if (!windowBounds.equals(bounds(current)) || (selection==null && !screenBounds.equals(bounds(latest.node())))
+                if (latest.node()==null || !windowBounds.equals(bounds(current)) || (selection==null && !screenBounds.equals(bounds(latest.node())))
                         || !sameContent(page, now)) {
                     done.accept(null, null, "대화가 움직였어요. 사진과 질문이 보일 때 다시 실행해 주세요.", State.MOVED); return;
                 }
@@ -264,8 +274,15 @@ final class KakaoDeskPhoto {
                 if (sent != part) part.recycle();
                 // A manual rectangle can point to a different pane in this same activity. Do not attach
                 // unrelated bubbles, or authorize a send to a room that the user did not select.
-                boolean bound=selection==null || now!=null && bounds(now.list()).contains(selection);
-                done.accept(sent, bound?now:null, how, State.DONE);
+                if (selection!=null && now!=null) {
+                    Rect transcript=bounds(now.list());
+                    if (!transcript.contains(selection)) now=null;
+                    else if (!selection.equals(transcript)) {
+                        // Keep the room for a reply but send only the selected pixels to the model.
+                        now=new KakaoChatScreen.Page(now.window(),now.room(),now.list(),List.of(),List.of(),List.of());
+                    }
+                }
+                done.accept(sent, now, how, State.DONE);
             } catch (RuntimeException gone) { done.accept(null, null, "카톡 화면을 읽지 못했어요.", State.PREVIEW); }
             finally { image.recycle(); }
         };
@@ -278,8 +295,11 @@ final class KakaoDeskPhoto {
                 if (active.getAsBoolean()) display(service,veil,active,received,failed,"직접 선택한 대화 영역");
             };
             camera.take(service,window,probe->{ probe.recycle(); new Handler(Looper.getMainLooper()).postDelayed(selectedShot,450); },
-                code->{ if (code==6) failed.accept(null,ScreenView.failure(code),State.BLOCKED); else selectedShot.run(); });
+                code->{ if (denied(code)) failed.accept(null,ScreenView.failure(code),State.BLOCKED); else selectedShot.run(); });
         }
+    }
+    private static boolean denied(int code) {
+        return code==AccessibilityService.ERROR_TAKE_SCREENSHOT_SECURE_WINDOW || code==AccessibilityService.ERROR_TAKE_SCREENSHOT_NO_ACCESSIBILITY_ACCESS;
     }
     static Rect captureBounds(PhoneService service,Bitmap image,boolean display,Rect window,Rect screen,Rect local) {
         if (display) return new Rect(screen);
@@ -304,17 +324,34 @@ final class KakaoDeskPhoto {
     }
     /** A password field, or a sign-in code in words, anywhere on the screen. */
     static boolean secret(AccessibilityNodeInfo root) {
+        return secret(root,null);
+    }
+    /** Inspect the pixels that will leave the device. Nodes with unknown bounds remain in scope. */
+    static boolean secret(AccessibilityNodeInfo root, Rect area) {
         ArrayDeque<AccessibilityNodeInfo> queue = new ArrayDeque<>(); queue.add(root);
         for (int seen = 0; !queue.isEmpty() && seen < 900; seen++) {
             AccessibilityNodeInfo n = queue.removeFirst();
-            if (n.isVisibleToUser()) {
-                if (n.isPassword()) return true;
-                String words = (n.getText() == null ? "" : n.getText()) + " " + (n.getContentDescription() == null ? "" : n.getContentDescription());
-                if (words.toLowerCase(Locale.ROOT).matches("(?s).*(one.time.code|verification code|인증번호|인증 코드|복구 코드|recovery code).*")
-                    || dev.jun.gyeot.core.SecretCodes.codeText(words)) return true;
+            Rect box=bounds(n);
+            if (n.isVisibleToUser() && (area==null || box.isEmpty() || Rect.intersects(area,box))) {
+                if (n.isPassword() || n.isEditable() && KakaoLinkScreen.id(n).matches(".*(?:password|passcode|otp|verification_code|recovery_code).*")) return true;
+                boolean message=area!=null && !n.isEditable() && dev.jun.gyeot.core.KakaoChatPreview.messageId(n.getViewIdResourceName());
+                if (credential(n.getText(),message) || credential(n.getContentDescription(),message)
+                        || n.isEditable() && credential(n.getHintText(),false)) return true;
+                if (n.getText()!=null && n.getContentDescription()!=null &&
+                        !dev.jun.gyeot.core.SecretCodes.codes(n.getText()+" "+n.getContentDescription()).isEmpty()) return true;
             }
             for (int i = 0; i < n.getChildCount(); i++) { var child = n.getChild(i); if (child != null) queue.addLast(child); }
         }
         return false;
+    }
+
+    private static final java.util.regex.Pattern HELP = java.util.regex.Pattern.compile(
+        "(?i)(?:혹시\\s*)?(?:비밀번호|비밀 번호|인증\\s*(?:번호|코드)|복구\\s*코드|OTP)(?:가|는|를|을|이|의)?\\s*"
+        + "(?:(?:변경|재설정|설정|바꾸는|찾는|확인하는|받는)\\s*(?:하는\\s*)?(?:방법|법)(?:을|이)?\\s*(?:알려\\s*줘|알아|뭐야|궁금해)?|"
+        + "뭐야|뭔가요|어디서\\s*(?:봐|확인해)|안\\s*와요?|오지\\s*않아)\\s*[?.!？]*");
+
+    private static boolean credential(CharSequence value, boolean message) {
+        if (value==null || !dev.jun.gyeot.core.SecretCodes.codeText(value.toString())) return false;
+        return !message || !HELP.matcher(value.toString().strip()).matches();
     }
 }
