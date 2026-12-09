@@ -205,7 +205,7 @@ public class KakaoKeepTests {
         var list=KakaoPhotoTests.list("message_list",new Rect(0,80,800,780),
             KakaoPhotoTests.view("message_text","비가 올까?",new Rect(24,600,310,675)));
         var field=KakaoPhotoTests.node("message_input","android.widget.EditText",null,new Rect(60,805,580,880)); field.setEditable(true);
-        var send=KakaoPhotoTests.view("btn_send","전송",new Rect(620,805,750,880)); send.setClickable(true);
+        var send=KakaoPhotoTests.view("btn_send_message",null,new Rect(620,805,750,880)); send.setClickable(true);
         var root=KakaoPhotoTests.view("root",null,new Rect(0,0,800,1000),
             KakaoPhotoTests.view("title","테스트 모임",new Rect(70,0,310,70)),list,field,send);
         var service=kakao(root); var store=((GyeotApp)service.getApplication()).store();
@@ -217,7 +217,7 @@ public class KakaoKeepTests {
         });
         shadowOf(send).setOnPerformActionListener((action,args)->{
             if (action!=AccessibilityNodeInfo.ACTION_CLICK) return false;
-            taps.incrementAndGet(); shadowOf(list).addChild(KakaoPhotoTests.view("message_text",typed.get(),new Rect(440,680,770,755)));
+            taps.incrementAndGet(); shadowOf(list).addChild(KakaoPhotoTests.view("custom_text",typed.get(),new Rect(440,680,770,755)));
             field.setText(""); return true;
         });
         boolean oldDesk=store.settings.getBoolean(KakaoDesk.KEY,false), oldControl=store.phoneControl(),oldScreen=store.screenView();

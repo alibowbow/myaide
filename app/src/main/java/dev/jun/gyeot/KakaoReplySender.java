@@ -48,7 +48,7 @@ final class KakaoReplySender {
             service.guardChatWindow(root);
             var field=scan.composer;
             if (attempted) {
-                if (count(page)>before && field!=null && field.isEditable() && fieldText(field).isBlank()) {
+                if (count(page)>before && field!=null && writable(field) && fieldText(field).isBlank()) {
                     finish(true,"이 방에 새 답장 말풍선이 생겼어요."); return;
                 }
             } else {
@@ -57,7 +57,7 @@ final class KakaoReplySender {
                 Rect at=KakaoChatScreen.bounds(field), pane=KakaoChatScreen.bounds(page.list());
                 if (at.centerX()<pane.left || at.centerX()>=pane.right || !visible(root,at))
                     throw new IllegalStateException("채팅방의 입력칸이 보이게 해 주세요.");
-                if (!field.isEditable()) {
+                if (!writable(field)) {
                     if (!opened) { opened=true; field.performAction(AccessibilityNodeInfo.ACTION_CLICK); }
                 } else if (body.equals(fieldText(field))) {
                     var button=PhoneService.chatSendButton(root,field,pane);
@@ -79,6 +79,9 @@ final class KakaoReplySender {
             main.postDelayed(this::step,220);
         } catch (RuntimeException stopped) { finish(false,stopped.getMessage()); }
     }
+    private static boolean writable(AccessibilityNodeInfo field) {
+        return field.isEditable() || field.getActionList().contains(AccessibilityNodeInfo.AccessibilityAction.ACTION_SET_TEXT);
+    }
     private static String fieldText(AccessibilityNodeInfo field) {
         return field.isShowingHintText() || field.getText()==null ? "" : field.getText().toString();
     }
@@ -88,7 +91,19 @@ final class KakaoReplySender {
         return window!=null && window.getWindowId()==root.getWindowId();
     }
     private long count(KakaoChatScreen.Page page) {
-        return page.messages().stream().filter(m->!m.photo() && body.equals(m.text())).count();
+        long parsed=page.messages().stream().filter(m->!m.photo() && body.equals(m.text())).count();
+        // Custom-drawn bubbles sometimes expose their words without a recognized message resource ID.
+        var queue=new java.util.ArrayDeque<AccessibilityNodeInfo>(); queue.add(page.list()); long exact=0;
+        for (int seen=0;!queue.isEmpty() && seen<600;seen++) {
+            var n=queue.removeFirst();
+            if (!n.isVisibleToUser() || n.isEditable() || n.isPassword() ||
+                    dev.jun.gyeot.core.KakaoChatPreview.replyDecoration(n.getViewIdResourceName())) continue;
+            if (n.getText()!=null && body.contentEquals(n.getText()) || n.getContentDescription()!=null && body.contentEquals(n.getContentDescription())) {
+                exact++; continue;
+            }
+            for (int i=0;i<n.getChildCount();i++) { var child=n.getChild(i); if (child!=null) queue.addLast(child); }
+        }
+        return Math.max(parsed,exact);
     }
     private void finish(boolean sent,String detail) {
         if (lease!=null) { KakaoDeskTools.end(lease); lease=null; }
