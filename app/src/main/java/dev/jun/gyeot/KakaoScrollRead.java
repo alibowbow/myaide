@@ -102,9 +102,9 @@ final class KakaoScrollRead {
         main.removeCallbacks(read); main.removeCallbacks(soon);
         if (!allowed.getAsBoolean()) { pause("읽기를 중단했어요."); return; }
         var root=KakaoChatScreen.conversationRoot(service);
-        if (root==null || KakaoDeskPhoto.secret(root)) { pause("화면을 확인할 수 없어 읽기를 멈췄어요."); return; }
         var page=KakaoChatScreen.read(root);
         if (!origin.sameRoom(page)) { pause("방이 바뀌어 여기까지 읽었어요."); return; }
+        if (KakaoDeskPhoto.secret(root,KakaoChatScreen.bounds(page.list()))) { pause("대화 영역에 인증 정보가 보여 읽기를 멈췄어요."); return; }
         boolean stable=previous.equals(page.messages());
         if (!stable) { previous=page.messages(); transcript.add(previous,direction); update(""); }
         if (transcript.full) { pause("한 번에 읽을 수 있는 분량을 채웠어요."); return; }
