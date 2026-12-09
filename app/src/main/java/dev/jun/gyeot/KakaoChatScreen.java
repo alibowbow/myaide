@@ -88,11 +88,57 @@ final class KakaoChatScreen {
         if (focused != null) return focused;
         return top == null ? service.getRootInActiveWindow() : top;
     }
+    static Rect bounds(AccessibilityNodeInfo node) {
+        Rect box=new Rect(); node.getBoundsInScreen(box); return box;
+    }
+
+    /** Two Kakao activities may be visible together. Focus can belong to the room directory. */
+    static AccessibilityNodeInfo conversationRoot(PhoneService service) {
+        var first=root(service);
+        if (!KakaoLinkScreen.kakao(first)) return first;
+        var others=new ArrayList<AccessibilityNodeInfo>();
+        Rect firstBox=bounds(first);
+        for (var w:service.getWindows()) {
+            if (w.getType()!=AccessibilityWindowInfo.TYPE_APPLICATION) continue;
+            var candidate=w.getRoot();
+            if (!KakaoLinkScreen.kakao(candidate) || (first.getWindowId()>=0 && candidate.getWindowId()==first.getWindowId())) continue;
+            var box=bounds(candidate);
+            // An overlapping activity can be a viewer, dialog, or a different room underneath.
+            if (!firstBox.isEmpty() && !box.isEmpty() && !Rect.intersects(firstBox,box)) others.add(candidate);
+        }
+        if (others.isEmpty()) return first;
+        int best=roomScore(first); var choice=first;
+        for (var other:others) {
+            int score=roomScore(other);
+            if (score>best) { best=score; choice=other; }
+        }
+        return choice;
+    }
+    private static int roomScore(AccessibilityNodeInfo root) {
+        var scan=new Scan();
+        var page=read(root,scan,true);
+        return (scan.fields>0?4:0)+(page==null?0:1)+(page!=null && KakaoTimeline.named(page.list())?1:0);
+    }
+
+    /** First visible application at the selected area. Never use a different app or a covered room. */
+    static AccessibilityNodeInfo windowForArea(PhoneService service,Rect area) {
+        for (var w:service.getWindows()) {
+            Rect box=new Rect(); w.getBoundsInScreen(box);
+            if (!Rect.intersects(box,area)) continue;
+            var root=w.getRoot();
+            if (w.getType()==AccessibilityWindowInfo.TYPE_ACCESSIBILITY_OVERLAY && root!=null
+                    && service.getPackageName().contentEquals(String.valueOf(root.getPackageName()))) continue;
+            return w.getType()==AccessibilityWindowInfo.TYPE_APPLICATION && KakaoLinkScreen.kakao(root) && box.contains(area) && bounds(root).contains(area) ? root : null;
+        }
+        return null;
+    }
     static final class Scan {
+        AccessibilityNodeInfo editorPane;
         int nodes,lists,fields,texts,photos,cards,addresses,photosAdopted,photosAway; boolean transcript,roomNamed,roomGuessed,web,ambiguous,forward,backward,indexed;
         /** KakaoTalk's own view id names (never text): the header, the lists and the controls in rows, for the next fix. */
         final Set<String> headIds=new LinkedHashSet<>(), listIds=new LinkedHashSet<>(), tapIds=new LinkedHashSet<>(), photoIds=new LinkedHashSet<>();
         void clear() {
+            editorPane=null;
             nodes=lists=fields=texts=photos=cards=addresses=photosAdopted=photosAway=0; transcript=roomNamed=roomGuessed=web=ambiguous=forward=backward=indexed=false;
             headIds.clear(); listIds.clear(); tapIds.clear(); photoIds.clear();
         }
@@ -118,11 +164,11 @@ final class KakaoChatScreen {
     }
     static Page page(PhoneService service) { return page(service, null); }
     static Page layout(PhoneService service) {
-        try { return read(root(service), null, true); } catch (RuntimeException unavailable) { return null; }
+        try { return read(conversationRoot(service), null, true); } catch (RuntimeException unavailable) { return null; }
     }
     static Page page(PhoneService service, Scan scan) {
         if (scan!=null) scan.clear();
-        try { return read(root(service), scan, false); } catch (RuntimeException unavailable) { return null; }
+        try { return read(conversationRoot(service), scan, false); } catch (RuntimeException unavailable) { return null; }
     }
     static Page read(AccessibilityNodeInfo root) { return read(root, null, false); }
     static Page read(AccessibilityNodeInfo root, Scan scan, boolean layoutOnly) {
@@ -132,8 +178,10 @@ final class KakaoChatScreen {
         List<Stamp> stamps = new ArrayList<>();
         var evidence=new java.util.HashMap<AccessibilityNodeInfo,Integer>();
         List<Seen> seen = new ArrayList<>();
+        var lists=new LinkedHashSet<AccessibilityNodeInfo>();
         var heads=new ArrayList<dev.jun.gyeot.core.KakaoRoomGuess.Text>();
-        String room = root.getPaneTitle() == null ? "" : root.getPaneTitle().toString().strip(); boolean composer = false;
+        var titles=new ArrayList<dev.jun.gyeot.core.KakaoRoomGuess.Text>();
+        String room = root.getPaneTitle() == null ? "" : root.getPaneTitle().toString().strip(); Rect composer = null;
         Rect window = new Rect(); root.getBoundsInScreen(window);
         for (int scans = 0; !queue.isEmpty() && scans < 600; scans++) {
             Node item = queue.removeFirst(); AccessibilityNodeInfo n = item.value();
@@ -144,6 +192,7 @@ final class KakaoChatScreen {
             if (type.contains("WebView")) { if (scan!=null) scan.web=true; continue; }
             Rect at = new Rect(); n.getBoundsInScreen(at);
             AccessibilityNodeInfo list=KakaoTimeline.container(n,item.list());
+            if (list!=null && list!=item.list() && !KakaoTimeline.auxiliary(list)) lists.add(list);
             if (list!=item.list() && scan!=null) { scan.lists++; scan.list(list); }
             if (list!=null && KakaoTimeline.auxiliary(list)) continue;
             if (KakaoChatPreview.replyDecoration(n.getViewIdResourceName())) continue;
@@ -165,9 +214,32 @@ final class KakaoChatScreen {
                 if (words != null && words.length() > 0) heads.add(new dev.jun.gyeot.core.KakaoRoomGuess.Text(words.toString(), at.left, at.top, at.right, at.bottom));
                 if (scan != null && (words != null || n.isClickable())) scan.head(n);
             }
-            if (list == null && (n.isEditable() || type.endsWith("EditText")) && !at.isEmpty() && at.centerY() >= window.centerY()) { composer = true; if (scan != null) scan.fields++; }
+            if (list==null && !at.isEmpty() && at.centerY()>=window.centerY()) {
+                String field=KakaoLinkScreen.id(n);
+                boolean editable=n.isEditable() || type.endsWith("EditText");
+                // A collapsed Kakao composer can be a non-editable placeholder until tapped.
+                boolean messageField=field.matches("(?:chat_)?(?:message_input|input_message|input_box)(?:_field|_text)?")
+                    || "메시지 입력".contentEquals(String.valueOf(n.getText()))
+                    || "메시지 입력".contentEquals(String.valueOf(n.getContentDescription()));
+                if (!field.contains("search") && (editable || messageField)) {
+                    composer=at;
+                    if (scan!=null) {
+                        scan.fields++;
+                        // Custom-drawn chats can expose their composer but no message list.
+                        // Keep the enclosing pane so its pixels can still be read on a split layout.
+                        var parent=n.getParent();
+                        for (int depth=0;parent!=null && depth<32;depth++,parent=parent.getParent()) {
+                            var box=bounds(parent);
+                            if (box.contains(at) && box.top<window.centerY() && box.height()>=window.height()/2) {
+                                scan.editorPane=parent; break;
+                            }
+                            if (parent.equals(root)) break;
+                        }
+                    }
+                }
+            }
             String name=KakaoTimeline.roomName(n,window,list!=null);
-            if (!name.isBlank()) room=name;
+            if (!name.isBlank()) titles.add(new dev.jun.gyeot.core.KakaoRoomGuess.Text(name,at.left,at.top,at.right,at.bottom));
             if (list != null && !at.isEmpty() && Rect.intersects(at, window)
                     && KakaoDeskPhoto.attachment(type, id, n.getContentDescription())) {
                 evidence.merge(list,1,Integer::sum);
@@ -200,9 +272,23 @@ final class KakaoChatScreen {
                 var child = n.getChild(i); if (child != null) queue.addLast(new Node(child, list, row, nearest));
             }
         }
+        if (composer!=null) {
+            final Rect input=composer;
+            evidence.keySet().removeIf(n -> !KakaoTimeline.aboveInput(bounds(n),input));
+            // A transcript of image-only or custom-drawn rows may expose no recognized message IDs.
+            if (evidence.isEmpty()) for (var candidate:lists) {
+                var box=bounds(candidate);
+                if (box.height()>=window.height()/4 && KakaoTimeline.aboveInput(box,input)) evidence.put(candidate,1);
+            }
+        }
         AccessibilityNodeInfo messages=KakaoTimeline.best(evidence);
+        if (messages!=null && !titles.isEmpty()) {
+            var box=bounds(messages);
+            String title=dev.jun.gyeot.core.KakaoRoomGuess.pick(titles,box.left,box.top,box.right);
+            if (!title.isBlank()) room=title;
+        }
         if (scan!=null) { scan.timeline(messages,room); scan.ambiguous=messages==null && evidence.size()>1; }
-        if (messages==null || (!composer && room.isBlank() && !KakaoTimeline.named(messages))) return null;
+        if (messages==null || (composer==null && room.isBlank() && !KakaoTimeline.named(messages))) return null;
         if (room.isBlank()) {
             var box=new Rect(); messages.getBoundsInScreen(box);
             room=dev.jun.gyeot.core.KakaoRoomGuess.pick(heads,box.left,box.top,box.right);

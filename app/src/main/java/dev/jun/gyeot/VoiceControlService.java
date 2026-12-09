@@ -1029,6 +1029,14 @@ public final class VoiceControlService extends Service {
             store.phoneLog("  · 음성조작 · 직전 말과 이어 붙임 · ‘" + joined + "’");
             words = joined;
         }
+        if (!nav && (!playing || ownerSure) && VoiceWords.chromeNewTab(words)) {
+            String request="크롬 앱에서 새 탭을 열어 줘";
+            store.phoneLog("  · 음성조작 · Chrome 새 탭 요청으로 읽음");
+            t.how=FAST;
+            if ("com.android.chrome".equals(PhoneService.frontApp()) && pressLabel(request,"새 탭",mine,t,"com.android.chrome")) return;
+            decided(obj("act","do","tool","phone_job","app","Chrome","request",request),"",request,"",t,mine);
+            return;
+        }
         VoiceWords.Local local = VoiceWords.local(words, nav, playing, navigating, places, (name, exact) -> BuddyActs.oneApp(this, name, exact), recentIgnored, HomeActivity.lpInFront());
         // Right after 최소 너비 was changed, "어 조금 더 줄여줘" or a name heard wrong ("화면 채선업이 조금 줄여") is its, not the volume's
         // (2026-12-08 21:40: 소리 줄이기 32%, 밝기, then phone jobs that stopped in 설정).
@@ -1093,6 +1101,12 @@ public final class VoiceControlService extends Service {
                 decided(job, "", words, "", t, mine);
                 return;
             }
+        }
+        if (!nav && !playing && held==null && front==null && joined.isEmpty()
+                && words.matches("그럼\\s*열어\\s*(?:줘요?|주세요)[.!?]?") && acting==null) {
+            t.how=FAST; t.done=clock.getAsLong(); timed(t);
+            String question="어떤 앱이나 탭을 열까요?";
+            remember(words,"대상이 없어 다시 물음"); store.phoneLog("  · 음성조작 · "+question); show(question,""); aloud(question); return;
         }
         ScopedModels scope;
         try { scope = ScopedModels.voiceControl(store); } catch (Exception e) { failed(e.getMessage(), ""); return; }
@@ -1612,13 +1626,17 @@ public final class VoiceControlService extends Service {
      * it was off, as a phone job does, and off again after. None or several such: false, and the words go on to the model.
      */
     private boolean pressSaid(String words, long mine, VoiceSteps.Timing t) {
-        String said = VoiceWords.pressSaid(words);
+        return pressLabel(words,VoiceWords.pressSaid(words),mine,t,"");
+    }
+    private boolean pressLabel(String words,String said,long mine,VoiceSteps.Timing t,String expectedPackage) {
         if (said.isEmpty() || !PhoneService.connected()) return false;
         // Held from the find through the press: switched off after the find, the press right after ran under the switch-off
         // (2026-12-09 09:19 "크롬 브라우저 새 탭 열어줘.": "‘새 탭’ 못 눌렀어요 · 폰 조작이 중지되어 이전 요청을 취소했어요"; core/OneHold).
         long held = armForOne();
         try {
-            JSONObject tap = VoiceDecision.pressed(screen(words), said);
+            JSONObject snapshot=screen(words);
+            if (!expectedPackage.isEmpty() && (snapshot==null || !expectedPackage.equals(snapshot.optString("app")))) return false;
+            JSONObject tap = VoiceDecision.pressed(snapshot, said);
             if (tap == null) { store.phoneLog("  · 음성조작 · 화면에서 ‘" + said + "’ 버튼을 하나로 못 찾아 AI에게"); return false; }
             dev.jun.gyeot.core.Jsons.put(tap, "request", words); dev.jun.gyeot.core.Jsons.put(tap, "said", true);
             t.how = FAST;

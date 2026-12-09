@@ -231,4 +231,110 @@ public class KakaoPhotoTests {
         });
         assertEquals(KakaoDeskLog.State.MOVED,state.get());
     }
+
+    private static final Rect LEFT = new Rect(0,0,476,1000), RIGHT = new Rect(480,0,1050,1000);
+    private static AccessibilityNodeInfo busyDirectory() {
+        var rows=new ArrayList<AccessibilityNodeInfo>();
+        for (int i=0;i<12;i++) rows.add(view("message_text","다른 대화 "+i,new Rect(20,120+i*54,440,155+i*54)));
+        return list("chat_list",new Rect(0,100,476,960),rows.toArray(new AccessibilityNodeInfo[0]));
+    }
+    private static AccessibilityNodeInfo[] openChat() {
+        var input=node("input_box","android.widget.EditText",null,new Rect(530,920,1000,990)); input.setEditable(true);
+        return new AccessibilityNodeInfo[]{list("recycler",new Rect(480,115,1050,905),
+            photo(new Rect(512,130,790,720)),view("message_text","이거 어때?",new Rect(510,730,680,778))),input};
+    }
+    private static AccessibilityWindowInfo window(AccessibilityNodeInfo root,int id,boolean active) {
+        org.robolectric.util.ReflectionHelpers.setField(root,"mWindowId",id);
+        var win=AccessibilityWindowInfo.obtain(); ShadowAccessibilityWindowInfo w=Shadow.extract(win);
+        w.setType(AccessibilityWindowInfo.TYPE_APPLICATION); w.setRoot(root); w.setActive(active); w.setFocused(active);
+        w.setBoundsInScreen(KakaoChatScreen.bounds(root)); return win;
+    }
+    @Test public void composerSelectsConversationOverAHeavilyPopulatedNamedDirectory() {
+        var chat=openChat();
+        var root=view("pane",null,new Rect(0,0,1050,1000),
+            view("title","채팅",new Rect(10,20,70,60)),busyDirectory(),chat[0],chat[1],
+            view("title","모임",new Rect(520,20,670,60)));
+        var page=KakaoChatScreen.read(root);
+        assertNotNull(page); assertEquals("모임",page.room());
+        assertEquals(480,KakaoChatScreen.bounds(page.list()).left);
+        assertEquals(List.of("사진","이거 어때?"),page.messages().stream().map(Message::text).toList());
+    }
+    @Test public void unlistedConversationUsesThePaneAroundItsComposer() {
+        var input=view("hint","메시지 입력",new Rect(550,930,1000,985));
+        var chat=view("panel",null,RIGHT,view("drawing",null,new Rect(480,90,1050,920)),input);
+        var root=view("root",null,new Rect(0,0,1050,1000),busyDirectory(),chat);
+        var service=service(root);
+        var frame=Bitmap.createBitmap(1050,1000,Bitmap.Config.ARGB_8888);
+        var paint=new android.graphics.Paint(); paint.setColor(Color.GREEN); new android.graphics.Canvas(frame).drawRect(RIGHT,paint);
+        KakaoDeskPhoto.camera=(svc,id,shot,failed)->shot.accept(frame);
+        var end=new AtomicReference<KakaoDeskLog.State>();
+        KakaoDeskPhoto.frame(service,()->root,()->true,h->{},true,(image,page,why,state)->{
+            end.set(state); assertNull(page); assertEquals(RIGHT.width(),image.getWidth());
+            assertEquals(Color.GREEN,image.getPixel(1,1)); image.recycle();
+        });
+        assertEquals(KakaoDeskLog.State.DONE,end.get());
+    }
+    @Test public void adjacentKakaoWindowsAndAnOffsetBufferDeliverTheRoomTheUserSees() {
+        var left=view("directory",null,LEFT,busyDirectory());
+        var right=view("room",null,RIGHT,openChat());
+        var service=service(left);
+        shadowOf(service).setWindows(List.of(window(left,31,true),window(right,32,false)));
+        assertEquals(32,KakaoChatScreen.conversationRoot(service).getWindowId());
+        assertEquals(32,KakaoChatScreen.page(service).window());
+        var screen=Bitmap.createBitmap(1050,1000,Bitmap.Config.ARGB_8888); screen.eraseColor(Color.RED);
+        var paint=new android.graphics.Paint(); paint.setColor(Color.BLUE); new android.graphics.Canvas(screen).drawRect(RIGHT,paint);
+        KakaoDeskPhoto.camera=(svc,id,shot,failed)->{ assertEquals(32,id); shot.accept(screen); };
+        var state=new AtomicReference<KakaoDeskLog.State>();
+        KakaoDeskPhoto.frame(service,()->KakaoChatScreen.conversationRoot(service),()->true,h->{},true,(pixels,page,why,out)-> {
+            state.set(out); assertEquals(Color.BLUE,pixels.getPixel(48,48)); assertEquals(570,pixels.getWidth()); pixels.recycle();
+        });
+        assertEquals(KakaoDeskLog.State.DONE,state.get());
+    }
+    @Test public void foldedLayoutWithSideGuttersAndCollapsedComposer() {
+        var service=service(view("root",null,new Rect(0,0,1856,1974)));
+        var device=service.getSystemService(android.hardware.display.DisplayManager.class).getDisplay(android.view.Display.DEFAULT_DISPLAY);
+        shadowOf(device).setRealWidth(1856); shadowOf(device).setRealHeight(2160);
+        var left=view("directory",null,new Rect(0,0,886,1974),busyDirectory());
+        Rect pane=new Rect(888,0,1842,1974), timeline=new Rect(892,184,1836,1854);
+        var right=view("room",null,pane,list("recycler",timeline,
+            photo(new Rect(986,502,1485,1556)),view("message_text","제품 어때?",new Rect(986,1613,1173,1678))),
+            view("hint","메시지 입력",new Rect(1000,1864,1680,1950)));
+        shadowOf(service).setWindows(List.of(window(left,31,true),window(right,32,false)));
+        Bitmap frame=Bitmap.createBitmap(1856,1974,Bitmap.Config.ARGB_8888);
+        var paint=new android.graphics.Paint(); paint.setColor(Color.BLUE); new android.graphics.Canvas(frame).drawRect(timeline,paint);
+        KakaoDeskPhoto.camera=(svc,id,shot,failed)->{ assertEquals(32,id); shot.accept(frame); };
+        var result=new AtomicReference<KakaoDeskLog.State>();
+        KakaoDeskPhoto.frame(service,()->KakaoChatScreen.conversationRoot(service),()->true,h->{},true,(image,page,why,state)->{
+            result.set(state); assertEquals(timeline.width(),image.getWidth()); assertEquals(Color.BLUE,image.getPixel(1,1));
+            assertEquals(Color.BLUE,image.getPixel(image.getWidth()-1,image.getHeight()-1)); image.recycle();
+        });
+        assertEquals(KakaoDeskLog.State.DONE,result.get());
+    }
+    @Test public void pickedAreaReadsThoseDisplayPixelsAndRejectsCrossAppSelections() {
+        var left=view("directory",null,LEFT,busyDirectory()); var right=view("room",null,RIGHT,openChat());
+        var service=service(left); var selected=new Rect(500,130,800,750);
+        var lw=window(left,31,true); var rw=window(right,32,false);
+        shadowOf(service).setWindows(List.of(lw,rw));
+        var calls=new ArrayList<Integer>(); var curtain=new ArrayList<Boolean>();
+        KakaoDeskPhoto.camera=(svc,id,shot,failed)-> {
+            calls.add(id); var image=Bitmap.createBitmap(1050,1000,Bitmap.Config.ARGB_8888); image.eraseColor(Color.RED);
+            if (id<0) { var paint=new android.graphics.Paint(); paint.setColor(Color.GREEN); new android.graphics.Canvas(image).drawRect(selected,paint); }
+            shot.accept(image);
+        };
+        var state=new AtomicReference<KakaoDeskLog.State>();
+        KakaoDeskPhoto.frame(service,()->KakaoChatScreen.windowForArea(service,selected),()->true,curtain::add,true,selected,(image,page,why,out)->{
+            state.set(out); assertEquals(300,image.getWidth()); assertEquals(620,image.getHeight());
+            assertEquals(Color.GREEN,image.getPixel(0,0)); assertEquals(Color.GREEN,image.getPixel(299,619)); image.recycle();
+        });
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(1));
+        assertEquals(List.of(32,-1),calls); assertEquals(List.of(true,false),curtain); assertEquals(KakaoDeskLog.State.DONE,state.get());
+        var other=view("another",null,selected); other.setPackageName("another.app");
+        shadowOf(service).setWindows(List.of(window(other,90,true),lw,rw));
+        assertNull(KakaoChatScreen.windowForArea(service,selected));
+        assertNull(KakaoChatScreen.windowForArea(service,new Rect(420,100,540,600)));
+        shadowOf(service).setWindows(List.of(lw,rw)); calls.clear();
+        KakaoDeskPhoto.camera=(svc,id,shot,failed)->{calls.add(id);failed.accept(6);};
+        KakaoDeskPhoto.frame(service,()->right,()->true,curtain::add,true,selected,(im,page,why,out)->{ assertNull(im); state.set(out); });
+        assertEquals(List.of(32),calls); assertEquals(KakaoDeskLog.State.BLOCKED,state.get());
+    }
 }
