@@ -128,6 +128,7 @@ final class KakaoDesk {
                 case SHORT -> shortDraft == null ? "" : shortDraft;
                 case WARM -> warmDraft == null ? "" : warmDraft;
                 case FORMAL -> formalDraft == null ? "" : formalDraft;
+                default -> "";
             };
         }
     }
