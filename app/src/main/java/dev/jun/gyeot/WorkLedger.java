@@ -49,6 +49,7 @@ final class WorkLedger extends WorkTools {
         boolean effect = WorkTools.startsWork(name) || trackingAgy && (FolderTools.MAKE.equals(name)
             || FolderTools.SAVE.equals(name) || PythonTools.is(name) || TeamCrew.EXPLORE_TOOL.equals(name));
         String key = name + canonical(args), resource = resource(name, args);
+        boolean previouslyTouched = touched.contains(resource);
         if (effect && effects.containsKey(key)) return copy(effects.get(key));
         String target = resource.isEmpty() ? name : resource;
         if (frozen.contains(target)) return GitHubFunctions.failure("이미 변경을 시도한 대상이에요. 실행 기록과 현재 상태를 조회해 주세요.");
@@ -67,7 +68,10 @@ final class WorkLedger extends WorkTools {
                 uncertain.remove(key);
                 if (result.optBoolean("ok")) confirmed++;
             }
-            if (result.optBoolean("unchanged")) changeReceipts.remove(key);
+            if (result.optBoolean("unchanged")) {
+                changeReceipts.remove(key);
+                if (!previouslyTouched) touched.remove(resource);
+            }
             else if (trackingAgy) {
                 String raw = result.toString();
                 changeReceipts.put(key, obj("tool", name, "target", resource, "result", raw.length() <= 1200 ? copy(result) : TeamPlan.clip(raw, 1200)));

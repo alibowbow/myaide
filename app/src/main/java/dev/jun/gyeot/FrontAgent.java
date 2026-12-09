@@ -39,6 +39,7 @@ final class FrontAgent {
         final String name; final boolean main, drives;
         private final WeakReference<Activity> activity; private final WeakReference<View> field;
         private final Predicate<String> take, quick; private final BooleanSupplier busy; private final Runnable stop;
+        private BooleanSupplier overlayVisible;
         Entry(Activity activity, String name, View field, boolean main, boolean drives, Predicate<String> take, Predicate<String> quick, BooleanSupplier busy, Runnable stop) {
             this.activity = new WeakReference<>(activity); this.field = new WeakReference<>(field); this.name = name; this.main = main; this.drives = drives;
             this.take = take; this.quick = quick; this.busy = busy; this.stop = stop;
@@ -53,12 +54,14 @@ final class FrontAgent {
         void stop() { if (stop != null) try { stop.run(); } catch (RuntimeException ignored) {} }
         boolean shown() {
             Activity a = activity.get(); View f = field.get();
-            return a != null && f != null && a == resumed() && !a.isFinishing() && f.isAttachedToWindow() && f.isShown() && f.getWindowVisibility() == View.VISIBLE;
+            if (f == null || !f.isAttachedToWindow() || !f.isShown() || f.getWindowVisibility() != View.VISIBLE) return false;
+            return overlayVisible != null ? overlayVisible.getAsBoolean() : a != null && a == resumed() && !a.isFinishing();
         }
         boolean of(Activity a) { return activity.get() == a; }
     }
 
     private static final List<Entry> entries = new ArrayList<>();
+    private static Entry overlay;
     private static WeakReference<Activity> resumed = new WeakReference<>(null);
     private static final Handler MAIN = new Handler(Looper.getMainLooper());
     /** Tests: an entry stands in front whatever is shown (null: the real screens). */
@@ -77,6 +80,16 @@ final class FrontAgent {
         Entry e = new Entry(activity, name, field, main, drives, take, quick, busy, stop);
         synchronized (entries) { entries.removeIf(old -> old.activity.get() == null || old.field.get() == null || old.of(activity) && old.field.get() == field); entries.add(e); }
         return e;
+    }
+    /** A composer attached to an accessibility overlay has no resumed Activity. Its owner checks the current app. */
+    static void put(String name, View field, BooleanSupplier visible, Predicate<String> take, BooleanSupplier busy, Runnable stop) {
+        Entry entry = new Entry(null, name, field, false, true, take, null, busy, stop);
+        entry.overlayVisible = visible;
+        field.addOnAttachStateChangeListener(new View.OnAttachStateChangeListener() {
+            public void onViewAttachedToWindow(View view) { overlay = entry; }
+            public void onViewDetachedFromWindow(View view) { if (overlay == entry) overlay = null; }
+        });
+        if (field.isAttachedToWindow()) overlay = entry;
     }
     /** The screen's inputs are gone (it was destroyed). */
     static void drop(Activity activity) {
@@ -141,6 +154,7 @@ final class FrontAgent {
      * to 0.4.756 failed CI: 음성조작's words went to it instead of the phone job or the main chat).
      */
     static void started(GyeotApp app) {
+        overlay = null;
         synchronized (entries) { entries.clear(); }
         synchronized (places) { places.clear(); }
         pretendPlaces = null;
@@ -171,6 +185,7 @@ final class FrontAgent {
         return out[0];
     }
     private static Entry find() {
+        if (overlay != null && overlay.shown()) return overlay;
         synchronized (entries) { for (int i = entries.size() - 1; i >= 0; i--) if (entries.get(i).shown()) return entries.get(i); }
         return null;
     }

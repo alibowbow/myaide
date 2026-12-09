@@ -595,7 +595,35 @@ final class KakaoDesk {
         omniBox.addView(omniInput, new LinearLayout.LayoutParams(0, -2, 1));
         ImageView omniSend = ui.sendButton("통합 명령 실행", submitOmni);
         omniBox.addView(omniSend, new LinearLayout.LayoutParams(ui.dp(40), ui.dp(40)));
+        FrontAgent.put("카톡", omniInput, this::canShow, words -> {
+            if (words.isBlank() || !omniInput.isAttachedToWindow() || !omniInput.isShown() || !canShow()) return false;
+            omniInput.setText(words);
+            submitOmni.run();
+            return true;
+        }, () -> modelRequest != null, this::invalidatePreview);
         ui.add(content, omniBox, 8);
+        TextView modelLine = ModelLine.make(service, ui, null);
+        ScopedModels selection = ScopedModels.kakao(store);
+        Runnable showModel = () -> {
+            KakaoModels.Route route = KakaoModels.selected(store);
+            ModelLine.show(modelLine, route.label(), MyTubeChat.effortWord(route.engine(), selection.effort(route.engine(), route.model())), "카톡");
+        };
+        showModel.run();
+        modelLine.setOnClickListener(anchor -> {
+            TeamRoster roster = new TeamRoster(store, selection);
+            ModelPopover menu = new ModelPopover(service, ui, store, selection, new ModelPopover.Catalog() {
+                public org.json.JSONArray models(String engine) { return roster.catalog(engine); }
+                public String label(String engine, String model) { return roster.label(engine, model); }
+                public dev.jun.gyeot.core.Reasoning.Profile profile(String engine, String model) { return roster.profile(engine, model); }
+                public String effortLabel(String engine, String effort) { return MyTubeChat.effortWord(engine, effort); }
+                public String effortHint(String effort, String fallback) { return MainActivity.effortHint(effort, fallback); }
+                public String team() { return ""; }
+            }, engine -> { selection.chooseEngine(engine); showModel.run(); }, () -> modelMenu(this::drawMenu), null, showModel);
+            try { menu.show(anchor); }
+            catch (WindowManager.BadTokenException lostWindow) { if (anchor.isAttachedToWindow()) modelMenu(this::drawMenu); }
+        });
+        Ui.pressable(modelLine, true);
+        ui.add(content, ModelLine.row(ui, modelLine), 0);
 
         // 2) Recent kept result banner (never lost when desk closes).
         if (note != null && note.fresh()) {
@@ -637,7 +665,7 @@ final class KakaoDesk {
         ui.add(content, utilA, 4);
         ui.add(content, utilB, 4);
 
-        // 6) Compact footer status pills (Room tone + Model).
+        // 6) Room tone.
         LinearLayout bar = ui.row();
         bar.setPadding(0, ui.dp(4), 0, 0);
         bar.addView(ui.smallChip("말투 · " + roomTone.chip, () -> {
@@ -647,8 +675,6 @@ final class KakaoDesk {
             toast(detectedRoom + " 말투 · " + nextTone.label);
             drawMenu();
         }), chipWeight(true));
-        var chosen = KakaoModels.selected(store);
-        bar.addView(ui.smallChip(chosen.model().isBlank() ? "모델 선택" : chosen.label(), () -> modelMenu(this::drawMenu)), chipWeight(false));
         footer.addView(bar);
     }
 

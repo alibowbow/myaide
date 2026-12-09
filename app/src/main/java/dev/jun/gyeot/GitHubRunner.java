@@ -3,6 +3,7 @@ package dev.jun.gyeot;
 import dev.jun.gyeot.core.GitHubFunctions;
 import dev.jun.gyeot.core.GitHubTools;
 import dev.jun.gyeot.core.MergeTask;
+import dev.jun.gyeot.core.MergeTargets;
 import java.nio.charset.StandardCharsets;
 import java.util.Base64;
 import java.util.LinkedHashMap;
@@ -19,6 +20,11 @@ import org.json.JSONObject;
  */
 final class GitHubRunner extends WorkTools {
     private final GitHubTools github;
+    interface Transport {
+        OpenAiAccount.Http.Exchange open(String method, String url, Map<String, String> headers, byte[] body,
+            int timeoutMs, AtomicReference<Runnable> cancel) throws java.io.IOException;
+    }
+    private final Transport transport;
     private final AtomicReference<Runnable> cancel;
     /** The user stopped the turn: no more GitHub calls. */
     private final java.util.function.BooleanSupplier stopped;
@@ -26,6 +32,7 @@ final class GitHubRunner extends WorkTools {
     private final Map<String, String> defaults = new LinkedHashMap<>();
 
     private MergeTask mergeTask = MergeTask.from(null, "");
+    private MergeTask lastRequest = mergeTask;
     private String reviewedHead = "", reviewedBase = "";
     private boolean mergeAttempted;
     private JSONObject mergeOutcome;
@@ -35,22 +42,46 @@ final class GitHubRunner extends WorkTools {
     private int mergeIndex;
     private final JSONArray mergedSoFar = new JSONArray();
 
-    GitHubRunner(GitHubTools github, AtomicReference<Runnable> cancel, java.util.function.BooleanSupplier stopped) { this.github = github; this.cancel = cancel; this.stopped = stopped; }
+    GitHubRunner(GitHubTools github, AtomicReference<Runnable> cancel, java.util.function.BooleanSupplier stopped) {
+        this(github, cancel, stopped, OpenAiAccount.Http::open);
+    }
+    GitHubRunner(GitHubTools github, AtomicReference<Runnable> cancel, java.util.function.BooleanSupplier stopped, Transport transport) {
+        this.github = github; this.cancel = cancel; this.stopped = stopped; this.transport = transport;
+    }
     boolean write() { return github.write; }
     @Override JSONArray declarations() { return GitHubFunctions.declarations(github.write); }
     boolean inspectMerge(JSONArray turns) {
         MergeTask next = MergeTask.from(turns, github.repo);
-        if (!mergeTask.repo.equalsIgnoreCase(next.repo) || !mergeTask.numbers.equals(next.numbers) || !mergeTask.base.equals(next.base)) {
-            reviewedHead = ""; reviewedBase = ""; mergeInspectionOutcome = null; mergeIndex = 0;
-            while (mergedSoFar.length() > 0) mergedSoFar.remove(0);
-        }
+        if (lastRequest.sameRequest(next)) return github.write && mergeTask.requested;
+        lastRequest = next;
         mergeTask = next;
+        reviewedHead = ""; reviewedBase = ""; mergeInspectionOutcome = null; mergeIndex = 0;
+        mergeAttempted = false; mergeOutcome = null;
+        while (mergedSoFar.length() > 0) mergedSoFar.remove(0);
+        if (github.write && next.needsLookup()) {
+            try {
+                MergeTargets.Target target = MergeTargets.resolve(next, path -> {
+                    Reply reply = call("GET", GitHubFunctions.getPath(path), null, null, true);
+                    if (reply.status == 404 && path.matches(".*/pulls/[0-9]+")) return null;
+                    if (reply.status >= 300) throw new IllegalStateException(reply.error);
+                    return reply.json;
+                });
+                mergeTask = target.task();
+                reviewedHead = target.head().toLowerCase(java.util.Locale.ROOT);
+                reviewedBase = target.base();
+            } catch (java.util.concurrent.CancellationException stopped) { throw stopped; }
+            catch (Exception error) { mergeInspectionOutcome = GitHubFunctions.failure(error.getMessage() == null ? "병합할 PR을 조회하지 못했어요." : error.getMessage()); }
+        }
         return github.write && mergeTask.requested;
     }
     /** The repository is the one on the conversation's own picker (a 작업창 room): what the user asks about is looked for there first. */
     private boolean chosen;
     GitHubRunner chosen() { chosen = true; return this; }
-    String instructions() { return GitHubFunctions.instructions(github.write, github.repo, chosen) + mergeTask.guidance(); }
+    String instructions() {
+        String scope = mergeInspectionOutcome != null && !mergeTask.exact()
+            ? " Report this lookup result to the user: " + mergeInspectionOutcome.optString("error") : mergeTask.guidance();
+        return GitHubFunctions.instructions(github.write, github.repo, chosen) + scope;
+    }
     boolean mergeNeedsAction() { return github.write && mergeTask.exact() && !mergeAttempted && mergeOutcome == null && mergeInspectionOutcome == null; }
     JSONObject mergeInspectionResult() { return mergeInspectionOutcome; }
 
@@ -68,7 +99,12 @@ final class GitHubRunner extends WorkTools {
                 case GitHubFunctions.EDIT -> edit(args);
                 case GitHubFunctions.WRITE -> writeFile(args);
                 case GitHubFunctions.PULL -> pull(args);
-                case GitHubFunctions.MERGE -> { JSONObject result = merge(args); mergeOutcome = result; yield advance(result); }
+                case GitHubFunctions.MERGE -> {
+                    JSONObject result = merge(args);
+                    if (!mergeAttempted && !result.optBoolean("merged")) yield result.put("unchanged", true);
+                    mergeOutcome = result;
+                    yield advance(result);
+                }
                 default -> GitHubFunctions.failure("unknown function " + name);
             };
         } catch (java.util.concurrent.CancellationException e) { throw e; }
@@ -255,7 +291,10 @@ final class GitHubRunner extends WorkTools {
 
     /** Merge only the reviewed head into the requested base; GitHub enforces protection, permissions and required checks. */
     private JSONObject merge(JSONObject args) throws Exception {
-        if (!mergeTask.exact()) return GitHubFunctions.failure("현재 요청에서 병합할 저장소와 PR 번호를 명확히 승인받지 못했어요. 정확한 저장소와 PR 번호로 병합을 요청해 주세요.");
+        if (!mergeTask.exact()) {
+            if (mergeInspectionOutcome != null) return mergeInspectionOutcome;
+            return GitHubFunctions.failure(mergeTask.requested ? "어느 저장소의 PR을 병합할지 확인해 주세요." : "현재 지시에 PR 병합 요청이 없어요.");
+        }
         String repo = GitHubFunctions.repo(args), numberText = String.valueOf(args.opt("number"));
         if (!numberText.matches("[1-9][0-9]{0,8}")) return GitHubFunctions.failure("number must be a positive pull request number");
         int number = Integer.parseInt(numberText);
@@ -265,6 +304,7 @@ final class GitHubRunner extends WorkTools {
         if (!method.isEmpty() && !java.util.Set.of("merge", "squash", "rebase").contains(method)) return GitHubFunctions.failure("merge_method must be merge, squash or rebase");
         if (!repo.equalsIgnoreCase(mergeTask.repo) || number != current() || !expected.equals(reviewedHead) || !base.equals(reviewedBase))
             return GitHubFunctions.failure("승인한 PR의 실제 조회 결과와 병합 대상이 일치하지 않아요. 정확한 PR을 github_get으로 먼저 읽어 주세요. 변경된 커밋이나 다른 대상은 새 승인이 필요해요.");
+        if (mergeInspectionOutcome != null) return mergeInspectionOutcome;
         String url = GitHubFunctions.API + "/repos/" + repo + "/pulls/" + number;
         // A second model tool call, even with a new call ID, must never replay a mutation.
         if (mergeAttempted) {
@@ -395,7 +435,7 @@ final class GitHubRunner extends WorkTools {
     }
     private String rawOnce(String repo, String path, String ref) throws Exception {
         Map<String, String> headers = headers("application/vnd.github.raw+json");
-        try (OpenAiAccount.Http.Exchange response = OpenAiAccount.Http.open("GET", GitHubFunctions.contents(repo, path, ref), headers, null, 60_000, cancel)) {
+        try (OpenAiAccount.Http.Exchange response = transport.open("GET", GitHubFunctions.contents(repo, path, ref), headers, null, 60_000, cancel)) {
             String text = OpenAiAccount.Http.read(response.body, 10 * 1024 * 1024);
             if (response.status >= 300) throw new IllegalStateException(problem(response.status, text));
             return text;
@@ -413,7 +453,7 @@ final class GitHubRunner extends WorkTools {
     private Reply callOnce(String method, String url, String body, String type, boolean soft) throws Exception {
         Map<String, String> headers = headers("application/vnd.github+json");
         if (type != null) headers.put("Content-Type", type);
-        try (OpenAiAccount.Http.Exchange response = OpenAiAccount.Http.open(method, url, headers, body == null ? null : body.getBytes(StandardCharsets.UTF_8), 60_000, cancel)) {
+        try (OpenAiAccount.Http.Exchange response = transport.open(method, url, headers, body == null ? null : body.getBytes(StandardCharsets.UTF_8), 60_000, cancel)) {
             String text = OpenAiAccount.Http.read(response.body, 4 * 1024 * 1024);
             Reply reply = new Reply(); reply.status = response.status;
             try { reply.json = text.strip().startsWith("[") ? new JSONArray(text) : new JSONObject(text.isBlank() ? "{}" : text); } catch (Exception e) { reply.json = new JSONObject(); }

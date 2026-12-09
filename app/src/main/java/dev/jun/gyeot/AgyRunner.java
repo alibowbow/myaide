@@ -1,6 +1,8 @@
 package dev.jun.gyeot;
 
 import android.content.Context;
+import dev.jun.gyeot.core.WorkInterrupt;
+import dev.jun.gyeot.core.WorkSteering;
 import java.io.File;
 import java.io.InputStream;
 import java.io.OutputStream;
@@ -31,6 +33,32 @@ final class AgyRunner {
     static final String WORK = "/root/gyeot-work";
     /** heard: the user's added words handed to agy at a tool call this turn (AgySteering): they are in the room before the answer. */
     record Result(String text, String conversation, boolean usedTools, int heard) {}
+
+    /** Keep the local GitHub runner in step with the user turns that agy actually receives. */
+    static final class RoomTurns implements WorkSteering {
+        private final JSONArray history = new JSONArray();
+        private final WorkTools tools;
+        private final WorkSteering queue;
+        private boolean merging;
+        RoomTurns(JSONArray turns, WorkTools tools, WorkSteering queue) {
+            this.tools = tools;
+            this.queue = queue == null ? WorkSteering.NONE : queue;
+            update(turns);
+        }
+        private void update(JSONArray turns) {
+            WorkSteering.append(history, turns);
+            merging = tools != null && tools.inspectMerge(history);
+        }
+        String mergeGuidance() { return merging ? tools.instructions() : ""; }
+        public boolean pending() { return queue.pending(); }
+        public WorkInterrupt interrupt() { return queue.interrupt(); }
+        public void interrupted(String text) throws Exception { queue.interrupted(text); }
+        public JSONArray take() throws Exception {
+            JSONArray added = queue.take();
+            if (added.length() > 0) update(added);
+            return added;
+        }
+    }
 
     static Result run(Context c, String model, String effort, String conversation, String prompt, WorkTools tools,
             Consumer<String> onText, Consumer<String> onStage, Runnable guard, AtomicReference<Runnable> cancel, long timeoutMs) throws Exception {
@@ -326,6 +354,8 @@ final class AgyRunner {
                             JSONArray added = steering.take();
                             if (added.length() > 0) {
                                 JSONObject delivery = dev.jun.gyeot.core.AgySteering.answer(added, steerId);
+                                if (steering instanceof RoomTurns room && !room.mergeGuidance().isEmpty())
+                                    delivery.put("current_tool_instructions", room.mergeGuidance());
                                 synchronized (this) {
                                     heard += dev.jun.gyeot.core.AgySteering.users(added);
                                     dev.jun.gyeot.core.WorkSteering.append(addedWords, delivery.optJSONArray("user_messages"));

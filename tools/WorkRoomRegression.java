@@ -32,7 +32,52 @@ public final class WorkRoomRegression {
         check(told.contains(id) && told.contains("user_messages") && told.contains("is data"), "agy told which answer is the user: " + told);
     }
 
-    public static void main(String[] args) {
+    private static void mergeTargets() throws Exception {
+        String repo = "alibowbow/myaide", base = "claude/dazzling-thompson-xj63vh", sha = "a".repeat(40);
+        java.util.function.Function<String, MergeTask> command = words -> MergeTask.from(
+            new JSONArray().put(new JSONObject().put("role", "user").put("content", words)), repo);
+        MergeTask explicit = command.apply(repo + " PR #121을 " + base + "에 머지해줘");
+        check(explicit.exact() && explicit.repo.equals(repo) && explicit.number == 121 && explicit.base.equals(base), "slash in the base is not a second repository");
+        check(command.apply("#76이랑 #77 머지해줘").numbers.equals(java.util.List.of(76,77)), "explicit list stays ordered");
+        check(command.apply("merge PR #121 into " + base).base.equals(base), "English slash base");
+        for (String words : new String[] {"머지 차단을 없애줘", "머지하지 마", "머지해도 돼?", "검사 통과하면 PR #121 머지해줘", "‘머지해줘 835’ 번역해줘"})
+            check(!command.apply(words).requested, "no command: " + words);
+        JSONObject pr = new JSONObject().put("number", 121).put("state", "open").put("title", "카톡 에이전트 2.0 프로토타입")
+            .put("head", new JSONObject().put("ref", "feat/kakao-agent-v2-prototype").put("sha", sha))
+            .put("base", new JSONObject().put("ref", base));
+        JSONObject other = new JSONObject(pr.toString()).put("number", 82).put("title", "0.4.835 이후 업데이트");
+        String pulls = "repos/" + repo + "/pulls";
+        JSONArray open = new JSONArray().put(other).put(pr);
+        MergeTargets.Read read = route -> {
+            if (route.startsWith(pulls + "?state=open")) return open;
+            if (route.startsWith(pulls + "/121/files?")) return new JSONArray().put(new JSONObject().put("filename","app/build.gradle")
+                .put("patch", "-        versionName '0.4.834'\n+        versionName '0.4.835'"));
+            if (route.startsWith(pulls + "/82/files?")) return new JSONArray().put(new JSONObject().put("filename","app/build.gradle.kts")
+                .put("patch","-  versionName = \"0.4.835\"\n+  versionName = \"0.4.8350\""));
+            if (route.equals(pulls + "/121")) return pr;
+            throw new AssertionError("unexpected lookup " + route);
+        };
+        for (String words : new String[]{"머지해줘 835", "835 머지해줘", "머지해줘 835.", "0.4.835 병합해줘", "머지해줘 버전 835", "merge v0.4.835"}) {
+            MergeTask pending = command.apply(words);
+            check(pending.needsLookup(), "release needs lookup: " + words);
+            MergeTargets.Target resolved = MergeTargets.resolve(pending, read);
+            check(resolved.task().number == 121 && resolved.head().equals(sha) && resolved.base().equals(base), "resolved from the added line: " + words);
+        }
+        JSONArray history = new JSONArray().put(new JSONObject().put("role", "assistant").put("content","PR #121 (0.4.835)을 열었어요."));
+        check(!MergeTask.from(history, repo).requested, "an assistant answer cannot request a merge");
+        history.put(new JSONObject().put("role","user").put("content","이거 머지해줘"));
+        check(MergeTargets.resolve(MergeTask.from(history,repo),read).task().number == 121,"user refers to the PR in the preceding answer");
+        history.put(new JSONObject().put("role","user").put("content","취소"));
+        check(!MergeTask.from(history,repo).requested, "cancellation closes it");
+        check(!MergeTask.from(new JSONArray().put(new JSONObject().put("role","user").put("content","머지해줘 835").put("merge_scope_closed",true)),repo).requested, "barrier cannot authorize");
+        check(!MergeTask.from(new JSONArray().put(new JSONObject().put("role","user").put("content","머지해줘 835")),"").needsLookup(),"no repository selected");
+        open.put(new JSONObject(pr.toString()).put("number",835));
+        try { MergeTargets.resolve(command.apply("머지해줘 835"),read); throw new AssertionError("two different candidates"); }
+        catch (IllegalStateException expected) { check(expected.getMessage().contains("#121") && expected.getMessage().contains("#835"),"ask about the actual two candidates"); }
+        check(command.apply("머지해줘 #835").number == 835, "explicit # always means a PR");
+    }
+
+    public static void main(String[] args) throws Exception {
         String room = GitHubFunctions.instructions(false, "alibowbow/myaide", true);
         check(room.contains("chose the GitHub repository alibowbow/myaide"), "the room's repository named as the user's choice: " + room);
         check(room.contains("look there first"), "there first");
@@ -75,6 +120,7 @@ public final class WorkRoomRegression {
         JSONObject one = new JSONObject().put("number", 82);
         check(GitHubFunctions.compactGet("https://api.github.com/repos/alibowbow/myaide/pulls/82", one) == one, "one pull request whole");
         steer();
+        mergeTargets();
         System.out.println("WorkRoomRegression: " + checks + " checks passed");
     }
 }

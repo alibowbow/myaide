@@ -41,17 +41,18 @@ final class TeamModels {
         }
         // The room's added instructions reach agy at its next tool call (AgySteering), with this turn's own steer id.
         boolean steers = steering != null && steering != WorkSteering.NONE && tools != null;
+        AgyRunner.RoomTurns roomTurns = new AgyRunner.RoomTurns(turns, tools, steering);
         String steerId = steers ? dev.jun.gyeot.core.AgySteering.id() : "";
         String steerNote = steers ? WorkSteering.GUIDANCE + dev.jun.gyeot.core.AgySteering.guidance(steerId) : "";
         String fullPrompt = WorkBook.instructions(day, false, false, WorkBook.ANTIGRAVITY, false, false, WorkBook.names(tools == null ? null : tools.declarations()))
             + (tools == null ? "" : tools.instructions()) + steerNote + (context == null || context.isBlank() ? "" : "\n\n" + context)
             + "\n\n아래 대화에 이어 사용자의 마지막 말에 답해." + (tools == null ? " 이 방에는 앱의 도구가 없어요." : " 앱의 일(GitHub·파일·페이지 등)은 gyeot 도구로만 해.")
             + "\n\n" + talk.toString().strip();
-        String prompt = resume ? "(이어지는 대화)" + (steers ? "\n" + steerNote.strip() : "") + "\n" + talk.substring(unread).strip() : fullPrompt;
+        String prompt = resume ? "(이어지는 대화)" + roomTurns.mergeGuidance() + (steers ? "\n" + steerNote.strip() : "") + "\n" + talk.substring(unread).strip() : fullPrompt;
         stage.accept("Antigravity가 답하는 중");
         guard.run();
         AgyRunner.Result r;
-        try { r = AgyRunner.run(store.antigravity.context(), store.antigravity.slug(model, effort), store.antigravity.flag(model, effort), resume ? kept.id() : "", prompt, fullPrompt, tools, pieces, stage, guard, cancel, 900_000, steers ? steering : null, steerId); }
+        try { r = AgyRunner.run(store.antigravity.context(), store.antigravity.slug(model, effort), store.antigravity.flag(model, effort), resume ? kept.id() : "", prompt, fullPrompt, tools, pieces, stage, guard, cancel, 900_000, steers ? roomTurns : null, steerId); }
         catch (Exception failure) {
             if (resume && AgyRunner.missingConversation(failure)) store.antigravity.remember(key, null);
             throw failure;
