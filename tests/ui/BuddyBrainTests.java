@@ -1532,7 +1532,7 @@ public class BuddyBrainTests {
     @Test @Config(qualifiers="w411dp-h891dp-xxhdpi") public void picturesShapesAsAList() throws Exception {
         Activity a = Robolectric.buildActivity(DecorActivity.class).setup().get(); shadowOf(Looper.getMainLooper()).idle();
         String[] applied = {""};
-        new Ui(a).imageOptions("16:9", false, (chosen, editing) -> applied[0] = chosen).show(); shadowOf(Looper.getMainLooper()).idle();
+        new Ui(a).imageOptions("16:9", false, false, (chosen, editing, agy) -> applied[0] = chosen + "/" + agy).show(); shadowOf(Looper.getMainLooper()).idle();
         View d = ShadowDialog.getLatestDialog().getWindow().getDecorView(); settle(d);
         float density = a.getResources().getDisplayMetrics().density;
         for (String row : new String[]{"정사각형 (1:1)", "가로 (3:2)", "세로 (2:3)", "가로 와이드 (16:9)", "세로 와이드 (9:16)"}) {
@@ -1540,11 +1540,12 @@ public class BuddyBrainTests {
             assertTrue("compact row: " + row, ((View) t.getParent()).getHeight() / density <= 45);
         }
         for (String other : new String[]{"파노라마", "울트라", "클래식", "시네마틱"}) assertNull("no other service's names: " + other, text(d, other));
+        assertTrue(find(d, v -> v instanceof TextView t && "Antigravity".contentEquals(t.getText())).performClick());
         View story = text(d, "세로 와이드 (9:16)"); assertTrue(((View) story.getParent()).performClick()); shadowOf(Looper.getMainLooper()).idle(); settle(d);
         shot(d, "picture_shapes");
         View apply = text(d, "대화창에 적용"); while (!apply.isClickable() && apply.getParent() instanceof View p) apply = p;
         assertTrue(apply.performClick()); shadowOf(Looper.getMainLooper()).idle();
-        assertEquals("9:16", applied[0]);
+        assertEquals("9:16/true", applied[0]);
     }
 
     /** 부르는 호칭 (준: "호칭은 내가 설정할 수 있게해줘"): typed and saved, 퍼레 then uses it. */

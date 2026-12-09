@@ -227,7 +227,7 @@ public class PopupMenuTests {
         View tile = described(decor, "이미지: 봄 느낌 카페 포스터"); assertNotNull("the picture", tile);
         assertTrue(tile.performLongClick()); idle();
         Dialog d = ShadowDialog.getLatestDialog(); shot(a, d, name);
-        compactAt(a, d, tile, "즐겨찾기", "앨범에 넣기", "이어서 고치기 (ChatGPT)", "공유", "지우기");
+        compactAt(a, d, tile, "즐겨찾기", "앨범에 넣기", "이어서 고치기", "공유", "지우기");
     }
     @Test @Config(qualifiers = FOLD) public void galleryOnAFold() throws Exception { gallery("popup_gallery_fold"); }
     @Test @Config(qualifiers = PHONE) public void galleryOnAPhone() throws Exception { gallery("popup_gallery_phone"); }
