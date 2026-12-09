@@ -884,7 +884,8 @@ final class KakaoDesk {
         if (!canShow() || content==null) { hide(); return; }
         if (!store.screenView()) { toast("들퍼레 설정에서 ‘화면 보기’를 켜 주세요."); return; }
         var reader=KakaoModels.seeing(store);
-        if (reader==null) { toast("사진을 읽을 수 있는 모델을 연결해 주세요."); modelMenu(back); return; }
+        var selected=KakaoModels.selected(store);
+        log.add(Action.PHONE,State.SCREEN_LOOK);
         startStep(Action.SCREEN); enableDetails(); int lease=previewLease;
         clearContent(); action("← 돌아가기",back); info("사진과 대화 영역을 확인하고 있어요…");
         BooleanSupplier active=()->lease==previewLease && content!=null && canShow() && store.screenView();
@@ -895,7 +896,19 @@ final class KakaoDesk {
                 if (!active.getAsBoolean()) { if (pixels!=null) pixels.recycle(); return; }
                 finishStep(state,pixels==null?0:1,page==null?-1:page.photos().size(),detail);
                 if (pixels==null) { info(detail); action("다시 읽기",()->readConversation(goal,mode,back,execute)); return; }
-                analyzeConversation(goal,mode,back,execute,pixels,page,reader);
+                if (reader==null || !reader.engine().equals(selected.engine()) || !reader.model().equals(selected.model())) {
+                    clearContent(); action("← 돌아가기",back);
+                    var preview=new ImageView(service); preview.setImageBitmap(pixels); preview.setAdjustViewBounds(true);
+                    preview.setMaxHeight(ui.dp(160)); preview.setContentDescription("판독할 카톡 대화 영역"); ui.add(content,preview,4);
+                    info("질문 · "+goal);
+                    if (reader==null) {
+                        info("사진을 읽을 모델을 연결하거나 선택해 주세요.");
+                        modelButton(back);
+                    } else {
+                        info("사진 판독 · "+reader.label());
+                        action("이 모델로 읽기",()->analyzeConversation(goal,mode,back,execute,pixels,page,reader));
+                    }
+                } else analyzeConversation(goal,mode,back,execute,pixels,page,reader);
             });
         },300);
     }
