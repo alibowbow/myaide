@@ -376,6 +376,7 @@ public final class AssistantService extends Service {
                 case APPLY -> { applySettings(); idle(); }
                 case MAIN_JOB -> sendMainJob(intent.getStringExtra("job"));
                 case WORK_SCHEDULE -> runSchedules(intent.getStringExtra("schedule"));
+                case WORK_FINISH_ANSWER -> finishInterruptedAnswer(intent.getStringExtra("thread"), intent.getLongExtra("at", -1));
                 case WORK_RECOVER -> resumeInterruptedWorks(intent.getStringExtra(UPDATED_ROOMS));
                 case TASKS_GO -> nextTask();
                 case WORK_SEND -> {
@@ -1295,6 +1296,7 @@ public final class AssistantService extends Service {
      * thread's conversation, with web search and code execution when allowed; the run goes on in the background.
      */
     static final String MAIN_JOB = "dev.jun.gyeot.MAIN_JOB";
+    static final String WORK_FINISH_ANSWER = "dev.jun.gyeot.WORK_FINISH_ANSWER";
     static final String WORK_RECOVER = "dev.jun.gyeot.WORK_RECOVER";
     /** With WORK_RECOVER: the rooms an update cut (comma-separated), which go on now by themselves (RunningWork). */
     static final String UPDATED_ROOMS = "updatedRooms";
@@ -1541,6 +1543,24 @@ public final class AssistantService extends Service {
         catch (java.util.concurrent.RejectedExecutionException e) { finishWork(id, control, engine, model, null, new JSONArray(), new IllegalStateException("생성 요청이 가득 찼어요. 잠시 뒤 다시 요청해 주세요."), false, ""); }
         return id;
     }
+    private void finishInterruptedAnswer(String id, long at) {
+        if (destroying || workRuns.containsKey(id)) return;
+        if (!store.ready(WorkBook.ANTIGRAVITY)) { store.error("Antigravity에 연결한 뒤 답변을 이어 주세요."); idle(); return; }
+        try {
+            ScopedModels selection = new ScopedModels(store, id);
+            String model = selection.model(WorkBook.ANTIGRAVITY);
+            store.changeWorks(list -> {
+                JSONObject room = WorkBook.find(list, id);
+                dev.jun.gyeot.core.WorkCheckpoint.reopenAnswer(room, at, model, selection.effectiveEffort(WorkBook.ANTIGRAVITY, model),
+                    store.workConnectionFingerprint(WorkBook.ANTIGRAVITY), System.currentTimeMillis());
+                try { store.allowWorkResume(dev.jun.gyeot.core.WorkCheckpoint.get(room).optString("run")); }
+                catch (Exception failure) { throw new IllegalStateException("복구 기록을 저장하지 못했어요.", failure); }
+                return null;
+            });
+            resumeInterruptedWorks(null);
+        } catch (Exception failure) { store.error(message(failure, "중단된 답변을 열지 못했어요.")); idle(); }
+    }
+
     /**
      * Opening the app resumes a durable interrupted turn read-only (a crash's recovery), never a boot or background receiver;
      * rooms an update cut (updated, from RunningWork right after MY_PACKAGE_REPLACED) go on by themselves from their checkpoint
@@ -1919,7 +1939,7 @@ public final class AssistantService extends Service {
                     if (verdict != null) { leadEffort = verdict.level(); notes.add(verdict.note(WorkBook.CHATGPT.equals(engine) || WorkBook.OPENAI.equals(engine) ? dev.jun.gyeot.core.Reasoning.gptLabel(leadEffort) : dev.jun.gyeot.core.Reasoning.label(leadEffort))); }
                     onStage.accept("생각하는 중");
                 }
-                JSONObject lead = obj("strictModel", !thread.optString("mainOrigin").isBlank(), "id", "lead", "name", WorkBook.author(engine), "engine", engine, "model", model, "effort", leadEffort, "speed", submittedSpeed, "speedConsentEpoch", submittedModels == null ? "" : submittedModels.optString("speedConsentEpoch"));
+                JSONObject lead = obj("freshAgyContext", recovering, "strictModel", !thread.optString("mainOrigin").isBlank(), "id", "lead", "name", WorkBook.author(engine), "engine", engine, "model", model, "effort", leadEffort, "speed", submittedSpeed, "speedConsentEpoch", submittedModels == null ? "" : submittedModels.optString("speedConsentEpoch"));
                 JSONArray switches = new JSONArray();
                 // The conversation the lead answers: the room's, then (after its team's reports came) its answer and the app's notice.
                 java.util.concurrent.atomic.AtomicReference<JSONArray> talk = new java.util.concurrent.atomic.AtomicReference<>(turns);
@@ -2432,6 +2452,11 @@ public final class AssistantService extends Service {
             title = store.changeWorks(list -> {
                 JSONObject thread = WorkBook.find(list, id);
                 if (thread == null) return "";
+                boolean streamInterrupted = !cancelled && WorkBook.ANTIGRAVITY.equals(engine) && AgyRunner.streamLost(error);
+                JSONObject active = dev.jun.gyeot.core.WorkCheckpoint.get(thread);
+                String partial = streamInterrupted ? store.workLive.get(id).text : "";
+                if (streamInterrupted && active != null && !partial.isBlank())
+                    dev.jun.gyeot.core.WorkCheckpoint.partial(thread, active.optString("run"), partial, now);
                 if (cancelled) WorkBook.fail(thread, "대기 중 취소 · 모델 요청을 보내지 않았어요.".equals(prepared) ? prepared : "기기에서 중지했어요. 이미 보낸 요청과 원격 변경의 종료 여부는 확인되지 않았어요.", now, engine);
                 else if (error != null) WorkBook.fail(thread, "작업을 마치지 못했어요. " + (error instanceof IOException ? Net.explain(error) : message(error, "")), now, engine);
                 else WorkBook.answer(thread, result.text, result.sources, saved, result.container, (prepared + " " + result.note).strip(), now, engine, model, result.steps);
@@ -2443,6 +2468,13 @@ public final class AssistantService extends Service {
                     // What the answer took, for its foot (first character, tokens, cache). Counts only, no content.
                     if (!cancelled && error == null && result != null) { JSONObject spent = result.usage.json(result.first); if (spent.length() > 0) put(last, "usage", spent); }
                     if ((recovering || cancelled || error != null) && checkpoint != null && !checkpoint.optString("partial").isBlank()) put(last, "interruptedDraft", checkpoint.optString("originalPartial", checkpoint.optString("partial")));
+                    if (streamInterrupted && active != null) {
+                        put(last, "streamInterrupted", true);
+                        put(last, "workConnection", active.optString("connection"));
+                        put(last, "workModel", model); put(last, "workEffort", active.optString("effort"));
+                        put(last, "workReceipts", active.optJSONArray("receipts"));
+                        put(last, "interruptedDraft", active.optString("partial"));
+                    }
                     if (cancelled && !store.workLive.get(id).text.isBlank()) put(last, "interruptedDraft", store.workLive.get(id).text);
                     if (recovering) put(last, "recoveredReadOnly", true);
                     JSONArray agents = store.workAgents.get(id), switches = store.workSwitches.get(id);

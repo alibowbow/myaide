@@ -259,7 +259,7 @@ public final class WorkBook {
     /** As above, saying which AI failed (the thread's own engine is the one that last answered). */
     public static void fail(JSONObject thread, String reason, long now, String engine) {
         JSONObject message = obj("role", ERROR, "text", reason == null || reason.isBlank() ? "작업을 마치지 못했어요." : reason, "at", now);
-        if (CHATGPT.equals(engine) || CLAUDE.equals(engine) || GEMINI.equals(engine) || GROK.equals(engine) || NIM.equals(engine) || OPENAI.equals(engine)) put(message, "by", engine);
+        if (CHATGPT.equals(engine) || CLAUDE.equals(engine) || GEMINI.equals(engine) || GROK.equals(engine) || NIM.equals(engine) || OPENAI.equals(engine) || ANTIGRAVITY.equals(engine)) put(message, "by", engine);
         add(thread, message);
         put(thread, "state", IDLE); put(thread, "updatedAt", now);
         thread.remove("activeEngine");

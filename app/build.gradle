@@ -137,8 +137,8 @@ android {
         // 0.4.821: 음성조작이 화면에서 찾은 버튼을 누를 때까지 폰 조작을 붙잡아 둠(찾기의 '끔'이 누르기를 취소하던 것: "새 탭 못 눌렀어요"), LP 음색 기록 줄이 왜 뗐는지 말함
         // 0.4.824: 카톡을 온 화면으로 쓸 때 엣지 패널·알림창이 덮어도 '톡' 손잡이가 남음 (0.4.823의 나눈 화면 고침도 이 판에 처음 나감)
         // 0.4.825: 톡 폰유즈가 보이는 사진과 질문을 함께 읽어 답장 문구를 작성함.
-        versionCode 850
-        versionName '0.4.825'
+        versionCode 851
+        versionName '0.4.826'
     }
     // The APK the phone installs is built from this type and re-signed with the pinned key (tools/build.py): never debuggable,
     // so a computer with USB debugging cannot run-as the app's files, attach a debugger to its keys or feed GeckoView a config
