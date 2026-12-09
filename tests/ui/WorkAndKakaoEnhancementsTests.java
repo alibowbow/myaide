@@ -91,6 +91,10 @@ public class WorkAndKakaoEnhancementsTests {
         try {
             MainActivity activity = controller.get();
             View root = activity.getWindow().getDecorView();
+            // Measure and layout before idling so the bottom-scroll pin settles cleanly.
+            root.measure(View.MeasureSpec.makeMeasureSpec(1080, View.MeasureSpec.EXACTLY),
+                    View.MeasureSpec.makeMeasureSpec(1920, View.MeasureSpec.EXACTLY));
+            root.layout(0, 0, 1080, 1920);
             shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(1));
 
             assertNotNull(find(root, MainActivity.workDayLabel(day1)));
@@ -101,11 +105,6 @@ public class WorkAndKakaoEnhancementsTests {
             View body = ReflectionHelpers.getField(activity, "body");
             assertNotNull(scroll);
             assertNotNull(body);
-            // Measure and layout to verify bottom scroll after opening fresh.
-            root.measure(View.MeasureSpec.makeMeasureSpec(1080, View.MeasureSpec.EXACTLY),
-                    View.MeasureSpec.makeMeasureSpec(1920, View.MeasureSpec.EXACTLY));
-            root.layout(0, 0, 1080, 1920);
-            shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(1));
             if (body.getHeight() > scroll.getHeight()) {
                 assertTrue("work screen should open near bottom, scrollY=" + scroll.getScrollY(),
                         scroll.getScrollY() > 0);
