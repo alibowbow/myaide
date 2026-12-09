@@ -42,11 +42,16 @@ public final class KakaoAgentCore {
         }
     }
 
-    /** Instant reply style variants shown in the reply composer preview. */
+    /** Reply tone presets offered on demand after analysis or inside the reply composer. */
     public enum ReplyStyle {
         SHORT("짧게", "핵심만 담아 1~2문장으로 짧고 자연스럽게 답장하세요."),
         WARM("다정하게", "상대방을 배려하는 따뜻하고 부드러운 어조로 답장하세요."),
-        FORMAL("정중하게", "예의 바르고 명확한 존댓말로 답장하세요.");
+        FORMAL("정중하게", "예의 바르고 명확한 존댓말로 답장하세요."),
+        CASUAL("편한 반말", "친한 사이의 자연스러운 반말(해체)로 편안하게 답장하세요."),
+        WITTY("재치·유머", "가볍고 센스 있는 유머를 살짝 담아 기분 좋게 답장하세요."),
+        FIRM("단호·깔끔", "부드럽지만 분명하게 입장을 전하고 깔끔히 마무리하는 답장을 쓰세요."),
+        EMPATHY("공감·위로", "상대방의 감정에 먼저 깊이 공감하고 위로하는 어조로 답장하세요."),
+        BUSINESS("업무·요약", "결론·일정·다음 행동을 명확하고 간결하게 정리해 답장하세요.");
 
         public final String label;
         public final String instruction;
