@@ -135,9 +135,9 @@ android {
         // 0.4.818: 음성조작 맡기기에서 화면을 가리키는 말이면 앞 화면 사진을 메인 대화에 붙이고, 답장을 남겨 달라면 쓴 답을 묻고 그 방에 보냄 (0.4.817은 galileo 몫)
         // 0.4.820: 작업별 디시전 모델·실행 경로 선택, 영속 평가 대기열과 행동 결과 검증.
         // 0.4.821: 음성조작이 화면에서 찾은 버튼을 누를 때까지 폰 조작을 붙잡아 둠(찾기의 '끔'이 누르기를 취소하던 것: "새 탭 못 눌렀어요"), LP 음색 기록 줄이 왜 뗐는지 말함
-        // 0.4.823: 화면을 나눠 쓸 때 카톡이 보이면 옆 앱·엣지 패널에 초점이 가도 '톡' 손잡이가 남고 작업대는 카톡을 읽음
-        versionCode 848
-        versionName '0.4.823'
+        // 0.4.824: 카톡을 온 화면으로 쓸 때 엣지 패널·알림창이 덮어도 '톡' 손잡이가 남음 (0.4.823의 나눈 화면 고침도 이 판에 처음 나감)
+        versionCode 849
+        versionName '0.4.824'
     }
     // The APK the phone installs is built from this type and re-signed with the pinned key (tools/build.py): never debuggable,
     // so a computer with USB debugging cannot run-as the app's files, attach a debugger to its keys or feed GeckoView a config

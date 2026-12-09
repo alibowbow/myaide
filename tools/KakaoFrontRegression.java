@@ -80,8 +80,21 @@ public final class KakaoFrontRegression {
         // A window whose app could not be read decides nothing for sure.
         check(front(full("", true), full(KAKAO, false)) == KakaoFront.Front.UNSURE, "unread");
         check(front(full("com.samsung.android.app.smartcapture", true)) == KakaoFront.Front.UNSURE, "only an overlay");
-        check(front(system("com.android.systemui", true, 0, 0, W, H)) == KakaoFront.Front.NONE, "no app window");
         check(front() == KakaoFront.Front.NONE, "nothing");
+        // The phone's own window over everything and no application window listed (준의 녹화 2026-12-09 10:55: KakaoTalk full
+        // screen, the Edge panel pulled, and Android listed no window under it): covered, by the focused one of the phone's.
+        String panel = "com.samsung.android.app.cocktailbarservice";
+        var covered = KakaoFront.of(List.of(system(panel, true, 1400, 300, W, 1800), system("com.android.systemui", false, 0, 0, W, 140)), W, H);
+        check(covered.front() == KakaoFront.Front.COVERED && covered.pkg().equals(panel) && covered.over().pkg().equals(panel), "covered by the panel");
+        check(front(system("com.android.systemui", true, 0, 0, W, H)) == KakaoFront.Front.COVERED, "the notification shade");
+        // None focused: the first (top) of them.
+        var unfocused = KakaoFront.of(List.of(system("com.android.systemui", false, 0, 0, W, 140), system(panel, false, 1400, 300, W, 1800)), W, H);
+        check(unfocused.front() == KakaoFront.Front.COVERED && unfocused.pkg().equals("com.android.systemui"), "covered, none focused");
+        // An application window listed decides as before, the phone's windows beside it never do.
+        check(front(system(panel, true, 1400, 300, W, 1800), full(KAKAO, false)) == KakaoFront.Front.KAKAO, "panel over kakao listed");
+        check(front(system(panel, true, 1400, 300, W, 1800), full("com.android.chrome", false)) == KakaoFront.Front.OTHER, "panel over chrome listed");
+        // An overlay application window alone is still unsure, not covered: it may be KakaoTalk's moment.
+        check(front(full("com.samsung.android.app.smartcapture", true), system("com.android.systemui", false, 0, 0, W, 140)) == KakaoFront.Front.UNSURE, "overlay and status bar");
         // With no screen size known, the largest window stands for it.
         check(KakaoFront.of(List.of(app("com.facebook.orca", true, 1600, 400, 1780, 580), full(KAKAO, false)), 0, 0).front() == KakaoFront.Front.KAKAO, "no size");
 

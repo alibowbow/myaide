@@ -30,6 +30,12 @@ import static org.robolectric.Shadows.shadowOf;
 @Config(sdk=35, application=GyeotApp.class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 public class BuddyBrainTests {
+    /**
+     * The enrolled voice read before a talk hears (a talk's start reads it off the main thread, ownerReady): words heard before
+     * that read are a guest's ("until then, chat only"), and on GitHub's slower machine the first words of keepsTheTalkGoing came
+     * before it, lost the typed turns and could do nothing (0.4.823's build).
+     */
+    @org.junit.Before public void voiceRead() { OwnerVoiceModel.profile(org.robolectric.RuntimeEnvironment.getApplication()); }
     private static View find(View view, Predicate<View> match) {
         if (match.test(view)) return view;
         if (view instanceof ViewGroup g) for (int i = 0; i < g.getChildCount(); i++) { View c = find(g.getChildAt(i), match); if (c != null) return c; }

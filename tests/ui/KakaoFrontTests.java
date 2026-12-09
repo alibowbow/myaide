@@ -38,6 +38,12 @@ public class KakaoFrontTests {
         s.setType(AccessibilityWindowInfo.TYPE_APPLICATION); s.setRoot(root); s.setFocused(focused); s.setActive(focused); s.setBoundsInScreen(bounds);
         return w;
     }
+    /** One of the phone's own windows (the Edge panel, the status bar, the notification shade): TYPE_SYSTEM. */
+    private static AccessibilityWindowInfo system(String pkg, boolean focused, Rect bounds) {
+        var w = window(app(pkg), focused, bounds);
+        ((ShadowAccessibilityWindowInfo) Shadow.extract(w)).setType(AccessibilityWindowInfo.TYPE_SYSTEM);
+        return w;
+    }
     private static AccessibilityNodeInfo app(String pkg) {
         var n = AccessibilityNodeInfo.obtain(); n.setPackageName(pkg); n.setBoundsInScreen(new Rect(0, 0, 800, 1000)); return n;
     }
@@ -112,6 +118,82 @@ public class KakaoFrontTests {
             assertFalse(lines, lines.contains("com.example.memo"));
             assertEquals(lines, 1, lines.split("앞 창 com.samsung.android.app.smartcapture", -1).length - 1);
             assertFalse(lines, lines.contains(KakaoDeskCore.PKG));
+        } finally {
+            desk.close(); store.settings.edit().putBoolean(KakaoDesk.KEY, old).commit();
+        }
+    }
+
+    /**
+     * 준의 녹화 (2026-12-09 10:55): KakaoTalk full screen, the Edge panel pulled twice, and the handle went 0.2 s after the panel
+     * opened, back 0.4 s after it closed. A window of the phone's own that takes every touch leaves no window under it in the
+     * accessibility list: only the phone's windows were listed, and the active one (the panel) was taken for the app in front.
+     * Now KakaoTalk, in front just before, stays beneath it; another app in front before does not bring the handle over it.
+     */
+    @Test public void theHandleStaysWhileThePhonesOwnWindowCoversKakaoTalk() {
+        PhoneService service = Robolectric.buildService(PhoneService.class).create().get();
+        shadowOf(service.getSystemService(PowerManager.class)).setIsInteractive(true);
+        AppStore store = ((GyeotApp) service.getApplication()).store();
+        boolean old = store.settings.getBoolean(KakaoDesk.KEY, false);
+        KakaoDesk desk = new KakaoDesk(service, store);
+        KakaoDeskLog log = new KakaoDeskLog(service);
+        String[] active = {"com.samsung.android.app.cocktailbarservice"};
+        PhoneService.fronts = () -> active[0];
+        Rect screen = new Rect(0, 0, 800, 1000), bar = new Rect(0, 0, 800, 40);
+        var statusBar = system("com.android.systemui", false, bar);
+        var edgePanel = system("com.samsung.android.app.cocktailbarservice", true, new Rect(560, 60, 800, 900));
+        try {
+            log.clear();
+            store.settings.edit().putBoolean(KakaoDesk.KEY, true).commit();
+            // Covered before anything was seen: nothing to keep, no handle over the panel.
+            shadowOf(service).setWindows(List.of(edgePanel, statusBar));
+            desk.refresh();
+            assertNull("the panel over an unknown app: no handle", ReflectionHelpers.getField(desk, "handle"));
+
+            shadowOf(service).setWindows(List.of(statusBar, kakao()));
+            desk.refresh();
+            View chip = ReflectionHelpers.getField(desk, "handle");
+            assertNotNull("KakaoTalk full screen: the handle", chip);
+            // The Edge panel pulled: only the phone's windows are listed, the panel active.
+            shadowOf(service).setWindows(List.of(edgePanel, statusBar));
+            desk.refresh();
+            assertSame("the handle stays under the Edge panel", chip, ReflectionHelpers.getField(desk, "handle"));
+            // The panel closed: KakaoTalk listed again, the same handle.
+            shadowOf(service).setWindows(List.of(statusBar, kakao()));
+            desk.refresh();
+            assertSame(chip, ReflectionHelpers.getField(desk, "handle"));
+            // The desk open, then the notification shade pulled down over everything.
+            chip.performClick();
+            View panel = ReflectionHelpers.getField(desk, "panel");
+            assertNotNull(panel);
+            active[0] = "com.android.systemui";
+            shadowOf(service).setWindows(List.of(system("com.android.systemui", true, screen)));
+            desk.refresh();
+            assertSame("the desk stays under the notification shade", panel, ReflectionHelpers.getField(desk, "panel"));
+            // A fold or a theme changes while it covers (the desk is taken down and set up again): it comes back.
+            desk.configurationChanged();
+            shadowOf(android.os.Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(300));
+            assertNotNull("set up again under the cover", ReflectionHelpers.getField(desk, "handle"));
+
+            // Another app in front takes it away, and the panel pulled over that app does not bring it back.
+            active[0] = "com.example.memo";
+            shadowOf(service).setWindows(List.of(statusBar, window(app("com.example.memo"), true, screen), kakao()));
+            desk.refresh();
+            assertNull("another app takes it away", ReflectionHelpers.getField(desk, "handle"));
+            active[0] = "com.samsung.android.app.cocktailbarservice";
+            shadowOf(service).setWindows(List.of(edgePanel, statusBar));
+            desk.refresh();
+            assertNull("the panel over another app: no handle", ReflectionHelpers.getField(desk, "handle"));
+            // KakaoTalk in front again: the handle.
+            shadowOf(service).setWindows(List.of(statusBar, kakao()));
+            desk.refresh();
+            assertNotNull(ReflectionHelpers.getField(desk, "handle"));
+
+            // The log says which of the phone's windows covered it, once each.
+            String lines = log.lines();
+            assertTrue(lines, lines.contains("톡 작업대 · 다른 창이 떠도 그대로 · 휴대폰 창이 덮음 · com.samsung.android.app.cocktailbarservice"));
+            assertTrue(lines, lines.contains("톡 작업대 · 다른 창이 떠도 그대로 · 휴대폰 창이 덮음 · com.android.systemui"));
+            assertEquals(lines, 1, lines.split("휴대폰 창이 덮음 · com.samsung.android.app.cocktailbarservice", -1).length - 1);
+            assertFalse(lines, lines.contains("com.example.memo"));
         } finally {
             desk.close(); store.settings.edit().putBoolean(KakaoDesk.KEY, old).commit();
         }

@@ -131,13 +131,20 @@ final class KakaoDesk {
      * window and small floating ones pass, so the handle stays over KakaoTalk while they are up (준: "캡쳐하려고 하면 사라지고 우측
      * 갤럭시폴드 패널당기면 사라지고"), and KakaoTalk on its half of a split screen keeps it while the other half has the focus (준의
      * 녹화, "톡이 사라져 자꾸"). While the user presses an overlay Android may name that overlay as active: the focused application
-     * window is still the app behind it. Read package names only.
+     * window is still the app behind it. The phone's own window that takes every touch (the Edge panel over KakaoTalk full screen,
+     * the notification shade) leaves no application window in the list (KakaoFront.COVERED): KakaoTalk stays when it was in front
+     * just before (준의 녹화 2026-12-09 10:55). Read package names only.
      */
     private boolean kakaoFocused() {
         List<KakaoFront.Win> windows = new ArrayList<>();
+        List<android.view.accessibility.AccessibilityWindowInfo> listed = new ArrayList<>();
         try {
             for (var w : service.getWindows()) {
-                boolean app = w.getType() == android.view.accessibility.AccessibilityWindowInfo.TYPE_APPLICATION;
+                int type = w.getType();
+                boolean app = type == android.view.accessibility.AccessibilityWindowInfo.TYPE_APPLICATION;
+                // The phone's own windows count only when no application window is listed (COVERED); the keyboard, this desk's
+                // and other accessibility overlays never do. Their package is read only for the log (KakaoDesk.coverPkg).
+                if (!app && type != android.view.accessibility.AccessibilityWindowInfo.TYPE_SYSTEM) continue;
                 String pkg = "";
                 if (app) {
                     var root = w.getRoot();
@@ -145,6 +152,7 @@ final class KakaoDesk {
                 }
                 android.graphics.Rect r = new android.graphics.Rect(); w.getBoundsInScreen(r);
                 windows.add(new KakaoFront.Win(app, pkg, w.isFocused(), w.isInPictureInPictureMode(), r.left, r.top, r.right, r.bottom));
+                listed.add(w);
             }
         } catch (RuntimeException unavailable) { return KakaoDeskCore.PKG.equals(PhoneService.frontApp()); }
         int[] size = PhoneService.screenSize();
@@ -152,25 +160,43 @@ final class KakaoDesk {
         boolean shown = handle != null || panel != null;
         switch (v.front()) {
             case KAKAO -> {
-                if (v.over() != null && shown) tell(State.KEPT, v.over(), false);
-                if (v.beside() != null && shown) tell(State.KEPT, v.beside(), true);
+                kakaoBefore = true;
+                if (v.over() != null && shown) tell(State.KEPT, v.over(), "앞 창 ");
+                // Two apps side by side and the other one focused: KakaoTalk is still on its half of the screen.
+                if (v.beside() != null && shown) tell(State.KEPT, v.beside(), "나란히 둔 앱에 초점 · ");
                 return true;
             }
             case OTHER -> {
-                if (shown) tell(State.AWAY, new KakaoFront.Win(true, v.pkg(), true, false, 0, 0, 0, 0), false);
+                kakaoBefore = false;
+                if (shown) tell(State.AWAY, new KakaoFront.Win(true, v.pkg(), true, false, 0, 0, 0, 0), "앞 창 ");
                 return false;
             }
             // A window whose app could not be read (mid-change) keeps what is shown.
             case UNSURE -> { if (shown) return true; }
+            // The phone's own window over the whole screen: KakaoTalk, if it was in front, is beneath it.
+            case COVERED -> {
+                if (kakaoBefore && shown) tell(State.KEPT, new KakaoFront.Win(false, coverPkg(v.over(), windows, listed), true, false, 0, 0, 0, 0), "휴대폰 창이 덮음 · ");
+                return kakaoBefore;
+            }
             case NONE -> { }
         }
-        return KakaoDeskCore.PKG.equals(PhoneService.frontApp());
+        boolean kakao = KakaoDeskCore.PKG.equals(PhoneService.frontApp());
+        if (kakao) kakaoBefore = true;
+        return kakao;
     }
-    private void tell(State state, KakaoFront.Win w, boolean beside) {
+    /** KakaoTalk was the app in front when it was last told for sure (KakaoFront's KAKAO or OTHER). */
+    private boolean kakaoBefore;
+    /** The package of the phone's window that covers the screen, read for the log only (while it covers, the handle shown). */
+    private String coverPkg(KakaoFront.Win cover, List<KakaoFront.Win> windows, List<android.view.accessibility.AccessibilityWindowInfo> listed) {
+        for (int i = 0; i < windows.size(); i++) if (windows.get(i) == cover) {
+            try { var root = listed.get(i).getRoot(); return root == null || root.getPackageName() == null ? "" : root.getPackageName().toString(); }
+            catch (RuntimeException gone) { return ""; }
+        }
+        return "";
+    }
+    private void tell(State state, KakaoFront.Win w, String place) {
         String what = w.pip() ? "화면 속 화면" : KakaoFront.named(w.pkg());
-        // Two apps side by side and the other one focused: KakaoTalk is still on its half of the screen.
-        String place = beside ? "나란히 둔 앱에 초점 · " : "앞 창 ";
-        if (state == State.KEPT && !beside && "다른 앱".equals(what)) what = "다른 앱의 작은 창";
+        if (state == State.KEPT && place.startsWith("앞 창") && "다른 앱".equals(what)) what = "다른 앱의 작은 창";
         if (told.add(state + place + what)) log.record(Action.DESK, state, -1, -1, -1, place + what);
     }
     void later() { if (!closed && !main.hasCallbacks(recheck)) main.postDelayed(recheck, 100); }

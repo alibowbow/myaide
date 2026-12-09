@@ -14,7 +14,14 @@ import java.util.regex.Pattern;
  * floating pop-up). KakaoTalk is in front while one of its windows is on the screen: not hidden under another app's windows above
  * it for more than two thirds of it (준의 녹화 2026-12-09 10:21, "톡이 사라져 자꾸": KakaoTalk on the left half of the fold beside an
  * exchange's app, and the handle went whenever the focus went to the other half or to the panel pulled over it; two apps side by
- * side went by focus). With no KakaoTalk window showing, the focused window decides, else the top one. Pure Java.
+ * side went by focus). With no KakaoTalk window showing, the focused window decides, else the top one.
+ *
+ * The phone's own window that takes every touch (the Edge panel open over KakaoTalk full screen, the notification shade, a system
+ * dialog) hides every window under it from the list: Android lists none beneath a window that is not touchable through (its
+ * accessibility window list skips the rest of the screen under a modal window). 준의 녹화 2026-12-09 10:55: KakaoTalk full screen,
+ * the panel pulled twice, the handle gone 0.2 s after it opened and back 0.4 s after it closed, as the list held only the
+ * phone's windows and the active one (the panel) was asked. Then the screen is {@link Front#COVERED}: what was in front is
+ * beneath it. Pure Java.
  */
 public final class KakaoFront {
     private KakaoFront() {}
@@ -35,8 +42,13 @@ public final class KakaoFront {
         OTHER,
         /** An application window decides but its app could not be read (its root gone mid-change). */
         UNSURE,
-        /** No application window at all, or only ones that pass: ask the active window instead. */
-        NONE
+        /** Only ones that pass, and no window of the phone's own either: ask the active window instead. */
+        NONE,
+        /**
+         * No application window listed, only the phone's own (not application) windows: one of them takes every touch and
+         * the app beneath, unlisted, is the one that was in front before it came.
+         */
+        COVERED
     }
     /**
      * The answer, with the window that decided it (its package, "" when unread), the first that passed above KakaoTalk, and the
@@ -82,7 +94,13 @@ public final class KakaoFront {
         // A window on the screen whose app could not be read (its root gone mid-change) may be KakaoTalk's.
         if (unread != null) return new Verdict(Front.UNSURE, "", over);
         Win decides = focused != null ? focused : top;
-        if (decides == null) return new Verdict(anyApp ? Front.UNSURE : Front.NONE, "", over);
+        if (decides == null) {
+            if (anyApp) return new Verdict(Front.UNSURE, "", over);
+            // The phone's own windows only: the one with the focus (the panel, the shade) covers the screen, else the first.
+            Win cover = null;
+            for (Win w : windows) if (!w.app() && (cover == null || w.focused() && !cover.focused())) cover = w;
+            return cover == null ? new Verdict(Front.NONE, "", null) : new Verdict(Front.COVERED, cover.pkg() == null ? "" : cover.pkg(), cover);
+        }
         String pkg = decides.pkg() == null ? "" : decides.pkg();
         if (pkg.isEmpty()) return new Verdict(Front.UNSURE, "", over);
         return new Verdict(KakaoDeskCore.PKG.equals(pkg) ? Front.KAKAO : Front.OTHER, pkg, over);
