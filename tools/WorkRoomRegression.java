@@ -57,7 +57,7 @@ public final class WorkRoomRegression {
             if (route.equals(pulls + "/121")) return pr;
             throw new AssertionError("unexpected lookup " + route);
         };
-        for (String words : new String[]{"머지해줘 835", "835 머지해줘", "머지해줘 835.", "0.4.835 병합해줘", "머지해줘 버전 835", "merge v0.4.835"}) {
+        for (String words : new String[]{"머지해줘 835", "835 머지해줘", "머지해줘 835.", "0.4.835 병합해줘", "머지해줘 버전 835", "머지해줘 835버전", "merge v0.4.835"}) {
             MergeTask pending = command.apply(words);
             check(pending.needsLookup(), "release needs lookup: " + words);
             MergeTargets.Target resolved = MergeTargets.resolve(pending, read);
@@ -75,6 +75,8 @@ public final class WorkRoomRegression {
         try { MergeTargets.resolve(command.apply("머지해줘 835"),read); throw new AssertionError("two different candidates"); }
         catch (IllegalStateException expected) { check(expected.getMessage().contains("#121") && expected.getMessage().contains("#835"),"ask about the actual two candidates"); }
         check(command.apply("머지해줘 #835").number == 835, "explicit # always means a PR");
+        check(MergeTargets.resolve(command.apply("지금 만든 PR 머지해줘").withOpenedPr(121),read).task().number == 121, "the PR created in this turn");
+        check(!command.apply("PR 만들어줘").withOpenedPr(121).requested, "opening a PR cannot authorize merging");
     }
 
     public static void main(String[] args) throws Exception {

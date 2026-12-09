@@ -32,7 +32,7 @@ public final class MergeTask {
     private static final String NEXT_STEP = "(?s).*(?:머지|병합)\\s*(?:하고|한\\s*(?:뒤|후|다음)(?:에)?|후(?:에)?)\\s*(?:바로\\s*)?(?:다음\\s*(?:단계|작업)(?:으로|로)?\\s*)?(?:진행|계속)\\s*(?:해\\s*줘|해\\s*주세요|해|하자)?[.!~ ]*";
     /** One standalone number such as "27" or "27번", only inside an explicit merge command; never "3분", "2개", "0.4.77" or "01:30". */
     private static final String BARE_NUMBER = "(?<![0-9A-Za-z가-힣._#/:-])([1-9][0-9]{0,8})(?:\\s*번)?(?:이랑|랑|하고|과|와|을|를|은|는|이|가)?(?![0-9A-Za-z가-힣%/:_-]|[.,]\\d)";
-    private static final Pattern RELEASE = Pattern.compile("(?i)(?<![a-z0-9._/-])(?:v?(\\d+(?:\\.\\d+){1,3})|(?:버전\\s*|version\\s+|v)(\\d+))(?![a-z0-9_]|\\.\\d)");
+    private static final Pattern RELEASE = Pattern.compile("(?i)(?<![a-z0-9._/-])(?:v?(\\d+(?:\\.\\d+){1,3})|(?:버전\\s*|version\\s+|v)(\\d+)|(\\d+)\\s*버전)(?![a-z0-9_]|\\.\\d)");
     private static final Pattern PR_REF = Pattern.compile("(?i)(?:\\bpr\\s*#?\\s*|pull request\\s*#?\\s*|#)([1-9][0-9]{0,8})(?![0-9])(?!\\s*(?:개|건))");
     private MergeTask(boolean requested, String repo, List<Integer> numbers, String base) {
         this(requested, repo, numbers, base, "", false, 0);
@@ -42,6 +42,11 @@ public final class MergeTask {
         this.release = release; this.alsoPrNumber = alsoPrNumber; this.discussedPr = discussedPr;
     }
     public boolean needsLookup() { return requested && !repo.isEmpty() && numbers.isEmpty(); }
+    /** A PR created by the room's own GitHub tool while the current answer was still running. */
+    public MergeTask withOpenedPr(int pr) {
+        if (!needsLookup() || discussedPr != 0 || pr == 0) return this;
+        return new MergeTask(requested, repo, numbers, base, release, alsoPrNumber, pr);
+    }
     public boolean sameRequest(MergeTask other) {
         return requested == other.requested && repo.equalsIgnoreCase(other.repo) && numbers.equals(other.numbers) && base.equals(other.base)
             && release.equals(other.release) && alsoPrNumber == other.alsoPrNumber && discussedPr == other.discussedPr;
@@ -135,7 +140,7 @@ public final class MergeTask {
         text = text.toLowerCase(Locale.ROOT);
         if (text.matches("(?s).*(?:\\bor\\b|또는|아니면).*") ) return false;
         if (!safe(text) || text.matches("(?is).*(가능|할 수|[?？]|can you|could you|whether|보류|(?:안|못)\\s*(?:머지|병합|합쳐)|\\bnever\\s+merge).*") ) return false;
-        return text.matches("(?s).*(?:머지|병합)(?:을)?\\s*(?:해\\s*줘|해\\s*주세요|해\\s*주세용|해주세요|해|하자|(?:진행|짓행)\\s*(?:해\\s*줘)?)(?:\\s+(?:(?:pr\\s*#?|#|버전\\s*|version\\s+|v)?\\d+(?:\\.\\d+){0,3})(?:번)?)?[.!~ ]*")
+        return text.matches("(?s).*(?:머지|병합)(?:을)?\\s*(?:해\\s*줘|해\\s*주세요|해\\s*주세용|해주세요|해|하자|(?:진행|짓행)\\s*(?:해\\s*줘)?)(?:\\s+(?:(?:pr\\s*#?|#|버전\\s*|version\\s+|v)?\\d+(?:\\.\\d+){0,3})(?:번|\\s*버전)?)?[.!~ ]*")
             || text.matches("(?s).*(?:머지|병합)\\s*부탁(?:해요?|드립니다)[.!~ ]*")
             || text.matches("(?is)(?:이\\s*pr|그\\s*pr|(?:pr\\s*)?#?\\d+(?:번)?)\\s*(?:머지|병합)[.!~ ]*")
             || text.matches("(?s).*(?:pr|풀\\s*리퀘스트|#\\d+).*합쳐\\s*(?:줘|주세요)[.!~ ]*")
@@ -167,7 +172,7 @@ public final class MergeTask {
         if (command && result.numbers.isEmpty()) {
             Matcher version = RELEASE.matcher(text);
             if (version.find()) {
-                result.release = version.group(1) != null ? version.group(1) : version.group(2);
+                result.release = version.group(1) != null ? version.group(1) : version.group(2) != null ? version.group(2) : version.group(3);
                 if (version.find() || Pattern.compile(BARE_NUMBER).matcher(RELEASE.matcher(text).replaceAll(" ")).find()) result.ambiguous = true;
             } else {
                 Matcher bare = Pattern.compile(BARE_NUMBER).matcher(text);

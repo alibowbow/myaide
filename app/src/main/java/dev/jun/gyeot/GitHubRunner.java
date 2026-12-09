@@ -30,6 +30,7 @@ final class GitHubRunner extends WorkTools {
     private final java.util.function.BooleanSupplier stopped;
     /** Default branches looked up in this turn, by repository. */
     private final Map<String, String> defaults = new LinkedHashMap<>();
+    private final Map<String, Integer> openedPulls = new LinkedHashMap<>();
 
     private MergeTask mergeTask = MergeTask.from(null, "");
     private MergeTask lastRequest = mergeTask;
@@ -52,6 +53,7 @@ final class GitHubRunner extends WorkTools {
     @Override JSONArray declarations() { return GitHubFunctions.declarations(github.write); }
     boolean inspectMerge(JSONArray turns) {
         MergeTask next = MergeTask.from(turns, github.repo);
+        next = next.withOpenedPr(openedPulls.getOrDefault(next.repo.toLowerCase(java.util.Locale.ROOT), 0));
         if (lastRequest.sameRequest(next)) return github.write && mergeTask.requested;
         lastRequest = next;
         mergeTask = next;
@@ -239,6 +241,8 @@ final class GitHubRunner extends WorkTools {
         String base = args.optString("base").isBlank() ? defaultBranch(repo) : GitHubFunctions.branch(args.optString("base"));
         JSONObject body = new JSONObject().put("title", args.optString("title", head)).put("head", head).put("base", base).put("body", args.optString("body"));
         JSONObject made = (JSONObject) call("POST", GitHubFunctions.API + "/repos/" + repo + "/pulls", body.toString(), "application/json").json;
+        int number = made.optInt("number");
+        if (number > 0) openedPulls.merge(repo.toLowerCase(java.util.Locale.ROOT), number, (one, two) -> one.equals(two) ? one : -1);
         return ok().put("number", made.optInt("number")).put("url", made.optString("html_url"));
     }
     /** App-owned proposal application: one new branch/ref, never an update to an existing branch. */
