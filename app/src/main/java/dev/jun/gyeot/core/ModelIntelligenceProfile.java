@@ -22,7 +22,20 @@ public record ModelIntelligenceProfile(
         String dataPolicy,
         Set<String> evidenceSources,
         long measuredAt,
-        double externalIndex) {
+        double externalIndex,
+        Map<String, Double> externalIndices) {
+    /**
+     * The published index that speaks for a task (DecisionTaskTypes.external: the most specific one listed for this model,
+     * else the general decision index), or "" when none is. Kept apart from what this phone measured.
+     */
+    public String externalFor(String taskType) {
+        for (String index : DecisionTaskTypes.external(taskType)) {
+            Double v = externalIndices.get(index);
+            if (v != null && Double.isFinite(v)) return index;
+        }
+        return "";
+    }
+
     public record Endpoint(
             String provider,
             String id,

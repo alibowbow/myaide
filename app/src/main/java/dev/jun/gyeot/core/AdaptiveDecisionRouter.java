@@ -26,11 +26,28 @@ public final class AdaptiveDecisionRouter {
             boolean strict,
             long now) {
         List<List<Route>> groups = new ArrayList<>();
+        // The outside prior for this task: each model's standing (0..1) among the models that publish the same index.
+        java.util.Map<String, Double> prior = new java.util.HashMap<>();
+        for (var model : profiles) {
+            String index = model.externalFor(task.taskType());
+            if (index.isEmpty()) continue;
+            double v = model.externalIndices().get(index), below = 0, same = 0, all = 0;
+            for (var other : profiles) {
+                Double o = other.externalIndices().get(index);
+                if (o == null || !Double.isFinite(o)) continue;
+                all++;
+                if (o < v) below++;
+                else if (o == v) same++;
+            }
+            prior.put(model.canonicalId(), (below + .5 * same) / all);
+        }
         for (var model : profiles) {
             Measure evidence = model.taskSpecificScores().get(task.taskType());
             if ((strict || "high".equals(task.riskLevel()))
                     && (evidence == null || !evidence.verified())) continue;
-            double quality = evidence == null ? -1 : evidence.score();
+            // Unmeasured is what no trial says yet (the score of none: one half), so a model measured poorly for the task (1 in 10
+            // web steps) comes after one not yet measured, and a well measured one before it.
+            double quality = (evidence == null ? new Measure(0, 0, 0, 0) : evidence).score();
             if (task.minimumReliability() > 0
                     && model.taskSpecificReliability().getOrDefault(task.taskType(), -1d)
                             < task.minimumReliability()) continue;
@@ -65,10 +82,15 @@ public final class AdaptiveDecisionRouter {
                                 || Double.isFinite(e.balance())
                                         && (!Double.isFinite(cost) || cost > e.balance())))
                     continue;
+                String index = model.externalFor(task.taskType());
                 String reason =
                         evidence == null
-                                ? Double.isFinite(model.externalIndex())
-                                        ? "외부 지수 " + model.externalIndex() + " · 작업별 측정 대기"
+                                ? !index.isEmpty()
+                                        ? "외부 지수 "
+                                                + trim(model.externalIndices().get(index))
+                                                + " (Artificial Analysis "
+                                                + DecisionTaskTypes.INDEX_NAMES.getOrDefault(index, index)
+                                                + ") · 작업별 측정 대기"
                                         : "작업별 측정 대기"
                                 : "자체 평가 "
                                         + evidence.correct()
@@ -108,10 +130,7 @@ public final class AdaptiveDecisionRouter {
                                                 : 0)
                         .thenComparingDouble(r -> -r.quality())
                         .thenComparingDouble(
-                                r ->
-                                        Double.isFinite(r.model().externalIndex())
-                                                ? -r.model().externalIndex()
-                                                : 1)
+                                r -> -prior.getOrDefault(r.model().canonicalId(), -1d))
                         .thenComparingDouble(AdaptiveDecisionRouter::price)
                         .thenComparingLong(
                                 r ->
@@ -132,6 +151,10 @@ public final class AdaptiveDecisionRouter {
         List<Route> out = new ArrayList<>();
         for (var paths : groups) out.addAll(paths);
         return out;
+    }
+
+    private static String trim(double v) {
+        return v == Math.rint(v) ? String.valueOf((long) v) : String.valueOf(Math.round(v * 10) / 10d);
     }
 
     private static double price(Route r) {

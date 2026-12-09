@@ -377,6 +377,13 @@ final class DecisionIntelligence {
                 });
         if (m != null && Double.isFinite(m.decisionIndex()))
             sources.add("Artificial Analysis decision index");
+        // Every index OpenRouter lists for it (the decision index too, for models read before 0.4.840 kept only that one).
+        Map<String, Double> indices = new HashMap<>();
+        if (m != null) {
+            indices.putAll(m.benchmarks());
+            if (Double.isFinite(m.decisionIndex()))
+                indices.putIfAbsent(DecisionTaskTypes.DECISION_INDEX, m.decisionIndex());
+        }
         var e = paths.get(0);
         return new ModelIntelligenceProfile(
                 e.id(),
@@ -395,7 +402,8 @@ final class DecisionIntelligence {
                 e.dataPolicy(),
                 sources,
                 at,
-                m == null ? Double.NaN : m.decisionIndex());
+                m == null ? Double.NaN : m.decisionIndex(),
+                java.util.Collections.unmodifiableMap(indices));
     }
 
     List<AdaptiveDecisionRouter.Route> routes(DecisionTaskContext task, String choice) {

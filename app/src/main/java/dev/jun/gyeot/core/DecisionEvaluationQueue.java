@@ -18,8 +18,13 @@ import java.util.*;
  * model into automatic use by itself (DecisionIntelligence.admitted decides that, from the evidence).
  */
 public final class DecisionEvaluationQueue {
-    /** v2 (0.4.839): five labelled items for most tasks, each with its rationale, asked task by task in turn. */
-    public static final int DATASET = 2;
+    /**
+     * v2 (0.4.839): five labelled items for most tasks, each with its rationale, asked task by task in turn. v3 (0.4.840): v2 and
+     * 40 Mind2Web web steps after it (browser_navigation, browser_action), so a v2 row keeps its answers and goes on (EXTENDS).
+     */
+    public static final int DATASET = 3;
+    /** The version DATASET only adds trials to (the same trials first, in the same order): its rows go on from their cursor. */
+    public static final int EXTENDS = 2;
     public static final String QUEUED = "queued", CAPABILITY = "capability", BASIC = "basic",
             SPECIALIST = "specialist", EVALUATED = "evaluated", VERIFIED = "verified", CANDIDATE = "candidate";
     /** The stages still to run, in order: what pending() counts. */
@@ -47,6 +52,12 @@ public final class DecisionEvaluationQueue {
 
     public void discover(String key, String revision) {
         JSONObject row = rows.optJSONObject(key);
+        if (row != null && revision.equals(row.optString("revision")) && row.optInt("dataset") == EXTENDS) {
+            // The new trials come after the ones it answered: a finished row goes back to 작업별 평가 for them.
+            put(row, "dataset", DATASET);
+            if (!RUNNING.contains(row.optString("stage"))) put(row, "stage", SPECIALIST);
+            return;
+        }
         if (row == null
                 || !revision.equals(row.optString("revision"))
                 || row.optInt("dataset") != DATASET)

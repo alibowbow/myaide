@@ -1,11 +1,13 @@
 package dev.jun.gyeot.core;
 
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.Iterator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.TreeMap;
 import org.json.JSONArray;
 import org.json.JSONObject;
 import static dev.jun.gyeot.core.Jsons.*;
@@ -46,7 +48,17 @@ public final class OpenRouterCatalog {
     public record Model(String id, String canonical, String name, long created, String description, long context,
                         List<String> input, List<String> output, List<String> endpoints, Map<String, Double> prices,
                         String aliasOf, String expires, double decisionIndex, boolean decision, boolean extraction,
-                        long firstSeen, long goneAt) {
+                        long firstSeen, long goneAt, Map<String, Double> benchmarks) {
+        /** Without the published indices (benchmarks: every Artificial Analysis index OpenRouter lists for it, by name). */
+        public Model(String id, String canonical, String name, long created, String description, long context,
+                     List<String> input, List<String> output, List<String> endpoints, Map<String, Double> prices,
+                     String aliasOf, String expires, double decisionIndex, boolean decision, boolean extraction,
+                     long firstSeen, long goneAt) {
+            this(id, canonical, name, created, description, context, input, output, endpoints, prices, aliasOf, expires, decisionIndex,
+                decision, extraction, firstSeen, goneAt, Map.of());
+        }
+        /** A published index by its name (agentic_index, cyber_index …), NaN when OpenRouter lists none for this model. */
+        public double benchmark(String index) { Double v = benchmarks.get(index); return v == null ? Double.NaN : v; }
         public boolean takes(String modality) { return input.contains(modality); }
         public boolean free() { return OpenRouterCatalog.free(prices, id); }
         public boolean gone() { return goneAt > 0; }
@@ -55,7 +67,7 @@ public final class OpenRouterCatalog {
         /** Input price per token, NaN unknown. */
         public double prompt() { Double v = prices.get("prompt"); return v == null ? Double.NaN : v; }
         public Model with(boolean decision, boolean extraction, long firstSeen, long goneAt) {
-            return new Model(id, canonical, name, created, description, context, input, output, endpoints, prices, aliasOf, expires, decisionIndex, decision, extraction, firstSeen, goneAt);
+            return new Model(id, canonical, name, created, description, context, input, output, endpoints, prices, aliasOf, expires, decisionIndex, decision, extraction, firstSeen, goneAt, benchmarks);
         }
     }
 
@@ -129,6 +141,13 @@ public final class OpenRouterCatalog {
         double index = Double.NaN;
         JSONObject bench = m.optJSONObject("benchmarks"), aa = bench == null ? null : bench.optJSONObject("artificial_analysis");
         if (aa != null && !aa.isNull("decision_index")) index = aa.optDouble("decision_index", Double.NaN);
+        // Every index published for it (all null for most decision models today; whichever comes later is kept as it comes).
+        Map<String, Double> indices = new TreeMap<>();
+        for (Iterator<String> it = aa == null ? Collections.emptyIterator() : aa.keys(); it.hasNext(); ) {
+            String k = it.next();
+            double v = aa.isNull(k) ? Double.NaN : number(aa.opt(k));
+            if (Double.isFinite(v)) indices.put(k, v);
+        }
         String description = m.optString("description", "").strip();
         if (description.length() > 280) description = description.substring(0, 280) + "…";
         // What it serves decides; only a model that lists no endpoints is taken by what it outputs.
@@ -136,7 +155,8 @@ public final class OpenRouterCatalog {
         boolean extraction = endpoints.contains(EXTRACTIONS_PATH);
         long context = m.optLong("context_length", 0);
         return new Model(id, m.optString("canonical_slug", "").strip(), m.optString("name", id).strip(), m.optLong("created", 0), description, context,
-            input, output, endpoints, prices, alias, m.isNull("expiration_date") ? "" : m.optString("expiration_date", "").strip(), index, decision, extraction, 0, 0);
+            input, output, endpoints, prices, alias, m.isNull("expiration_date") ? "" : m.optString("expiration_date", "").strip(), index, decision, extraction, 0, 0,
+            Collections.unmodifiableMap(indices));
     }
     private static List<String> strings(JSONArray a) {
         List<String> out = new ArrayList<>();
@@ -305,6 +325,11 @@ public final class OpenRouterCatalog {
             "context", m.context(), "input", new JSONArray(m.input()), "output", new JSONArray(m.output()), "endpoints", new JSONArray(m.endpoints()),
             "prices", prices, "alias_of", m.aliasOf(), "expires", m.expires(), "decision", m.decision(), "extraction", m.extraction(), "first_seen", m.firstSeen());
         if (!Double.isNaN(m.decisionIndex())) put(o, "decision_index", m.decisionIndex());
+        if (!m.benchmarks().isEmpty()) {
+            JSONObject b = obj();
+            for (Map.Entry<String, Double> e : m.benchmarks().entrySet()) put(b, e.getKey(), e.getValue());
+            put(o, "benchmarks", b);
+        }
         if (m.gone()) put(o, "gone_at", m.goneAt());
         return o;
     }
@@ -316,7 +341,15 @@ public final class OpenRouterCatalog {
         return new Model(o.optString("id"), o.optString("canonical"), o.optString("name", o.optString("id")), o.optLong("created"), o.optString("description"),
             o.optLong("context"), strings(o.optJSONArray("input")), strings(o.optJSONArray("output")), strings(o.optJSONArray("endpoints")), prices,
             o.optString("alias_of"), o.optString("expires"), o.has("decision_index") ? o.optDouble("decision_index", Double.NaN) : Double.NaN,
-            o.optBoolean("decision"), o.optBoolean("extraction"), o.optLong("first_seen"), o.optLong("gone_at"));
+            o.optBoolean("decision"), o.optBoolean("extraction"), o.optLong("first_seen"), o.optLong("gone_at"), keptIndices(o.optJSONObject("benchmarks")));
+    }
+    private static Map<String, Double> keptIndices(JSONObject b) {
+        Map<String, Double> out = new TreeMap<>();
+        for (Iterator<String> it = b == null ? Collections.emptyIterator() : b.keys(); it.hasNext(); ) {
+            String k = it.next(); double v = b.optDouble(k, Double.NaN);
+            if (Double.isFinite(v)) out.put(k, v);
+        }
+        return Collections.unmodifiableMap(out);
     }
     public static JSONObject json(Change c) { return obj("at", c.at(), "kind", c.kind(), "id", c.id(), "said", c.said()); }
     public static Change change(JSONObject o) { return o == null ? null : new Change(o.optLong("at"), o.optString("kind"), o.optString("id"), o.optString("said")); }

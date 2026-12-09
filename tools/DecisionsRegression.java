@@ -33,6 +33,7 @@ public final class DecisionsRegression {
         heard();
         policy();
         taskTypes();
+        external();
         System.out.println("DecisionsRegression: " + checks + " checks passed");
     }
 
@@ -422,5 +423,62 @@ public final class DecisionsRegression {
         check(unknown.deadlineMs() > 0 && DecisionTaskTypes.ROUTINE.equals(unknown.risk()), "an unknown task gets defaults: " + unknown);
         var ctx = DecisionTaskContext.typical("phone_ui_action", 3500, 1, 1, "");
         check(ctx.requiredModalities().contains("image") && ctx.contextLength() >= 3500 + 4096, "a usual screen step's size, with its picture: " + ctx.contextLength());
+    }
+
+    private static ModelIntelligenceProfile profile(String id, Map<String, Double> indices, Map<String, ModelIntelligenceProfile.Measure> scores) {
+        var e = new ModelIntelligenceProfile.Endpoint("openrouter", id, id, java.util.Set.of("text", "image"), java.util.Set.of("choice"),
+                1_000_000, Map.of(), true, -1, Double.POSITIVE_INFINITY, "connected", 0);
+        return new ModelIntelligenceProfile(id, id, id, java.util.List.of(e), java.util.Set.of("text", "image"), java.util.Set.of("choice"),
+                1_000_000, scores, Map.of(), Map.of(), Map.of(), Map.of(), -1, "connected", java.util.Set.of(), 0,
+                indices.getOrDefault(DecisionTaskTypes.DECISION_INDEX, Double.NaN), indices);
+    }
+
+    private static String first(String task, java.util.List<ModelIntelligenceProfile> profiles) {
+        var routes = AdaptiveDecisionRouter.rank(DecisionTaskContext.typical(task, 0, 0, Double.POSITIVE_INFINITY, ""),
+                profiles, DecisionRegistry.AUTO, "", "", false, 0);
+        return routes.isEmpty() ? "" : routes.get(0).model().canonicalId();
+    }
+
+    /**
+     * 준 (2026-12-09, "브라우저 작업을 잘하는 모델들이 있잖아, 벤치에서"): the published index that speaks for a task orders the models
+     * this phone has not measured for it (cyber for security, the decision index where nothing closer is published), and what this
+     * phone measured for the task always comes before any index.
+     */
+    private static void external() {
+        check(DecisionTaskTypes.external("security_classification").get(0).equals("cyber_index"), "security: the cyber index first");
+        check(DecisionTaskTypes.external("financial_classification").get(0).equals("finance_and_accounting_index"), "finance: its index first");
+        for (String t : DecisionTaskTypes.known())
+            check(DecisionTaskTypes.external(t).get(DecisionTaskTypes.external(t).size() - 1).equals(DecisionTaskTypes.DECISION_INDEX),
+                    "every task ends with the decision index: " + t);
+        check(DecisionTaskTypes.external("a_task_named_later").equals(java.util.List.of(DecisionTaskTypes.DECISION_INDEX)), "a new task: the decision index");
+        Map<String, ModelIntelligenceProfile.Measure> none = Map.of();
+        var a = profile("t/a", Map.of("decision_index", 70d), none);
+        var b = profile("t/b", Map.of("decision_index", 60d), none);
+        var c = profile("t/c", Map.of("decision_index", 50d, "cyber_index", 90d), none);
+        var d = profile("t/d", Map.of("decision_index", 80d, "cyber_index", 40d), none);
+        var all = java.util.List.of(a, b, c, d);
+        check(c.externalFor("security_classification").equals("cyber_index") && a.externalFor("security_classification").equals("decision_index"),
+                "each model's closest published index");
+        check("t/d".equals(first("browser_action", all)), "a web step (no web index published): the decision index: " + first("browser_action", all));
+        var route = AdaptiveDecisionRouter.rank(DecisionTaskContext.typical("security_classification", 0, 0, Double.POSITIVE_INFINITY, ""),
+                all, DecisionRegistry.AUTO, "", "", false, 0);
+        check(route.isEmpty(), "security is high-risk: no route without this phone's verified trials, whatever the index");
+        // All four verified alike on security: the cyber index breaks the tie, not the decision index.
+        var same = Map.of("security_classification", new ModelIntelligenceProfile.Measure(5, 5, 0, 0));
+        var verified = java.util.List.of(profile("t/a", a.externalIndices(), same), profile("t/b", b.externalIndices(), same),
+                profile("t/c", c.externalIndices(), same), profile("t/d", d.externalIndices(), same));
+        check("t/c".equals(first("security_classification", verified)), "security: the best cyber index first, not the best decision index: "
+                + first("security_classification", verified));
+        var routes = AdaptiveDecisionRouter.rank(DecisionTaskContext.typical("news_classification", 0, 0, Double.POSITIVE_INFINITY, ""),
+                all, DecisionRegistry.AUTO, "", "", false, 0);
+        check(routes.get(0).reason().contains("Artificial Analysis 디시전") && routes.get(0).reason().contains("80"),
+                "the reason names the index and says it is an outside one: " + routes.get(0).reason());
+        // Measured web steps beat every index: b answered 8 of 10 web steps.
+        var measured = profile("t/b", Map.of("decision_index", 60d), Map.of("browser_action", new ModelIntelligenceProfile.Measure(8, 10, 0, 0)));
+        check("t/b".equals(first("browser_action", java.util.List.of(a, measured, c, d))), "this phone's browser trials come before any index");
+        var poor = profile("t/b", Map.of("decision_index", 60d), Map.of("browser_action", new ModelIntelligenceProfile.Measure(1, 10, 0, 0)));
+        check("t/d".equals(first("browser_action", java.util.List.of(a, poor, c, d))), "a poorly measured model is not lifted by being measured");
+        var noIndex = profile("t/e", Map.of(), none);
+        check(!"t/e".equals(first("browser_action", java.util.List.of(noIndex, b))), "a model with no index comes after one with an index");
     }
 }

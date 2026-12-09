@@ -140,6 +140,15 @@ public final class OpenRouterDecisionsRegression {
         same("Microsoft-Decision-1.1", OpenRouterCatalog.shortName(ms), "short name");
         same("microsoft", OpenRouterCatalog.maker(ms.id()), "maker");
         check(Double.isNaN(byId(page.models(), "baseten/bison-1").decisionIndex()), "no index given: unknown, not 0");
+        // Every published index is kept by name (the per-task outside prior: DecisionTaskTypes.external), nulls and junk left out.
+        OpenRouterCatalog.Model indexed = OpenRouterCatalog.model(new JSONObject("{\"id\":\"x/indexed\",\"endpoints\":[\"/api/alpha/decisions\"],"
+                + "\"benchmarks\":{\"artificial_analysis\":{\"decision_index\":61.5,\"cyber_index\":\"44\",\"agentic_index\":null,\"coding_index\":\"n/a\"}}}"));
+        same(61.5, indexed.decisionIndex(), "the decision index as before");
+        same(2, indexed.benchmarks().size(), "two published indices (a null and a non-number are not): " + indexed.benchmarks());
+        same(44.0, indexed.benchmark("cyber_index"), "an index given as text");
+        check(Double.isNaN(indexed.benchmark("agentic_index")), "an index published as null is unknown, not 0");
+        same(indexed.benchmarks(), OpenRouterCatalog.kept(OpenRouterCatalog.json(indexed)).benchmarks(), "the indices survive the saved file");
+        same(1, ms.benchmarks().size(), "Microsoft's one index: " + ms.benchmarks());
         OpenRouterCatalog.Model gem = byId(page.models(), "google/gemini-decision-1");
         check(gem.takes("video") && gem.takes("file"), "Gemini Decision 1's modalities");
         check(gem.prices().containsKey("web_search"), "every price kept (web_search too)");

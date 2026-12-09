@@ -78,6 +78,43 @@ public final class DecisionTaskTypes {
         add("code_decision", "코드 판단", OTHER, LONG_MS, ROUTINE, 6_000, 0, false);
     }
 
+    /**
+     * Artificial Analysis's indices (as OpenRouter lists them in a model's benchmarks) that speak for a task, the most specific
+     * first; the general decision index last, for every task. An outside prior only: it orders models this phone has not measured
+     * for the task yet (AdaptiveDecisionRouter), never makes one verified, and never outranks a measurement.
+     *
+     * 준 (2026-12-09, "브라우저 작업을 잘하는 모델들이 있잖아, 벤치에서 그런 걸 반영해야지"): OpenRouter's list of 2026-12-09 has,
+     * for its 47 decision models, only decision_index (18 of them); cyber, finance, multilingual and the domain indices are there for
+     * chat models. No agentic or web index is listed for any model: agentic_index is named here for when one is, and the browser's
+     * own measure is the Mind2Web steps of the evaluation (assets/decision-bench/mind2web.tsv).
+     */
+    public static final String DECISION_INDEX = "decision_index";
+
+    private static final Map<String, List<String>> EXTERNAL = new LinkedHashMap<>();
+    /** The indices' names for people. */
+    public static final Map<String, String> INDEX_NAMES =
+            Map.of(
+                    DECISION_INDEX, "디시전",
+                    "agentic_index", "에이전트",
+                    "cyber_index", "사이버 보안",
+                    "finance_and_accounting_index", "금융·회계",
+                    "multilingual_index", "다국어");
+
+    static {
+        for (String t : List.of("phone_ui_action", "phone_visual_understanding", "error_recovery", "browser_navigation",
+                "browser_action", "tool_selection", "native_action", "app_selection", "task_verification"))
+            EXTERNAL.put(t, List.of("agentic_index", DECISION_INDEX));
+        EXTERNAL.put("security_classification", List.of("cyber_index", DECISION_INDEX));
+        EXTERNAL.put("prompt_injection_detection", List.of("cyber_index", DECISION_INDEX));
+        EXTERNAL.put("financial_classification", List.of("finance_and_accounting_index", DECISION_INDEX));
+        EXTERNAL.put("voice_intent", List.of("multilingual_index", DECISION_INDEX));
+    }
+
+    /** The indices that speak for a task, the most specific first (every task ends with the decision index). */
+    public static List<String> external(String type) {
+        return EXTERNAL.getOrDefault(type, List.of(DECISION_INDEX));
+    }
+
     /** The kind of a task type: listed, or the defaults for a new one (named as it was given). */
     public static Kind of(String type) {
         Kind k = KNOWN.get(type);

@@ -591,11 +591,13 @@ final class BrowserAgent {
             return null;
         }
     }
+    /**
+     * The browser's step is always the task router's (작업별 자동): the decision model that did best on web steps (its labelled
+     * browser trials, Mind2Web's among them, and its real outcomes), whatever the phone's decision setting is. 준 (2026-12-09):
+     * an explicit Gemini for 폰 조작 디시전, or a Gemini voice under 목소리에 맞춤, kept the browser on Gemini decision.
+     */
     static JSONObject browserDecision(AppStore store,JSONObject request,AtomicReference<Runnable> cancel,String taskId) throws Exception {
-        String choice = Decisions.chosen(store);
-        if (dev.jun.gyeot.core.DecisionChoice.OFF.equals(choice)) choice = "auto";
-        if (dev.jun.gyeot.core.DecisionChoice.MATCH_VOICE.equals(choice)) choice = Decisions.resolveQuiet(store).id();
-        return store.intelligence.client(choice,"","browser_action",UsageLedger.BROWSER,"브라우저",cancel,taskId).decide(request);
+        return store.intelligence.client(dev.jun.gyeot.core.DecisionChoice.AUTO,"","browser_action",UsageLedger.BROWSER,"브라우저",cancel,taskId).decide(request);
     }
     private void startLive() {
         beginLiveWait();

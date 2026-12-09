@@ -85,7 +85,7 @@ final class OpenRouterUi {
         int[] hours = OpenRouterModels.HOURS; String[] labels = {"6시간마다", "12시간마다", "하루에 한 번", "끔"};
         int at = 0; for (int i = 0; i < hours.length; i++) if (hours[i] == m.hours()) at = i;
         ui.addRow(group, ui.choiceRow("자동 업데이트", "목록을 저절로 새로 받기", "네트워크가 있을 때 받아요 · 못 받으면 지난 목록 그대로", labels, at, i -> { m.hours(activity, hours[i]); redraw.run(); }), false);
-        ui.addRow(group, ui.switchRow("새 무료 디시전 모델 자동 평가", "새로 나온 무료 디시전 모델을 이 폰 화면 10개로 한 번 시험해요 · 유료 모델은 직접 누를 때만",
+        ui.addRow(group, ui.switchRow("새 무료 디시전 모델 자동 평가", "새로 나온 무료 디시전 모델을 화면·작업별 문항·웹 단계(Mind2Web)로 시험해요 · 유료 모델은 직접 누를 때만",
             m.autoBench(), v -> { m.autoBench(v); redraw.run(); }), false);
         OpenRouterCatalog.Kept k = m.kept;
         int chat = 0, dec = 0, ext = 0, free = 0, image = 0;

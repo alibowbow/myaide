@@ -225,6 +225,101 @@ public class DecisionAcceptanceTests {
         assertEquals(OpenAiDecisions.MODEL, answer.getString("_model"));
     }
 
+    /**
+     * 준 (2026-12-09): the browser followed the phone's decision setting, so an explicit Gemini (or a Gemini voice under 목소리에
+     * 맞춤) kept it on Gemini decision, and with no Gemini key it had no decision model at all. The browser's step is the task
+     * router's: the model this phone measured best on web steps, whatever the phone's setting is.
+     */
+    @Test
+    public void theBrowserGoesByWebStepsWhateverThePhoneDecisionIs() throws Exception {
+        assertFalse("no Gemini key", Decisions.geminiKey(store));
+        listed(model("test/bison", "bison-1", 0));
+        var q = labels();
+        label(q, "openrouter/test/bison", "browser_action", 8, true, .9, 100);
+        keep(q);
+        for (String phone : List.of(DecisionChoice.GEMINI, DecisionChoice.MATCH_VOICE, DecisionChoice.LIQUID, DecisionChoice.OFF)) {
+            store.settings.edit().putString(DecisionChoice.KEY, phone).commit();
+            calls.clear();
+            var answer = BrowserAgent.browserDecision(store, request(), null, "browser-" + phone);
+            assertEquals("phone decision " + phone + ": the browser's best web model", List.of("test/bison"), calls);
+            assertEquals("test/bison", answer.getString("_model"));
+        }
+    }
+
+    /**
+     * Mind2Web's web steps (OSU NLP Group, CC BY 4.0) are browser trials of five: the element the person used is the one answer,
+     * the letters spread, the v2 trials stay first and in place, and a model already run on v2 is asked only the new ones.
+     */
+    @Test
+    public void mind2WebStepsAreFiveWayBrowserTrialsAfterTheOldOnes() throws Exception {
+        var trials = new DecisionTrials(app.getAssets());
+        List<String[]> web = new ArrayList<>();
+        try (var in = new java.io.BufferedReader(new java.io.InputStreamReader(app.getAssets().open("decision-bench/mind2web.tsv"), "UTF-8"))) {
+            for (String line; (line = in.readLine()) != null; ) if (!line.startsWith("#") && !line.isBlank()) web.add(line.split("\t", -1));
+        }
+        assertEquals(40, web.size());
+        int old = 10 + 5 * 17;
+        assertEquals(old + web.size(), trials.size());
+        assertEquals("the basic stage is as it was", 10 + 17, trials.basicEnd());
+        Map<String, Integer> letters = new TreeMap<>(), tasks = new TreeMap<>();
+        Set<String> golds = new HashSet<>();
+        for (int i = old; i < trials.size(); i++) {
+            var t = trials.get(i);
+            var criteria = t.request().getJSONObject("questions").getJSONObject("next").getJSONObject("criteria");
+            assertEquals(5, criteria.length());
+            assertEquals(1, t.correct().size());
+            String letter = t.correct().iterator().next();
+            letters.merge(letter, 1, Integer::sum);
+            tasks.merge(t.task(), 1, Integer::sum);
+            golds.add(criteria.getString(letter));
+            assertTrue(t.rationale(), t.rationale().startsWith("Mind2Web 정답 요소 · Mind2Web train · "));
+            String prompt = t.request().getJSONArray("input").getJSONObject(0).getString("text");
+            assertTrue(prompt, prompt.startsWith("웹 작업: ") && prompt.contains("\n다음 동작: "));
+            Set<String> distinct = new HashSet<>();
+            for (var it = criteria.keys(); it.hasNext(); ) distinct.add(criteria.getString(it.next()));
+            assertEquals("five different elements", 5, distinct.size());
+        }
+        Set<String> expected = new HashSet<>();
+        for (String[] r : web) expected.add(r[5]);
+        assertEquals("the one answer is the element the person used", expected, golds);
+        assertEquals(Map.of("browser_action", 20, "browser_navigation", 20), tasks);
+        assertEquals("every letter answers some: " + letters, 5, letters.size());
+        for (int n : letters.values()) assertTrue("spread: " + letters, n >= 3);
+
+        // A model finished on v2 (95 answered, 4 of 5 web items right) goes on from where it stood.
+        listed(model("test/old", "old-1", 0));
+        var labels = labels();
+        var row = labels.row("openrouter/test/old");
+        row.put("dataset", DecisionEvaluationQueue.EXTENDS).put("stage", DecisionEvaluationQueue.EVALUATED).put("cursor", old)
+                .put("supported", new JSONArray(trials.tasks()));
+        label(labels, "openrouter/test/old", "browser_action", 4, true, .9, 100);
+        label(labels, "openrouter/test/old", "browser_action", 1, false, .9, 100);
+        keep(labels);
+        var restarted = new DecisionIntelligence(store, app);
+        restarted.discover();
+        row = labels().row("openrouter/test/old");
+        assertEquals(DecisionEvaluationQueue.DATASET, row.optInt("dataset"));
+        assertEquals(DecisionEvaluationQueue.SPECIALIST, row.optString("stage"));
+        assertEquals(old, row.optInt("cursor"));
+        assertEquals("its answers kept", 5, row.getJSONObject("samples").getJSONObject("browser_action").optInt("total"));
+        assertEquals(1, restarted.pending());
+        freeCount(1000);
+        calls.clear();
+        for (int round = 0; round < 20 && restarted.pending() > 0; round++) restarted.evaluate();
+        assertEquals("only the 40 new trials asked", 40, calls.size());
+        row = labels().row("openrouter/test/old");
+        assertEquals(25, row.getJSONObject("samples").getJSONObject("browser_action").optInt("total"));
+        assertEquals(20, row.getJSONObject("samples").getJSONObject("browser_navigation").optInt("total"));
+        assertTrue(row.optString("stage"), Set.of(DecisionEvaluationQueue.EVALUATED, DecisionEvaluationQueue.VERIFIED,
+                DecisionEvaluationQueue.CANDIDATE).contains(row.optString("stage")));
+        // A row of v1 (another version) still starts over.
+        labels = labels();
+        labels.row("openrouter/test/old").put("dataset", 1);
+        keep(labels);
+        new DecisionIntelligence(store, app).discover();
+        assertEquals(0, labels().row("openrouter/test/old").optInt("cursor"));
+    }
+
     // ── 4 · 음성 모델은 그대로, 디시전 모델만 작업마다 바뀐다 ───────────────────────────────────────────────────────────────────
 
     @Test
