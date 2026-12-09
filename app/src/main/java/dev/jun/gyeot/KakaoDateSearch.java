@@ -28,6 +28,7 @@ final class KakaoDateSearch {
     private final KakaoChatScreen.Page origin;
     private final Handler main = new Handler(Looper.getMainLooper());
     private final List<KakaoTextSearch.Hit> hits = new ArrayList<>();
+    private static final int MAX_WALK_PAGES = 25;
     private int read, probes, pages;
     private LocalDate day;
     private boolean fromHere, jumped;
@@ -62,6 +63,10 @@ final class KakaoDateSearch {
         LocalDate first = earliest(p);
         listener.walking(first, pages);
         if ((first != null && !first.isAfter(period.first())) || !p.can(AccessibilityNodeInfo.ACTION_SCROLL_BACKWARD)) { here(p); return; }
+        if (pages >= MAX_WALK_PAGES) {
+            finish(KakaoDeskLog.State.PARTIAL, "최근 " + MAX_WALK_PAGES + "쪽까지만 확인했어요. 이전 날짜는 ‘카톡 달력으로 날짜 이동’을 이용해 주세요.");
+            return;
+        }
         if (!p.scroll(AccessibilityNodeInfo.ACTION_SCROLL_BACKWARD)) { here(p); return; }
         pages++;
         settle(layout, p, 2, n -> {

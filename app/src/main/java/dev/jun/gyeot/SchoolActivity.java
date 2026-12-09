@@ -653,6 +653,7 @@ public final class SchoolActivity extends Activity {
         try { ModelLine.show(setupModel, modelParts(ScopedModels.schoolSetup(store)), "세팅에 쓰는"); } catch (Exception unavailable) { ModelLine.show(setupModel, new String[]{"AI 연결·선택", ""}, "세팅에 쓰는"); }
         TextView[] filling = {null};
         Runnable[] redrawMethod = {null};
+        AtomicReference<Runnable> fillCancel = new AtomicReference<>();
         filling[0] = ui.pill("AI로 세팅", R.drawable.ic_sparkle, true, () -> {
             boolean again = false; boolean any = false; boolean[] fill = new boolean[fields.length];
             for (int i = 0; i < fields.length; i++) {
@@ -667,7 +668,7 @@ public final class SchoolActivity extends Activity {
             SETTING_UP.incrementAndGet(); RunningWork.poke();
             work.execute(() -> {
                 String[] got = null; String why = null;
-                try { got = SchoolBook.parseFill(MyTubeClient.askScoped(store, ScopedModels.schoolSetup(store), SchoolBook.FILL, asked, null, null)); }
+                try { got = SchoolBook.parseFill(MyTubeClient.askScoped(store, ScopedModels.schoolSetup(store), SchoolBook.FILL, asked, fillCancel, null)); }
                 catch (Exception e) { why = e.getMessage() == null ? "세팅하지 못했어요." : e.getMessage(); }
                 String[] filled = got; String failed = why;
                 SETTING_UP.decrementAndGet(); RunningWork.poke();
@@ -721,6 +722,10 @@ public final class SchoolActivity extends Activity {
                 sheet.dismiss();
                 openId = saved.id(); failure = null; draw();
             } catch (Exception e) { Toast.makeText(this, e.getMessage(), Toast.LENGTH_LONG).show(); }
+        });
+        sheet.setOnDismissListener(d -> {
+            Runnable abort = fillCancel.getAndSet(null);
+            if (abort != null) try { abort.run(); } catch (RuntimeException ignored) {}
         });
         sheet.show();
     }

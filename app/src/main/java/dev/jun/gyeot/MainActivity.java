@@ -79,6 +79,9 @@ public final class MainActivity extends Activity {
     /** GeminiProtocol.VOICES as the picker shows them: Google's one-word characteristic of each, in Korean. */
     private static final int[] AUTO_STOP = {0, 5, 10, 20, 30};
     private static final DateTimeFormatter WHEN = DateTimeFormatter.ofPattern("M월 d일 HH:mm", Locale.KOREAN);
+    private static final DateTimeFormatter WORK_DAY = DateTimeFormatter.ofPattern("yyyy년 M월 d일 EEEE", Locale.KOREAN);
+    private static final DateTimeFormatter WORK_TIME = DateTimeFormatter.ofPattern("a h:mm", Locale.KOREAN);
+    private View.OnLayoutChangeListener workBottomPin;
     private AppStore store;
     private LinearLayout grokBox, nimBox, openAiApiBox;
     private String lastGrok = "", lastNim = "", lastOpenAiApi = "";
@@ -563,6 +566,8 @@ public final class MainActivity extends Activity {
     private void showTab(int selected) {
         // A screen that is new (another tab, another settings page, another room) arrives with a short fade; a redraw of the same one does not move.
         String cameFrom = shownPage;
+        boolean wasNearBottom = scroll != null && body != null && (body.getHeight() <= scroll.getHeight() || scroll.getScrollY() + scroll.getHeight() >= body.getHeight() - ui.dp(180));
+        clearWorkBottomPin();
         View menuFocus=navigation==null?null:navigation.rail.findFocus();
         if (composerDictation != null) { if (selected != 3) composerDictation.cancel(); else composerDictation.validateScope(); }
         if (selected == 5) { openBrowser(); return; }
@@ -596,7 +601,14 @@ public final class MainActivity extends Activity {
         layoutDock(); updateComposer();
         shownPage = tab + ":" + (tab == 3 ? workId : tab == 2 ? settingsPage : "");
         String restoredPage = shownPage; int restoreY = pageScroll.getOrDefault(restoredPage, 0); String jump = tab == 2 ? settingsJump : ""; settingsJump = "";
-        scroll.post(() -> { if (restoredPage.equals(shownPage) && !jumpTo(jump)) scroll.scrollTo(0, restoreY); syncBarTitle(); }); syncBarTitle(); refresh();
+        boolean stickWorkBottom = inThread && (!restoredPage.equals(cameFrom) || !pageScroll.containsKey(restoredPage) || wasNearBottom);
+        if (stickWorkBottom) {
+            scrollWorkToBottom(restoredPage);
+            scroll.post(this::syncBarTitle);
+        } else {
+            scroll.post(() -> { if (restoredPage.equals(shownPage) && !jumpTo(jump)) scroll.scrollTo(0, restoreY); syncBarTitle(); });
+        }
+        syncBarTitle(); refresh();
         if(menuFocus!=null)menuFocus.requestFocus();
         if (!cameFrom.isEmpty() && !shownPage.equals(cameFrom)) ui.arrive(body);
     }
@@ -2842,13 +2854,19 @@ public final class MainActivity extends Activity {
         }
         JSONArray messages = thread.optJSONArray("messages");
         String lastUser = "";
+        String prevDay = "";
         if (messages != null) for (int i = 0; i < messages.length(); i++) {
             JSONObject message = messages.optJSONObject(i); if (message == null) continue;
+            long at = message.optLong("at");
+            if (at > 0) {
+                String day = workDayLabel(at);
+                if (!day.equals(prevDay)) { add(workDateDivider(day), 14); prevDay = day; }
+            }
             String role = message.optString("role"), text = message.optString("text");
             if (WorkBook.USER.equals(role)) { lastUser = text; add(userBubble(message), 16); }
             else if (WorkBook.ERROR.equals(role)) {
                 LinearLayout failed = ui.column();
-                failed.addView(speaker(engineOf(thread, message)));
+                failed.addView(speaker(withWorkTime(engineOf(thread, message), at)));
                 TextView reason = ui.text(WorkBook.errorText(text), 14, 450, ERROR); reason.setTextIsSelectable(true); failed.addView(reason);
                 if (message.has("agents") || message.has("switches")) failed.addView(teamUi().reports(message.optJSONArray("agents"), message.optJSONArray("switches")));
                 // Its actions in one line of compact pills: send it again (the one it leads to), the unfinished answer.
@@ -2889,10 +2907,19 @@ public final class MainActivity extends Activity {
             stop.setCompoundDrawablesRelative(square, null, null, null); stop.setCompoundDrawablePadding(ui.dp(4)); stop.setContentDescription(STOP_WORK); stop.setTooltipText(STOP_WORK); stop.setFocusable(true);
             line.addView(stop, new LinearLayout.LayoutParams(-2, -2));
             live.addView(line);
-            workLog = ui.column(); workLog.setPadding(0, 0, 0, ui.dp(6));
-            workTimelineView = ui.text("", 12.5f, 400, MUTED); workTimelineView.setLineSpacing(ui.dp(4), 1); workLog.addView(workTimelineView);
+            workLog = ui.column();
+            android.graphics.drawable.GradientDrawable logBg = ui.shape(CARD, 16);
+            logBg.setStroke(ui.dp(1), Ui.SEPARATOR);
+            workLog.setBackground(logBg);
+            workLog.setPadding(ui.dp(14), ui.dp(12), ui.dp(14), ui.dp(12));
+            workTimelineView = ui.text("", 13.5f, 450, TEXT);
+            workTimelineView.setLineSpacing(ui.dp(6), 1);
+            workTimelineView.setTextIsSelectable(true);
+            workLog.addView(workTimelineView);
             savedDraftRows(workLog, savedDrafts);
-            live.addView(workLog);
+            LinearLayout.LayoutParams logParams = new LinearLayout.LayoutParams(-1, -2);
+            logParams.topMargin = ui.dp(4); logParams.bottomMargin = ui.dp(10);
+            live.addView(workLog, logParams);
             fold.setOnClickListener(v -> { workLogOpen = id.equals(workLogOpen) ? "" : id; showWorkLog(fold); refreshWorkProgress(); }); Ui.pressable(fold, true);
             showWorkLog(fold);
             workTeamView = ui.column(); live.addView(workTeamView); refreshTeamProgress();
@@ -2952,8 +2979,47 @@ public final class MainActivity extends Activity {
             add(ui.pills(runNext, clearQueue), 4);
         }
         refreshWorkProgress();
-        // Plain scrolling: fullScroll would move focus to the composer and raise the keyboard.
-        scroll.post(() -> scroll.scrollTo(0, body.getHeight()));
+    }
+    private void clearWorkBottomPin() {
+        if (workBottomPin != null && body != null) body.removeOnLayoutChangeListener(workBottomPin);
+        workBottomPin = null;
+    }
+    private void scrollWorkToBottom(String targetPage) {
+        clearWorkBottomPin();
+        Runnable snap = () -> {
+            if (!targetPage.equals(shownPage) || scroll == null || body == null) return;
+            scroll.scrollTo(0, Math.max(0, body.getHeight()));
+        };
+        scroll.post(snap);
+        View.OnLayoutChangeListener pin = (v, l, t, r, b, ol, ot, or_, ob) -> {
+            if (!targetPage.equals(shownPage)) { clearWorkBottomPin(); return; }
+            if (b - t != ob - ot) scroll.post(snap);
+        };
+        workBottomPin = pin;
+        body.addOnLayoutChangeListener(pin);
+        scroll.setOnTouchListener((v, e) -> {
+            if (workBottomPin != null && e.getActionMasked() == android.view.MotionEvent.ACTION_DOWN) clearWorkBottomPin();
+            return false;
+        });
+        scroll.postDelayed(() -> { if (workBottomPin == pin) clearWorkBottomPin(); }, 700);
+    }
+    static String workDayLabel(long millis) {
+        return millis <= 0 ? "" : WORK_DAY.format(Instant.ofEpochMilli(millis).atZone(ZoneId.systemDefault()));
+    }
+    static String workTimeLabel(long millis) {
+        return millis <= 0 ? "" : WORK_TIME.format(Instant.ofEpochMilli(millis).atZone(ZoneId.systemDefault()));
+    }
+    private static String withWorkTime(String label, long at) {
+        String time = workTimeLabel(at);
+        return time.isEmpty() ? label : label + " · " + time;
+    }
+    private View workDateDivider(String day) {
+        LinearLayout row = ui.row(); row.setGravity(android.view.Gravity.CENTER);
+        TextView pill = ui.text(day, 11.5f, 600, MUTED);
+        pill.setBackground(ui.shape(FILL, Ui.PILL));
+        pill.setPadding(ui.dp(12), ui.dp(4), ui.dp(12), ui.dp(4));
+        row.addView(pill, new LinearLayout.LayoutParams(-2, -2));
+        return row;
     }
     /** What the progress line says before the run's own summary arrives ("생각하는 중…"). */
     private static String stageLine(String stage) { return stage + "…"; }
@@ -3017,6 +3083,13 @@ public final class MainActivity extends Activity {
             bubble.setMaxWidth(Math.round(readingWidth() * 0.85f));
             LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(-2, -2); p.gravity = android.view.Gravity.END; column.addView(bubble, p);
         }
+        String time = workTimeLabel(message.optLong("at"));
+        if (!time.isEmpty()) {
+            TextView stamp = ui.text(time, 11, 500, MUTED);
+            LinearLayout.LayoutParams tp = new LinearLayout.LayoutParams(-2, -2);
+            tp.gravity = android.view.Gravity.END; tp.topMargin = ui.dp(4);
+            column.addView(stamp, tp);
+        }
         return column;
     }
     /** The small name over an answer: who wrote it (and with which model). */
@@ -3049,7 +3122,7 @@ public final class MainActivity extends Activity {
         // text is the answer as it is copied, kept and shown as a document: without the requests it suggests (buttons, not words).
         String text = dev.jun.gyeot.core.RichBlocks.withoutSuggestions(message.optString("text")), by = engineOf(thread, message), model = message.optString("model");
         LinearLayout answer = ui.column();
-        answer.addView(speaker(("browser_result".equals(message.optString("kind")) ? "브라우저 · 원본 파일" : by) + (model.isBlank() ? "" : " · " + modelLabel(engineNamed(by), model))));
+        answer.addView(speaker(withWorkTime(("browser_result".equals(message.optString("kind")) ? "브라우저 · 원본 파일" : by) + (model.isBlank() ? "" : " · " + modelLabel(engineNamed(by), model)), message.optLong("at"))));
         if (message.has("agents") || message.has("switches")) answer.addView(teamUi().reports(message.optJSONArray("agents"), message.optJSONArray("switches")));
         // What the AI noted between its tool calls ("저장소를 읽어 볼게요"), folded above the answer.
         String steps = message.optString("steps");
@@ -3142,22 +3215,70 @@ public final class MainActivity extends Activity {
         labels.add("이 답의 정보"); actions.add(() -> Ui.dialog(this).setTitle("이 답의 정보").setMessage(info).setPositiveButton("닫기", null).show());
         ui.menu(title).items(labels.toArray(new String[0]), which -> actions.get(which).run()).show(anchor);
     }
-    /** "작업 과정 3단계 ▾": the notes the AI wrote while it worked, one per line, shown when tapped. */
+    /** "작업 과정 3단계 ▾": structured step timeline card above a completed answer. */
     private View stepsView(String steps) {
-        String[] lines = steps.split("\n");
-        LinearLayout box = ui.column(); box.setBackground(ui.shape(FILL, 14)); box.setPadding(ui.dp(14), ui.dp(9), ui.dp(14), ui.dp(9));
-        TextView head = ui.text("작업 과정 " + lines.length + "단계  ▾", 13, 600, MUTED);
-        StringBuilder list = new StringBuilder();
-        for (String line : lines) list.append(list.length() > 0 ? "\n" : "").append("·  ").append(line.strip());
-        TextView body = ui.text(list.toString(), 13.5f, 400, MUTED); body.setLineSpacing(ui.dp(4), 1); body.setPadding(0, ui.dp(6), 0, ui.dp(2)); body.setTextIsSelectable(true);
+        String[] raw = steps.split("\n");
+        List<String> lines = new ArrayList<>();
+        for (String line : raw) {
+            String trimmed = line == null ? "" : line.strip();
+            if (!trimmed.isEmpty()) lines.add(trimmed);
+        }
+        int count = Math.max(1, lines.size());
+        LinearLayout box = ui.column();
+        android.graphics.drawable.GradientDrawable bg = ui.shape(CARD, 16);
+        bg.setStroke(ui.dp(1), Ui.SEPARATOR);
+        box.setBackground(bg);
+        box.setPadding(ui.dp(14), ui.dp(10), ui.dp(14), ui.dp(10));
+
+        LinearLayout header = ui.row();
+        header.setGravity(android.view.Gravity.CENTER_VERTICAL);
+        TextView badge = ui.text(count + "단계", 11.5f, 700, ACCENT);
+        badge.setBackground(ui.shape(ACCENT_SOFT, Ui.PILL));
+        badge.setPadding(ui.dp(8), ui.dp(3), ui.dp(8), ui.dp(3));
+        LinearLayout.LayoutParams bp = new LinearLayout.LayoutParams(-2, -2);
+        bp.rightMargin = ui.dp(8);
+        header.addView(badge, bp);
+
+        TextView head = ui.text("작업 과정", 13.5f, 680, TEXT);
+        header.addView(head, new LinearLayout.LayoutParams(0, -2, 1));
+
+        TextView chevron = ui.text("펼치기 ▾", 12, 600, MUTED);
+        header.addView(chevron, new LinearLayout.LayoutParams(-2, -2));
+
+        LinearLayout body = ui.column();
+        body.setPadding(0, ui.dp(10), 0, ui.dp(2));
         body.setVisibility(View.GONE);
-        box.addView(head); box.addView(body);
-        box.setContentDescription("작업 과정 " + lines.length + "단계, 눌러서 펼치기");
+        for (int i = 0; i < lines.size(); i++) {
+            LinearLayout row = ui.row();
+            row.setGravity(android.view.Gravity.TOP);
+            TextView num = ui.text(String.valueOf(i + 1), 11, 700, ACCENT);
+            num.setGravity(android.view.Gravity.CENTER);
+            num.setBackground(ui.shape(ACCENT_SOFT, Ui.PILL));
+            LinearLayout.LayoutParams np = new LinearLayout.LayoutParams(ui.dp(22), ui.dp(22));
+            np.rightMargin = ui.dp(10); np.topMargin = ui.dp(1);
+            row.addView(num, np);
+
+            TextView stepText = ui.text(lines.get(i), 13.5f, 450, TEXT);
+            stepText.setLineSpacing(ui.dp(4), 1);
+            stepText.setTextIsSelectable(true);
+            row.addView(stepText, new LinearLayout.LayoutParams(0, -2, 1));
+
+            LinearLayout.LayoutParams rp = new LinearLayout.LayoutParams(-1, -2);
+            if (i > 0) rp.topMargin = ui.dp(8);
+            body.addView(row, rp);
+        }
+
+        box.addView(header);
+        box.addView(body);
+        box.setContentDescription("작업 과정 " + count + "단계, 눌러서 펼치기");
         box.setOnClickListener(v -> {
             boolean open = body.getVisibility() != View.VISIBLE;
-            body.setVisibility(open ? View.VISIBLE : View.GONE); head.setText("작업 과정 " + lines.length + "단계  " + (open ? "▴" : "▾"));
+            body.setVisibility(open ? View.VISIBLE : View.GONE);
+            chevron.setText(open ? "접기 ▴" : "펼치기 ▾");
+            box.setContentDescription("작업 과정 " + count + "단계, 눌러서 " + (open ? "접기" : "펼치기"));
         });
-        LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(-2, -2); p.bottomMargin = ui.dp(10);
+        LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(-1, -2);
+        p.bottomMargin = ui.dp(12);
         box.setLayoutParams(p);
         return box;
     }
@@ -3732,15 +3853,59 @@ public final class MainActivity extends Activity {
         if (progress == null) return;
         workStageView.setText(progress.summary);
         if (workTimelineView != null) {
-            StringBuilder lines = new StringBuilder("실행 단계 요약만 표시하며 비공개 추론은 표시하지 않아요.\n");
-            for (dev.jun.gyeot.core.WorkRunState.Event event : progress.events)
-                lines.append(Math.max(0, (event.timestampMs - progress.startedAtMs) / 1000)).append("초 · ").append(event.label).append('\n');
-            if (progress.stalled) lines.append("최근 통신이 없어요. 완료 여부는 아직 확인되지 않았으며 자동으로 재시도하지 않아요. 멈춤을 누르면 연결을 종료할 수 있어요.");
-            workTimelineView.setText(lines.toString().stripTrailing());
+            android.text.SpannableStringBuilder lines = new android.text.SpannableStringBuilder();
+            int total = progress.events.size();
+            for (int i = 0; i < total; i++) {
+                dev.jun.gyeot.core.WorkRunState.Event event = progress.events.get(i);
+                boolean latest = i == total - 1;
+                if (lines.length() > 0) lines.append('\n');
+                long sec = Math.max(0, (event.timestampMs - progress.startedAtMs) / 1000);
+                String mark = latest ? "● " : "✓ ";
+                int markStart = lines.length();
+                lines.append(mark);
+                lines.setSpan(new android.text.style.ForegroundColorSpan(latest ? ACCENT : Ui.SUCCESS),
+                        markStart, lines.length(), android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+
+                String elapsed = formatWorkElapsed(sec) + "  ";
+                int timeStart = lines.length();
+                lines.append(elapsed);
+                lines.setSpan(new android.text.style.ForegroundColorSpan(MUTED),
+                        timeStart, lines.length(), android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+
+                int labelStart = lines.length();
+                lines.append(event.label);
+                lines.setSpan(new android.text.style.ForegroundColorSpan(latest ? TEXT : MUTED),
+                        labelStart, lines.length(), android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+                if (latest) {
+                    lines.setSpan(new android.text.style.StyleSpan(android.graphics.Typeface.BOLD),
+                            labelStart, lines.length(), android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+                }
+            }
+            if (progress.stalled) {
+                if (lines.length() > 0) lines.append("\n\n");
+                int warnStart = lines.length();
+                lines.append("⚠ 최근 통신이 없어요. 완료 여부는 아직 확인되지 않았으며 자동으로 재시도하지 않아요. 멈춤을 누르면 연결을 종료할 수 있어요.");
+                lines.setSpan(new android.text.style.ForegroundColorSpan(WARNING),
+                        warnStart, lines.length(), android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+            }
+            if (lines.length() > 0) lines.append("\n\n");
+            int footStart = lines.length();
+            lines.append("실행 단계 요약만 표시해요 (비공개 추론 제외)");
+            lines.setSpan(new android.text.style.ForegroundColorSpan(MUTED),
+                    footStart, lines.length(), android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+            lines.setSpan(new android.text.style.RelativeSizeSpan(0.86f),
+                    footStart, lines.length(), android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+            workTimelineView.setText(lines);
         }
         // Gray while it works; amber only when the connection has gone quiet. Red is for real errors.
         int tone = progress.stalled ? WARNING : MUTED;
         if (workStageView.getCurrentTextColor() != tone) { workStageView.setTextColor(tone); ui.foldArrow(workStageView, workId.equals(workLogOpen)); }
+    }
+    static String formatWorkElapsed(long seconds) {
+        long s = Math.max(0, seconds);
+        if (s < 60) return s + "초";
+        long m = s / 60, rem = s % 60;
+        return rem == 0 ? m + "분" : m + "분 " + rem + "초";
     }
 
     /** Keep optional image controls with attachments; ordinary drawing requests use the regular send button. */
