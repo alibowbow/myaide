@@ -184,4 +184,51 @@ public class KakaoPhotoTests {
         KakaoDeskPhoto.screen(service, () -> other, () -> true, veil::add, (bitmap, detail, st) -> state.set(st));
         assertEquals(KakaoDeskLog.State.MOVED, state.get()); assertEquals(0, calls.get());
     }
+
+    @Test public void foldCaptureSendsTheTranscriptPixelsAndItsQuestionInOneRequest() throws Exception {
+        var area = new Rect(480, 120, 1050, 900);
+        var picture = new Rect(500, 160, 900, 720);
+        var root = view("pane", null, new Rect(0, 0, 1100, 1000),
+            list("chat_room_list", new Rect(0, 100, 470, 900), view("message_text", "다른 방 미리보기", new Rect(0, 160, 400, 220))),
+            list("chat_message_list", area, item(photo(picture), 1),
+                item(view("message_text", "이거 어때보여?", new Rect(500, 740, 810, 800)), 2)));
+        var service = service(root);
+        KakaoDeskPhoto.camera = (svc, win, shot, failed) -> {
+            Bitmap b = Bitmap.createBitmap(1100, 1000, Bitmap.Config.ARGB_8888);
+            b.eraseColor(Color.RED);
+            var canvas = new android.graphics.Canvas(b);
+            var paint = new android.graphics.Paint(); paint.setColor(Color.WHITE); canvas.drawRect(area,paint);
+            paint.setColor(Color.BLUE); canvas.drawRect(picture,paint); shot.accept(b);
+        };
+        var request = new AtomicReference<dev.jun.gyeot.core.MainRequest>();
+        KakaoDeskPhoto.frame(service, ()->root, ()->true, hidden->{}, true, (bitmap,page,why,state)-> {
+            assertEquals(why,KakaoDeskLog.State.DONE,state);
+            assertEquals(area.width(), bitmap.getWidth()); assertEquals(area.height(), bitmap.getHeight());
+            request.set(KakaoVisualTask.request(dev.jun.gyeot.core.KakaoLook.Task.REPLY,"마지막 질문에 답장해 줘",page,bitmap));
+            bitmap.recycle();
+        });
+        assertNotNull(request.get());
+        var input = new org.json.JSONObject(request.get().input());
+        assertEquals("[사진]",input.getJSONArray("bubbles").getString(0));
+        assertEquals("이거 어때보여?",input.getJSONArray("bubbles").getString(1));
+        assertFalse(request.get().input().contains("다른 방 미리보기"));
+        var files = request.get().files(); assertEquals(1,files.size()); assertEquals("image/jpeg",files.get(0).mime());
+        byte[] jpeg = java.util.Base64.getDecoder().decode(files.get(0).data());
+        var decoded = android.graphics.BitmapFactory.decodeByteArray(jpeg,0,jpeg.length);
+        assertEquals(area.width(),decoded.getWidth());
+        assertTrue(Color.blue(decoded.getPixel(100,100))>240);
+        assertTrue(Color.red(decoded.getPixel(100,100))<15); decoded.recycle();
+    }
+
+    @Test public void movingToAnotherRoomDuringCaptureDiscardsTheFrame() {
+        var first=room(); var service=service(first); var current=new AtomicReference<>(first);
+        var other=room(); other.setPaneTitle("다른 방");
+        org.robolectric.util.ReflectionHelpers.setField(other, "mWindowId", 7);
+        KakaoDeskPhoto.camera=(svc,win,shot,failed)-> { current.set(other); shot.accept(display()); };
+        var state=new AtomicReference<KakaoDeskLog.State>();
+        KakaoDeskPhoto.frame(service,current::get,()->true,hidden->{},true,(bitmap,page,why,end)-> {
+            assertNull(bitmap); assertNull(page); state.set(end);
+        });
+        assertEquals(KakaoDeskLog.State.MOVED,state.get());
+    }
 }
