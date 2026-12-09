@@ -68,18 +68,23 @@ public class WorkAndKakaoEnhancementsTests {
         long day1 = LocalDateTime.of(2026, 12, 8, 9, 15).atZone(ZoneId.systemDefault()).toInstant().toEpochMilli();
         long day2 = LocalDateTime.of(2026, 12, 9, 21, 30).atZone(ZoneId.systemDefault()).toInstant().toEpochMilli();
 
-        JSONArray works = store.works();
-        JSONObject thread = WorkBook.create(works, "첫째 날 질문", day1);
-        String id = thread.getString("id");
-        JSONArray msgs = thread.getJSONArray("messages");
-        for (int i = 0; i < 12; i++) {
-            long t = i < 6 ? day1 + i * 60_000L : day2 + (i - 6) * 60_000L;
-            msgs.put(new JSONObject().put("role", i % 2 == 0 ? WorkBook.USER : "assistant")
-                    .put("text", "긴 테스트 메시지 번호 " + i + "\n".repeat(4))
-                    .put("by", WorkBook.GEMINI)
-                    .put("at", t));
-        }
-        store.saveWorks(works);
+        String[] idHolder = {""};
+        store.changeWorks(works -> {
+            JSONObject thread = WorkBook.create(works, "첫째 날 질문", day1);
+            idHolder[0] = thread.optString("id");
+            JSONArray msgs = thread.optJSONArray("messages");
+            for (int i = 0; i < 12; i++) {
+                long t = i < 6 ? day1 + i * 60_000L : day2 + (i - 6) * 60_000L;
+                try {
+                    msgs.put(new JSONObject().put("role", i % 2 == 0 ? WorkBook.USER : "assistant")
+                            .put("text", "긴 테스트 메시지 번호 " + i + "\n".repeat(4))
+                            .put("by", WorkBook.GEMINI)
+                            .put("at", t));
+                } catch (Exception ignored) {}
+            }
+            return null;
+        });
+        String id = idHolder[0];
 
         Intent intent = new Intent().putExtra("tab", 3).putExtra("work", id);
         var controller = Robolectric.buildActivity(MainActivity.class, intent).setup();
