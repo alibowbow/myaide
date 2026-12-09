@@ -198,7 +198,7 @@ final class AntigravityAccount {
         try { JSONObject all = new JSONObject(settings.getString("agySessions", "{}")); JSONObject s = all.optJSONObject(key); if (s == null) return null;
             return new Session(s.optString("id"), s.optInt("sent"), s.optString("first"), s.optString("model")); } catch (Exception e) { return null; }
     }
-    void remember(String key, Session s) {
+    synchronized void remember(String key, Session s) {
         try {
             JSONObject all = new JSONObject(settings.getString("agySessions", "{}"));
             if (s == null) all.remove(key); else all.put(key, new JSONObject().put("id", s.id()).put("sent", s.sent()).put("first", s.first()).put("model", s.model()).put("at", System.currentTimeMillis()));

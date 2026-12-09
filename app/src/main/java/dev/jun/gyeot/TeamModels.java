@@ -25,35 +25,35 @@ final class TeamModels {
      * keeps one agy conversation (--conversation): a turn sends only the messages since agy last answered, and a changed
      * room (another model, an edited history) starts a new one with the whole conversation.
      */
-    private WorkClient.Result antigravity(String model, String effort, String day, JSONArray turns, String context, WorkTools tools, Consumer<String> pieces, Consumer<String> stage, Runnable guard, java.util.concurrent.atomic.AtomicReference<Runnable> cancel, WorkSteering steering) throws Exception {
+    private WorkClient.Result antigravity(String model, String effort, boolean fresh, String room, String day, JSONArray turns, String context, WorkTools tools, Consumer<String> pieces, Consumer<String> stage, Runnable guard, java.util.concurrent.atomic.AtomicReference<Runnable> cancel, WorkSteering steering) throws Exception {
         int count = turns == null ? 0 : turns.length();
         String first = count == 0 ? "" : Integer.toHexString(turns.optJSONObject(0) == null ? 0 : turns.optJSONObject(0).optString("content").hashCode());
-        String key = surface + ":" + first;
+        String key = surface + ":" + (room == null || room.isBlank() ? first : room);
         AntigravityAccount.Session kept = store.antigravity.session(key);
         String sent = store.antigravity.slug(model, effort);
-        boolean resume = kept != null && !kept.id().isEmpty() && kept.model().equals(sent) && kept.sent() > 0 && kept.sent() < count;
+        boolean resume = !fresh && kept != null && kept.first().equals(first) && !kept.id().isEmpty() && kept.model().equals(sent) && kept.sent() > 0 && kept.sent() < count;
         StringBuilder talk = new StringBuilder();
-        for (int i = resume ? kept.sent() : 0; i < count; i++) {
+        int unread = 0;
+        for (int i = 0; i < count; i++) {
+            if (resume && i == kept.sent()) unread = talk.length();
             JSONObject turn = turns.optJSONObject(i); if (turn == null || turn.optString("content").isBlank()) continue;
             talk.append("assistant".equals(turn.optString("role")) ? "AI: " : "사용자: ").append(turn.optString("content").strip()).append("\n\n");
         }
-        String prompt;
         // The room's added instructions reach agy at its next tool call (AgySteering), with this turn's own steer id.
         boolean steers = steering != null && steering != WorkSteering.NONE && tools != null;
         String steerId = steers ? dev.jun.gyeot.core.AgySteering.id() : "";
         String steerNote = steers ? WorkSteering.GUIDANCE + dev.jun.gyeot.core.AgySteering.guidance(steerId) : "";
-        if (resume) prompt = "(이어지는 대화)" + (steers ? "\n" + steerNote.strip() : "") + "\n" + talk.toString().strip();
-        else prompt = WorkBook.instructions(day, false, false, WorkBook.ANTIGRAVITY, false, false, WorkBook.names(tools == null ? null : tools.declarations()))
+        String fullPrompt = WorkBook.instructions(day, false, false, WorkBook.ANTIGRAVITY, false, false, WorkBook.names(tools == null ? null : tools.declarations()))
             + (tools == null ? "" : tools.instructions()) + steerNote + (context == null || context.isBlank() ? "" : "\n\n" + context)
             + "\n\n아래 대화에 이어 사용자의 마지막 말에 답해." + (tools == null ? " 이 방에는 앱의 도구가 없어요." : " 앱의 일(GitHub·파일·페이지 등)은 gyeot 도구로만 해.")
             + "\n\n" + talk.toString().strip();
+        String prompt = resume ? "(이어지는 대화)" + (steers ? "\n" + steerNote.strip() : "") + "\n" + talk.substring(unread).strip() : fullPrompt;
         stage.accept("Antigravity가 답하는 중");
         guard.run();
         AgyRunner.Result r;
-        try { r = AgyRunner.run(store.antigravity.context(), store.antigravity.slug(model, effort), store.antigravity.flag(model, effort), resume ? kept.id() : "", prompt, tools, pieces, stage, guard, cancel, 900_000, steers ? steering : null, steerId); }
+        try { r = AgyRunner.run(store.antigravity.context(), store.antigravity.slug(model, effort), store.antigravity.flag(model, effort), resume ? kept.id() : "", prompt, fullPrompt, tools, pieces, stage, guard, cancel, 900_000, steers ? steering : null, steerId); }
         catch (Exception failure) {
-            String why = String.valueOf(failure.getMessage()).toLowerCase(java.util.Locale.ROOT);
-            if (resume && why.matches("(?s).*(conversation|session)[^\\n]{0,80}(not found|does not exist|invalid id).*")) store.antigravity.remember(key, null);
+            if (resume && AgyRunner.missingConversation(failure)) store.antigravity.remember(key, null);
             throw failure;
         }
         // The answer joins the room as the next turn, after the added words agy was handed: it has read up to and including it.
@@ -118,7 +118,7 @@ final class TeamModels {
                 case WorkBook.GEMINI -> GeminiWorkClient.work(geminiKey, model, day, turns, context, search, code, tools, effort, pieces, stage, guard, control.request, steering);
                 case WorkBook.GROK -> GrokWorkClient.work(store.grok, grokAccount, model, day, turns, context, search, code, tools, effort, cacheKey, pieces, stage, guard, control.request, steering);
                 case WorkBook.NIM -> NimClient.work(store.nim, nimGeneration, model, day, turns, context, tools, pieces, stage, guard, control.request, steering);
-                case WorkBook.ANTIGRAVITY -> antigravity(model, effort, day, turns, context, tools, pieces, stage, guard, control.request, steering);
+                case WorkBook.ANTIGRAVITY -> antigravity(model, effort, profile.optBoolean("freshAgyContext"), cacheKey, day, turns, context, tools, pieces, stage, guard, control.request, steering);
                 case WorkBook.GROQ -> groq(model, effort, day, turns, context, pieces, stage, guard, control.request);
                 // OpenAI API: the same Responses API on the key, which takes code_interpreter (ChatGPT's plan refuses it), at standard speed.
                 case WorkBook.OPENAI -> WorkClient.run(store.openaiApi, model, day, turns, context, search, code, draw, tools, container, effort, painter, pieces, stage, guard, control.request, steering, "standard");

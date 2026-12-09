@@ -2854,6 +2854,11 @@ public final class MainActivity extends Activity {
                 // Its actions in one line of compact pills: send it again (the one it leads to), the unfinished answer.
                 String retry = lastUser, unfinished = message.optString("interruptedDraft");
                 TextView again = retry.isBlank() ? null : ui.pill("같은 지시 다시 보내기", R.drawable.ic_refresh, true, () -> { composerInput.setText(retry); composerInput.setSelection(retry.length()); composerInput.requestFocus(); });
+                if (dev.jun.gyeot.core.WorkCheckpoint.canFinishAnswer(thread, message)) {
+                    long at = message.optLong("at");
+                    again = ui.pill("답변 이어받기", R.drawable.ic_play, true, () -> send(new Intent(this, AssistantService.class)
+                        .setAction(AssistantService.WORK_FINISH_ANSWER).putExtra("thread", id).putExtra("at", at)));
+                }
                 TextView draft = unfinished.isBlank() ? null : ui.pill("미완성 답변 보기", R.drawable.ic_file, false, () -> showDocument("중단 전 미완성 답변", unfinished, null));
                 if (again != null || draft != null) failed.addView(ui.pills(again, draft));
                 add(failed, 24);
