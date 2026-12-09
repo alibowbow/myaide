@@ -80,6 +80,9 @@ public final class VoiceSteps {
     public static final class Timing {
         public long speech = -1, closed = -1, words = -1, asked = -1, answered = -1, done = -1;
         public String how = "";
+        public String decisionId = "";
+        public boolean typed;
+        public long screenSession = -1;
         public Timing() {}
         public Timing(long speech) { this.speech = speech; }
         /** From the end of speech (the gate closed) to the act done: what 준 waits after the last word. */
@@ -90,12 +93,13 @@ public final class VoiceSteps {
         /** One short phone log line: "⏱ 말 1.4초 · 글 0.32초 · 생각 0.61초(Qwen3 32B) · 함 0.05초 · 말끝→끝 0.98초". */
         public String line() {
             StringBuilder b = new StringBuilder("⏱");
+            if (typed) b.append(" 글 입력");
             if (speech >= 0 && closed >= 0) b.append(" 말 ").append(seconds(closed - speech));
-            if (transcribe() >= 0) b.append(" · 글 ").append(seconds(transcribe()));
+            if (!typed && transcribe() >= 0) b.append(" · 글 ").append(seconds(transcribe()));
             if (model() >= 0) b.append(" · 생각 ").append(seconds(model()));
             if (!how.isEmpty()) b.append(model() >= 0 ? "(" + how + ")" : " · " + how);
             if (act() >= 0) b.append(" · 함 ").append(seconds(act()));
-            if (afterSpeech() >= 0) b.append(" · 말끝→끝 ").append(seconds(afterSpeech()));
+            if (afterSpeech() >= 0) b.append(typed ? " · 전송→끝 " : " · 말끝→끝 ").append(seconds(afterSpeech()));
             return b.toString();
         }
     }

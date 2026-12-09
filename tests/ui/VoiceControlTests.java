@@ -37,7 +37,7 @@ import static org.robolectric.Shadows.shadowOf;
 /**
  * 음성조작 모드 (준: "우측바로 실행", "기본을 음성조작 모드로 하고", "답은 간결하게 말풍선만으로만", "음성조작 모드 모델 설정 가능하게"):
  * the edge handle's pull starts 음성조작 모드 (VoiceControlService), not the voice AI, and a pull while it runs ends it; its bubble
- * is one compact line beside the handle on a phone and an unfolded Fold, never over the handle and never taking a touch; its
+ * is one compact line beside the handle on a phone and an unfolded Fold, keeping the edge handle and the rest of the screen free; its
  * settings page has the model line every chat has (ModelLine, opening ModelPopover on its own choice) and the speech-to-text as
  * one choice row. Screenshots in build/ui-verification. The drive of 2026-12-02 (준: "폰유즈가 쓰레기 같아. 제대로 되는게 없어"): the
  * phone log's own lines with fake microphones, a fake Decisions client and a fake AI (never Gemini), and the model button of its
@@ -134,7 +134,8 @@ public class VoiceControlTests {
         assertTrue("shown as the accessibility service's overlay", b.show());
         WindowManager.LayoutParams p = b.params();
         assertEquals(WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY, p.type);
-        assertTrue("never takes a touch", (p.flags & WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE) != 0);
+        assertEquals("the pill accepts taps", 0, p.flags & WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE);
+        assertTrue("touches outside stay with the app", (p.flags & WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL) != 0);
         assertTrue("never takes focus", (p.flags & WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE) != 0);
 
         Bitmap shot = Bitmap.createBitmap(screenW, Math.min(screenH, spot[1] + spot[3] + Math.round(520 * d)), Bitmap.Config.ARGB_8888);
@@ -346,7 +347,8 @@ public class VoiceControlTests {
             WindowManager.LayoutParams p = b.params();
             Rect at = new Rect(screenW - p.x - pill.getMeasuredWidth(), p.y, screenW - p.x, p.y + pill.getMeasuredHeight());
             assertFalse("never over the handle", Rect.intersects(at, new Rect(screenW - spot[2], spot[1], screenW, spot[1] + spot[3])));
-            assertTrue("never takes a touch", (p.flags & WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE) != 0);
+            assertEquals("the pill accepts taps", 0, p.flags & WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE);
+            assertTrue("touches outside stay with the app", (p.flags & WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL) != 0);
             int padding = Math.round(16 * d), width = Math.min(screenW, pill.getMeasuredWidth() + spot[2] + Math.round(4 * d) + padding * 2);
             Bitmap shotBmp = Bitmap.createBitmap(width, Math.max(spot[3], pill.getMeasuredHeight()) + padding * 2, Bitmap.Config.ARGB_8888);
             Canvas c = new Canvas(shotBmp); c.drawColor(0xffe9e6df);
@@ -381,6 +383,122 @@ public class VoiceControlTests {
         idle();
         return service;
     }
+    private static VoiceCommandDialog openEditor(VoiceControlService service) {
+        assertTrue(service.bubble().view().performClick());
+        idle();
+        VoiceCommandDialog editor = (VoiceCommandDialog) org.robolectric.shadows.ShadowDialog.getLatestDialog();
+        assertTrue(editor.isShowing());
+        return editor;
+    }
+
+    @Test public void bubbleTypesAWholeCommandIntoTheSharedJudgeAndExecutor() throws Exception {
+        Application app = RuntimeEnvironment.getApplication();
+        AppStore store = ((GyeotApp) app).store();
+        PhoneService phone = Robolectric.buildService(PhoneService.class).create().get();
+        phoneService(phone);
+        VoiceControlService service = startMode(app, store, new ArrayList<>());
+        var key = VoiceControlService.decisionKey;
+        var client = VoiceControlService.decisions;
+        var briefs = VoiceControlService.briefs;
+        var engines = BuddyHands.engines;
+        var plays = VoiceControlService.plays;
+        try {
+            app.getSharedPreferences("secret", android.content.Context.MODE_PRIVATE).edit().putString("gemini", "iv:sealed").commit();
+            ScopedModels scope = ScopedModels.voiceControl(store);
+            scope.chooseEngine(WorkBook.GEMINI);
+            scope.model(WorkBook.GEMINI, dev.jun.gyeot.core.DecisionPhone.MODEL);
+            VoiceControlService.decisionKey = s -> "test-key";
+            List<org.json.JSONObject> requests = new ArrayList<>();
+            List<String> received = new ArrayList<>();
+            String[] choice = {"ask_ai"};
+            VoiceControlService.decisions = (token, stop) -> body -> {
+                requests.add(body);
+                return new org.json.JSONObject().put("answers", new org.json.JSONObject().put("next",
+                    new org.json.JSONObject().put("choice", choice[0]).put("confidence", .98)));
+            };
+            VoiceControlService.briefs = new VoiceControlService.Briefs() {
+                @Override public long ask(AppStore s, String text, String note, MainChatEngine.Listener listener) {
+                    received.add(text); return 73;
+                }
+                @Override public org.json.JSONObject reply(AppStore s, long id) { return null; }
+            };
+            VoiceControlService.plays = c -> true;
+            ReflectionHelpers.setField(service, "hushUntil", Long.MAX_VALUE);
+            ReflectionHelpers.setField(service, "ownerSure", true);
+            VoiceCommandDialog editor = openEditor(service);
+            assertEquals(WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY, editor.getWindow().getAttributes().type);
+            View root = editor.getWindow().getDecorView();
+            android.widget.EditText field = (android.widget.EditText) PopupMenuTests.find(root, v -> v instanceof android.widget.EditText);
+            View go = PopupMenuTests.find(root, v -> "명령 실행".contentEquals(String.valueOf(v.getContentDescription())));
+            assertNotNull(field); assertNotNull(go);
+            assertFalse(go.isEnabled());
+            assertEquals(5, field.getMaxLines());
+            assertTrue(field.hasFocus());
+            String words = "다음 자료를 분석해 줘.\n" + "문단  안의 공백도 유지. ".repeat(800) + "\n끝에 이 조건도 반영해.";
+            field.setText(words);
+            assertEquals(words, field.getText().toString());
+            assertTrue(go.performClick()); go.performClick();
+            idle(); drained(service);
+            assertFalse(editor.isShowing());
+            assertEquals("one judgment after the editor closes", 1, requests.size());
+            org.json.JSONObject request = requests.get(0);
+            assertTrue(request.getJSONArray("input").getJSONObject(0).getString("text").contains(words));
+            assertFalse(request.getJSONObject("questions").has("heard"));
+            assertEquals("the selected AI receives every line once", List.of(words), received);
+            assertTrue(store.intelligence.recent().stream().anyMatch(trace -> "voice_intent".equals(trace.optString("taskType"))
+                && "accepted".equals(trace.optString("actionExecutionResult")) && !trace.has("goalAchieved")));
+            assertFalse((boolean) ReflectionHelpers.getField(service, "ownerSure"));
+            assertTrue(store.phoneLogText().contains("음성조작 글 입력"));
+            assertTrue(VoiceControlService.lastTiming.line().contains("전송→끝"));
+            var phonePlan = dev.jun.gyeot.core.DecisionPhone.request(words, "", List.of(), new org.json.JSONObject(), java.util.Map.of());
+            assertTrue(phonePlan.getJSONArray("input").getJSONObject(0).getString("text").contains(words));
+
+            String goal = "트레이딩뷰를 열고 이더리움 차트를 찾아줘.\n그다음 일봉으로 바꿔줘.";
+            choice[0] = "phone_job";
+            BuddyJobsTests.Engines phoneJobs = new BuddyJobsTests.Engines();
+            BuddyHands.engines = phoneJobs;
+            VoiceCommandDialog next = openEditor(service);
+            View form = next.getWindow().getDecorView();
+            ((android.widget.EditText) PopupMenuTests.find(form, v -> v instanceof android.widget.EditText)).setText(goal);
+            PopupMenuTests.find(form, v -> "명령 실행".equals(v.getContentDescription())).performClick();
+            idle(); drained(service);
+            assertEquals(List.of("phone|" + goal + "||" + goal), phoneJobs.calls);
+            assertEquals(2, requests.size());
+        } finally {
+            BuddyHands.engines = engines; dev.jun.gyeot.core.BuddyJobs.clear();
+            VoiceControlService.decisionKey = key; VoiceControlService.decisions = client;
+            VoiceControlService.briefs = briefs; VoiceControlService.plays = plays;
+            service.onDestroy(); phoneService(null);
+        }
+    }
+
+    @Test public void keyboardCancelLockAndOversizeNeverDispatchAPartialCommand() throws Exception {
+        Application app = RuntimeEnvironment.getApplication();
+        AppStore store = ((GyeotApp) app).store();
+        phoneService(Robolectric.buildService(PhoneService.class).create().get());
+        VoiceControlService service = startMode(app, store, new ArrayList<>());
+        try {
+            VoiceCommandDialog editor = openEditor(service);
+            View root = editor.getWindow().getDecorView();
+            android.widget.EditText input = (android.widget.EditText) PopupMenuTests.find(root, v -> v instanceof android.widget.EditText);
+            String tooLong = "가".repeat(dev.jun.gyeot.core.PhoneAgent.MAX_REQUEST + 1);
+            input.setText(tooLong);
+            PopupMenuTests.find(root, v -> "명령 실행".equals(v.getContentDescription())).performClick();
+            assertTrue(editor.isShowing());
+            assertEquals(tooLong, input.getText().toString()); assertNotNull(input.getError());
+            editor.cancel(); idle();
+            assertNull(editor.command());
+            VoiceCommandDialog next = openEditor(service);
+            lock(app, true); app.sendBroadcast(new Intent(Intent.ACTION_SCREEN_OFF)); idle();
+            assertFalse(next.isShowing());
+            assertFalse(service.bubble().shown());
+            drained(service);
+            assertFalse(store.phoneLogText().contains("음성조작 글 입력"));
+        } finally {
+            lock(app, false); service.onDestroy(); phoneService(null);
+        }
+    }
+
     private static String notified(Application app) {
         android.app.NotificationManager manager = app.getSystemService(android.app.NotificationManager.class);
         String text = "";
@@ -2261,7 +2379,7 @@ public class VoiceControlTests {
             int[] spot = {1, store.settings.getInt("edgeY", Math.round(screenH / 3f)), Math.round(28 * d), Math.round(76 * d)};
             WindowManager.LayoutParams p = button.params();
             assertEquals("the accessibility service's overlay, as the bubble", WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY, p.type);
-            assertEquals("it takes touches (the bubble never does)", 0, p.flags & WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE);
+            assertEquals("the model button accepts its own touches", 0, p.flags & WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE);
             assertTrue("only on itself", (p.flags & WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL) != 0 && (p.flags & WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE) != 0);
             assertEquals("a 44dp touch target", Math.round(44 * d), p.height);
             assertTrue("a small pill, not a bar: " + p.width / d + "dp", p.width >= Math.round(64 * d) && p.width <= Math.round(170 * d));

@@ -242,7 +242,8 @@ public final class VoiceControl {
     }
 
     /** The input for one utterance: the moment, the recent words (oldest first), then the words heard now. */
-    public static String input(Moment m, String words) {
+    public static String input(Moment m, String words) { return input(m, words, false); }
+    public static String input(Moment m, String words, boolean typed) {
         StringBuilder b = new StringBuilder("[상황]\n");
         b.append("지금 재생: ").append(m.playing().isEmpty() ? "없음" : m.playing() + (m.playingNow() ? " (재생 중)" : " (멈춤)")).append('\n');
         b.append("길안내: ").append(m.navigation().isEmpty() ? "꺼짐" : m.navigation() + " 길안내 중").append('\n');
@@ -252,7 +253,7 @@ public final class VoiceControl {
         b.append("\n[최근에 들린 말]\n");
         if (m.recent().isEmpty()) b.append("없음\n");
         for (Heard h : m.recent()) b.append("- ").append(Math.max(1, Math.round(h.agoMs() / 1000.0))).append("초 전: \"").append(h.words()).append("\" → ").append(h.outcome()).append('\n');
-        b.append("\n[이번에 들린 말]\n\"").append(words == null ? "" : words.strip()).append("\"");
+        b.append(typed ? "\n[사용자가 직접 입력한 명령 · 전체 요청을 수행]\n\"" : "\n[이번에 들린 말]\n\"").append(words == null ? "" : words.strip()).append("\"");
         return b.toString();
     }
 

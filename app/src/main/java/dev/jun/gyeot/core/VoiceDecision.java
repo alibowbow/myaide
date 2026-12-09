@@ -352,6 +352,22 @@ public final class VoiceDecision {
         if (c.size() >= DecisionPhone.OPTIONS || c.containsKey(name)) return;
         c.put(name, meaning); acts.put(name, act);
     }
+    private static final java.util.regex.Pattern SEQUENCE = java.util.regex.Pattern.compile(
+        "그리고|그다음|그런 다음|한 다음|한 뒤|하고 나서|한 후|열고|열어서|찾아서|누르고|보내고|확인하고|검색하고|저장하고|(?i)\\b(?:and then|after that|followed by)\\b");
+
+    /** Route a whole task before trying shortcuts that can execute just one of its steps. */
+    public static boolean needsPlan(String words) {
+        return words.length() > 240 || words.indexOf('\n') >= 0 || SEQUENCE.matcher(words).find();
+    }
+
+    public static Options planOptions(String words, String front) {
+        Map<String, String> criteria = new LinkedHashMap<>();
+        Map<String, JSONObject> acts = new LinkedHashMap<>();
+        put(criteria, acts, "phone_job", "Operate the phone or apps through all requested steps", obj("act", "do", "tool", "phone_job", "request", words));
+        put(criteria, acts, "ask_ai", "Give the complete request to the AI for writing, research, or work in the current workspace " + front, obj("act", "ask", "request", words));
+        return new Options(criteria, acts);
+    }
+
     static String clip(String s, int most) { return s.length() <= most ? s : s.substring(0, most) + "…"; }
 
     /** The Decisions request: the moment and the words (VoiceControl.input), the heard question and the choice over the options. */
@@ -361,7 +377,15 @@ public final class VoiceDecision {
      * (is it the owner telling the phone something, or noise) and next (which option). heard keeps noise out by itself, so next
      * need not be sure between two choices that both do what was said (choice()).
      */
-    public static JSONObject request(String input, Options options, String picture) {
+    public static JSONObject request(String input, Options options, String picture) { return request(input, options, picture, false); }
+
+    public static JSONObject request(String input, Options options, String picture, boolean typed) {
+        if (typed) {
+            JSONObject next = obj("type", "choice", "instructions",
+                "The user typed this command deliberately. Choose the option that completes the entire request, including all steps and constraints. Use the displayed app and recent context when relevant.",
+                "criteria", new JSONObject(options.criteria()));
+            return DecisionPicture.with(obj("model", DecisionPhone.MODEL, "input", arr(obj("type", "text", "text", input)), "questions", obj("next", next)), picture);
+        }
         String heard = "A phone's voice control hears everything in the owner's car: navigation prompts, song lyrics, radio, people talking, the owner's own talk. "
             + "Is this the owner telling the phone, or asking its AI, to do something? The words come from speech recognition, which often mishears "
             + "names of apps, places, songs and people as similar-sounding words: a misheard order is still an order. "
