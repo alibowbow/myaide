@@ -81,7 +81,9 @@ final class OpenAiClient {
         OpenAiAccount.Http.Exchange open(String method, String url, Map<String, String> headers, byte[] body, int timeoutMs, AtomicReference<Runnable> cancel) throws java.io.IOException;
     }
     static volatile PhoneHttp phoneHttp = OpenAiAccount.Http::open;
+    static volatile Function<OpenAiAccount, String> phoneBearer;
     static volatile long phoneRetryMs = 700;
+    private static String bearer(OpenAiAccount account) throws Exception { return phoneBearer != null ? phoneBearer.apply(account) : account.bearer(); }
     private static boolean transientServer(int status) { return status == 500 || status == 502 || status == 503 || status == 504; }
     private static void pauseRetry(long ms, Runnable guard) throws InterruptedException {
         guard.run();
@@ -130,7 +132,7 @@ final class OpenAiClient {
             if (stream == null) {
                 byte[] body = payloadFor.apply(requestInput).toString().getBytes(StandardCharsets.UTF_8);
                 Map<String, String> headers = new LinkedHashMap<>();
-                headers.put("Authorization", "Bearer " + account.bearer());
+                headers.put("Authorization", "Bearer " + bearer(account));
                 headers.put("Content-Type", "application/json"); headers.put("Accept", "text/event-stream"); guard.run();
                 try (OpenAiAccount.Http.Exchange response = phoneHttp.open("POST", OpenAiProtocol.RESPONSES, headers, body, 120_000, cancel)) {
                     guard.run();
@@ -204,7 +206,7 @@ final class OpenAiClient {
             if (httpOnly || !account.phoneSocketAllowed()) { httpOnly = true; return null; }
             try {
                 if (socket == null) {
-                    Map<String, String> headers = new LinkedHashMap<>(); headers.put("Authorization", "Bearer " + account.bearer());
+                    Map<String, String> headers = new LinkedHashMap<>(); headers.put("Authorization", "Bearer " + bearer(account));
                     socket = new ResponseSocket(URI.create("wss://api.openai.com/v1/responses"), headers, cancel, activity, this::check);
                     socket.connect(); check(); notice.accept("→ GPT 실시간 연결 · 작업 중 연결 재사용");
                 }
