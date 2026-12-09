@@ -475,8 +475,12 @@ final class BuddyHands {
                                 if (needsSend) receipt.observe(goal, args, screen[0], value);
                             }
                             else if (!dev.jun.gyeot.core.PhoneBatch.LOOK_FIRST.equals(value.optString("error_code"))) refused.incrementAndGet();
-                            if (!value.optBoolean("ok") && !dev.jun.gyeot.core.PhoneBatch.LOOK_FIRST.equals(value.optString("error_code")))
-                                store.phoneLog("  · 폰 동작 실패 · " + args.optString("action") + " · " + value.optString("error_code", "실행 실패"));
+                            if (!value.optBoolean("ok") && !dev.jun.gyeot.core.PhoneBatch.LOOK_FIRST.equals(value.optString("error_code"))) {
+                                String code = value.optString("error_code"), rawErr = value.optString("error");
+                                String detail = rawErr.isBlank() ? "" : dev.jun.gyeot.core.PhoneTools.forOwner(rawErr);
+                                String why = !code.isBlank() && !detail.isBlank() ? code + " · " + detail : !code.isBlank() ? code : !detail.isBlank() ? detail : "실행 실패";
+                                store.phoneLog("  · 폰 동작 실패 · " + args.optString("action") + " · " + why);
+                            }
                             if (AutomationGate.refused(value)) lastRefusal[0] = value.optString("error");
                             else if (!value.optBoolean("ok") && !dev.jun.gyeot.core.PhoneBatch.LOOK_FIRST.equals(value.optString("error_code")) && !value.optString("error").isBlank()) lastError[0] = value.optString("error");
                             if (AutomationGate.refused(value) && AutomationGate.FORBIDDEN.equals(value.optString("error_code"))) forbidden.incrementAndGet();

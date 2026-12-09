@@ -77,9 +77,29 @@ final class OpenAiClient {
             @Override public void close() { session.close(); }
         };
     }
+    @FunctionalInterface interface PhoneHttp {
+        OpenAiAccount.Http.Exchange open(String method, String url, Map<String, String> headers, byte[] body, int timeoutMs, AtomicReference<Runnable> cancel) throws java.io.IOException;
+    }
+    static volatile PhoneHttp phoneHttp = OpenAiAccount.Http::open;
+    static volatile Function<OpenAiAccount, String> phoneBearer;
+    static volatile long phoneRetryMs = 700;
+    private static String bearer(OpenAiAccount account) throws Exception { return phoneBearer != null ? phoneBearer.apply(account) : account.bearer(); }
+    private static boolean transientServer(int status) { return status == 500 || status == 502 || status == 503 || status == 504; }
+    private static void pauseRetry(long ms, Runnable guard) throws InterruptedException {
+        guard.run();
+        if (ms <= 0) return;
+        long until = System.currentTimeMillis() + ms;
+        while (true) {
+            guard.run();
+            long left = until - System.currentTimeMillis();
+            if (left <= 0) return;
+            Thread.sleep(Math.min(left, 100));
+        }
+    }
     private static PhoneAgent.Reply phone(OpenAiAccount account, String model, String clock, JSONArray input, String effort,
             Runnable onActivity, AtomicReference<Runnable> cancel, Runnable guard, String forcedChoice, boolean plans, PhoneSession session, String speed) throws Exception {
         boolean refreshed = false, correctingPlan = false;
+        int serverRetries = 0;
         JSONArray requestInput = input;
         // The level and speed this reply goes at: a level or Fast the connection refuses goes once more without it (the model's
         // default, standard speed), with a notice, rather than failing the step; the saved choice stays.
@@ -101,14 +121,20 @@ final class OpenAiClient {
                 if (refused.status == 401 && !refreshed && account.usesPlan()) { refreshed = true; session.resetSocket(); account.expire(); continue; }
                 if (!"standard".equals(pace[0]) && GptSpeed.rejected(refused.status, refused.body)) { pace[0] = "standard"; session.notice.accept("→ GPT · " + GptSpeed.STANDARD); continue; }
                 if (!level[0].isEmpty() && Reasoning.rejected(refused.status, refused.body)) { level[0] = ""; session.notice.accept("→ GPT · " + Reasoning.DEFAULT); continue; }
+                if (transientServer(refused.status) && serverRetries < 2) {
+                    serverRetries++; session.resetSocket();
+                    session.notice.accept("→ GPT · 서버 일시 오류(" + refused.status + ")로 다시 시도 (" + serverRetries + "/2)");
+                    pauseRetry(phoneRetryMs * serverRetries, guard);
+                    continue;
+                }
                 throw new dev.jun.gyeot.core.ProviderError(refused.status, OpenAiProtocol.explain(refused.status, OpenAiProtocol.message(refused.body, "")));
             }
             if (stream == null) {
                 byte[] body = payloadFor.apply(requestInput).toString().getBytes(StandardCharsets.UTF_8);
                 Map<String, String> headers = new LinkedHashMap<>();
-                headers.put("Authorization", "Bearer " + account.bearer());
+                headers.put("Authorization", "Bearer " + bearer(account));
                 headers.put("Content-Type", "application/json"); headers.put("Accept", "text/event-stream"); guard.run();
-                try (OpenAiAccount.Http.Exchange response = OpenAiAccount.Http.open("POST", OpenAiProtocol.RESPONSES, headers, body, 120_000, cancel)) {
+                try (OpenAiAccount.Http.Exchange response = phoneHttp.open("POST", OpenAiProtocol.RESPONSES, headers, body, 120_000, cancel)) {
                     guard.run();
                     if (response.status == 401 && !refreshed && account.usesPlan()) { refreshed = true; account.expire(); continue; }
                     if (response.status >= 300) {
@@ -116,6 +142,12 @@ final class OpenAiClient {
                         JSONObject error; try { error = new JSONObject(raw); } catch (Exception e) { error = new JSONObject(); }
                         if (!"standard".equals(pace[0]) && GptSpeed.rejected(response.status, error)) { pace[0] = "standard"; session.notice.accept("→ GPT · " + GptSpeed.STANDARD); continue; }
                         if (!level[0].isEmpty() && Reasoning.rejected(response.status, error)) { level[0] = ""; session.notice.accept("→ GPT · " + Reasoning.DEFAULT); continue; }
+                        if (transientServer(response.status) && serverRetries < 2) {
+                            serverRetries++; session.resetSocket();
+                            session.notice.accept("→ GPT · 서버 일시 오류(" + response.status + ")로 다시 시도 (" + serverRetries + "/2)");
+                            pauseRetry(phoneRetryMs * serverRetries, guard);
+                            continue;
+                        }
                         throw new dev.jun.gyeot.core.ProviderError(response.status, OpenAiProtocol.explain(response.status, OpenAiProtocol.message(error, "")));
                     }
                     stream = read(response, onActivity, guard);
@@ -174,7 +206,7 @@ final class OpenAiClient {
             if (httpOnly || !account.phoneSocketAllowed()) { httpOnly = true; return null; }
             try {
                 if (socket == null) {
-                    Map<String, String> headers = new LinkedHashMap<>(); headers.put("Authorization", "Bearer " + account.bearer());
+                    Map<String, String> headers = new LinkedHashMap<>(); headers.put("Authorization", "Bearer " + bearer(account));
                     socket = new ResponseSocket(URI.create("wss://api.openai.com/v1/responses"), headers, cancel, activity, this::check);
                     socket.connect(); check(); notice.accept("→ GPT 실시간 연결 · 작업 중 연결 재사용");
                 }

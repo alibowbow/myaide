@@ -322,4 +322,54 @@ public class OpenAiApiTests {
         moved.chooseEngine(WorkBook.CHATGPT); moved.model(WorkBook.CHATGPT, "gpt-6.1-sol");
         assertEquals("once: a ChatGPT choice later is left", WorkBook.CHATGPT, ScopedModels.voiceControl(store).engine());
     }
+
+    /** Transient OpenAI 5xx responses during phone control retry up to twice before failing, never retrying 4xx. */
+    @Test public void phoneModelRetriesTransientServerErrors() throws Exception {
+        subscribed();
+        OpenAiAccount account = store().openai;
+        account.phoneSocketUnavailable(account.phoneFormatGeneration());
+        account.rememberPhonePlans("gpt-6.1-sol", account.phoneFormatGeneration());
+        OpenAiClient.PhoneHttp realHttp = OpenAiClient.phoneHttp;
+        java.util.function.Function<OpenAiAccount, String> realBearer = OpenAiClient.phoneBearer;
+        long realRetryMs = OpenAiClient.phoneRetryMs;
+        try {
+            OpenAiClient.phoneBearer = a -> "test-token";
+            OpenAiClient.phoneRetryMs = 0;
+            java.util.concurrent.atomic.AtomicInteger calls = new java.util.concurrent.atomic.AtomicInteger();
+            List<String> notices = new java.util.ArrayList<>();
+            String sse = "event: response.completed\n"
+                + "data: {\"type\":\"response.completed\",\"response\":{\"id\":\"resp_ok\",\"output\":[{\"type\":\"message\",\"role\":\"assistant\",\"content\":[{\"type\":\"output_text\",\"text\":\"{\\\"tool\\\":\\\"phone_screen\\\",\\\"args\\\":{},\\\"message\\\":\\\"\\\"}\"}]}]}}\n\n";
+            OpenAiClient.phoneHttp = (method, url, headers, body, timeoutMs, cancel) -> {
+                int n = calls.incrementAndGet();
+                if (n <= 2) return new OpenAiAccount.Http.Exchange(n == 1 ? 500 : 503,
+                    new java.io.ByteArrayInputStream("{\"error\":{\"message\":\"server blip\"}}".getBytes(java.nio.charset.StandardCharsets.UTF_8)), () -> {});
+                return new OpenAiAccount.Http.Exchange(200,
+                    new java.io.ByteArrayInputStream(sse.getBytes(java.nio.charset.StandardCharsets.UTF_8)), () -> {});
+            };
+            JSONArray input = new JSONArray().put(new JSONObject().put("role", "user").put("content", "트레이딩뷰에서 이더리움 차트 띄워줘"));
+            try (dev.jun.gyeot.core.PhoneAgent.Model model = OpenAiClient.phoneModel(account, "gpt-6.1-sol", "2026-12-09 11:39", "", () -> {}, new java.util.concurrent.atomic.AtomicReference<>(), () -> {}, false, notices::add)) {
+                dev.jun.gyeot.core.PhoneAgent.Reply reply = model.respond(input);
+                assertEquals("phone_screen", reply.output.getJSONObject(0).getString("name"));
+            }
+            assertEquals("retried twice and succeeded on third", 3, calls.get());
+            assertTrue("notices recorded retries · " + notices, notices.stream().anyMatch(s -> s.contains("서버 일시 오류(500)")));
+            assertTrue("notices recorded second retry · " + notices, notices.stream().anyMatch(s -> s.contains("서버 일시 오류(503)")));
+
+            // 400 is never retried.
+            calls.set(0);
+            OpenAiClient.phoneHttp = (method, url, headers, body, timeoutMs, cancel) -> {
+                calls.incrementAndGet();
+                return new OpenAiAccount.Http.Exchange(400,
+                    new java.io.ByteArrayInputStream("{\"error\":{\"message\":\"bad request\"}}".getBytes(java.nio.charset.StandardCharsets.UTF_8)), () -> {});
+            };
+            try (dev.jun.gyeot.core.PhoneAgent.Model model = OpenAiClient.phoneModel(account, "gpt-6.1-sol", "2026-12-09 11:39", "", () -> {}, new java.util.concurrent.atomic.AtomicReference<>(), () -> {}, false, s -> {})) {
+                assertThrows(dev.jun.gyeot.core.ProviderError.class, () -> model.respond(input));
+            }
+            assertEquals("400 not retried", 1, calls.get());
+        } finally {
+            OpenAiClient.phoneHttp = realHttp;
+            OpenAiClient.phoneBearer = realBearer;
+            OpenAiClient.phoneRetryMs = realRetryMs;
+        }
+    }
 }

@@ -2722,5 +2722,91 @@ public class VoiceControlTests {
             guiding(false); VoiceControlService.plays = realPlays; BuddyActs.navigationEnder = null; service.onDestroy(); AskClips.reset();
         }
     }
+
+    /**
+     * 2026-12-09 11:39–11:48: "트레이딩뷰에서 이더리움 차트 열어줘." / "… 띄워줘." / "… 틀어줘." had "에서" left on the app name
+     * in VoiceWords.appsNamed, so Jev 1.14 picked open_84 and only opened TradingView without opening the chart. Now
+     * appsNamed strips particles for screenOrder/screenShow, and open_app chosen by Decision/AI on an in-app task promotes
+     * to phone_job on that app (never plain app-open or analysis questions).
+     */
+    @Test public void anInAppTaskIsNeverReducedToJustOpeningTheApp() throws Exception {
+        assertTrue(dev.jun.gyeot.core.VoiceWords.appsNamed("트레이딩뷰에서 이더리움 차트 열어줘.").contains("트레이딩뷰"));
+        assertTrue(dev.jun.gyeot.core.VoiceWords.appsNamed("트레이딩 뷰에서 이더리움 차트 띄워줘.").contains("트레이딩 뷰"));
+        assertTrue(dev.jun.gyeot.core.VoiceWords.appsNamed("트레이딩뷰에서 이더리움 차트 보여줘.").contains("트레이딩뷰"));
+        assertTrue(dev.jun.gyeot.core.VoiceWords.inAppTask("TradingView", "트레이딩뷰에서 이더리움 차트 열어줘."));
+        assertTrue(dev.jun.gyeot.core.VoiceWords.inAppTask("TradingView", "트레이딩뷰에서 이더리움 차트 틀어줘."));
+        assertTrue(dev.jun.gyeot.core.VoiceWords.inAppTask("TradingView", "트레이딩뷰 열어서 일봉으로 바꿔줘."));
+        assertFalse(dev.jun.gyeot.core.VoiceWords.inAppTask("TradingView", "트레이딩뷰 열어줘."));
+        assertFalse(dev.jun.gyeot.core.VoiceWords.inAppTask("TradingView", "트레이딩뷰에서 실스크 차트 분석해 줘."));
+
+        Application app = RuntimeEnvironment.getApplication(); AppStore store = ((GyeotApp) app).store();
+        List<FakeEar> ears = new ArrayList<>();
+        VoiceControlService service = startMode(app, store, ears);
+        app.getSharedPreferences("secret", android.content.Context.MODE_PRIVATE).edit().putString("gemini", "iv:sealed").commit();
+        String launcher = "com.sec.android.app.launcher";
+        android.content.ComponentName home = new android.content.ComponentName(launcher, launcher + ".Home");
+        shadowOf(app.getPackageManager()).addActivityIfNotPresent(home);
+        android.content.IntentFilter homeFilter = new android.content.IntentFilter(Intent.ACTION_MAIN); homeFilter.addCategory(Intent.CATEGORY_HOME); homeFilter.addCategory(Intent.CATEGORY_DEFAULT);
+        shadowOf(app.getPackageManager()).addIntentFilterForActivity(home, homeFilter);
+        java.util.function.Function<AppStore, String> realKey = VoiceControlService.decisionKey;
+        java.util.function.BiFunction<String, java.util.concurrent.atomic.AtomicReference<Runnable>, dev.jun.gyeot.core.DecisionPhone.Client> realClient = VoiceControlService.decisions;
+        java.util.function.Predicate<android.content.Context> realPlays = VoiceControlService.plays;
+        BuddyHands.Engines realEngines = BuddyHands.engines;
+        List<String> jobs = java.util.Collections.synchronizedList(new ArrayList<>());
+        List<String> decisionCalls = java.util.Collections.synchronizedList(new ArrayList<>());
+        PhoneService.fronts = () -> launcher;
+        BuddyActs.installed = () -> List.of("TradingView", "네이버 지도", "YouTube Music");
+        try {
+            ScopedModels scope = ScopedModels.voiceControl(store); scope.chooseEngine(WorkBook.GEMINI); scope.model(WorkBook.GEMINI, dev.jun.gyeot.core.DecisionPhone.MODEL);
+            ReflectionHelpers.setField(service, "apps", List.of(new dev.jun.gyeot.core.VoiceDecision.App("TradingView", "com.tradingview.tradingviewapp")));
+            VoiceControlService.decisionKey = k -> "test-key";
+            VoiceControlService.decisions = (key, cancel) -> body -> {
+                decisionCalls.add(body.toString());
+                return new org.json.JSONObject().put("answers", new org.json.JSONObject()
+                    .put("next", new org.json.JSONObject().put("choice", "open_0").put("confidence", 0.69))
+                    .put("to_phone", new org.json.JSONObject().put("choice", "yes").put("confidence", 0.90)));
+            };
+            VoiceControlService.plays = context -> false;
+            BuddyHands.engines = new BuddyHands.Engines() {
+                @Override public void phone(android.content.Context c, dev.jun.gyeot.core.BuddyJobs.Job job, String request, String app1, String heard) { jobs.add(app1 + " | " + request); }
+                @Override public void web(android.content.Context c, dev.jun.gyeot.core.BuddyJobs.Job job, String request, String url, String heard) {}
+                @Override public void work(android.content.Context c, dev.jun.gyeot.core.BuddyJobs.Job job, String request, String heard) {}
+                @Override public org.json.JSONObject schedule(android.content.Context c, org.json.JSONObject input) { return input; }
+                @Override public void research(android.content.Context c, dev.jun.gyeot.core.BuddyJobs.Job job, String title, String question) {}
+            };
+
+            hear(service, "트레이딩뷰에서 이더리움 차트 열어줘.");
+            for (int i = 0; i < 200 && jobs.size() < 1; i++) { Thread.sleep(10); idle(); }
+            assertEquals("fast path with 에서 · " + store.phoneLogText(), 1, jobs.size());
+            assertTrue(jobs.get(0), jobs.get(0).startsWith("TradingView | 트레이딩뷰에서 이더리움 차트 열어줘."));
+            assertTrue("no Decision needed", decisionCalls.isEmpty());
+
+            dev.jun.gyeot.core.BuddyJobs.clear();
+            hear(service, "트레이딩 뷰에서 이더리움 차트 띄워줘.");
+            for (int i = 0; i < 200 && jobs.size() < 2; i++) { Thread.sleep(10); idle(); }
+            assertEquals("two-word app with 에서 · " + store.phoneLogText(), 2, jobs.size());
+            assertTrue(jobs.get(1), jobs.get(1).startsWith("TradingView | 트레이딩 뷰에서 이더리움 차트 띄워줘."));
+            assertTrue("no Decision needed", decisionCalls.isEmpty());
+
+            dev.jun.gyeot.core.BuddyJobs.clear();
+            hear(service, "트레이딩뷰에서 이더리움 차트 보여줘.");
+            for (int i = 0; i < 200 && jobs.size() < 3; i++) { Thread.sleep(10); idle(); }
+            assertEquals("screenShow with 에서 · " + store.phoneLogText(), 3, jobs.size());
+            assertTrue(jobs.get(2), jobs.get(2).startsWith("TradingView | 트레이딩뷰에서 이더리움 차트 보여줘."));
+            assertTrue("no Decision needed", decisionCalls.isEmpty());
+
+            dev.jun.gyeot.core.BuddyJobs.clear();
+            hear(service, "트레이딩뷰에서 이더리움 차트 틀어줘.");
+            for (int i = 0; i < 200 && jobs.size() < 4; i++) { Thread.sleep(10); idle(); }
+            assertEquals("open_0 promoted to phone_job · " + store.phoneLogText(), 4, jobs.size());
+            assertTrue(jobs.get(3), jobs.get(3).startsWith("TradingView | 트레이딩뷰에서 이더리움 차트 틀어줘."));
+            assertTrue(store.phoneLogText(), store.phoneLogText().contains("앱 안의 작업이라 앱 열기 대신 폰 작업으로 · TradingView"));
+        } finally {
+            VoiceControlService.decisionKey = realKey; VoiceControlService.decisions = realClient; VoiceControlService.plays = realPlays;
+            BuddyHands.engines = realEngines; PhoneService.fronts = null; BuddyActs.installed = null;
+            dev.jun.gyeot.core.BuddyJobs.clear(); service.onDestroy();
+            app.getSharedPreferences("secret", android.content.Context.MODE_PRIVATE).edit().remove("gemini").commit();
+        }
+    }
     private static void deleteAll(File dir) { File[] files = dir.listFiles(); if (files != null) for (File f : files) f.delete(); }
 }

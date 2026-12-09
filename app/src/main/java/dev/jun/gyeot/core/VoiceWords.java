@@ -326,18 +326,47 @@ public final class VoiceWords {
      */
     public static List<String> appsNamed(String words) {
         List<String> out = new ArrayList<>();
-        if (words == null || !screenOrder(words)) return out;
-        Matcher place = PLACE_NAME.matcher(words.strip());
+        if (words == null || !(screenOrder(words) || screenShow(words))) return out;
+        String clean = withoutFiller(words);
+        Matcher place = PLACE_NAME.matcher(clean);
         if (place.find()) {
             String two = place.group(1) == null ? "" : place.group(1) + " " + place.group(2);
             if (!two.isEmpty()) out.add(two);
             out.add(place.group(2));
         }
-        String[] w = VERB_TAIL.matcher(PLACE_AFTER.matcher(words).replaceAll("").replaceAll("[.,!?。，！？]", " ")).replaceAll("").strip().split("\\s+");
-        if (w.length >= 3) out.add(w[0] + " " + w[1]);
-        if (w.length >= 2) out.add(w[0]);
+        String[] w = VERB_TAIL.matcher(PLACE_AFTER.matcher(clean).replaceAll("").replaceAll("[.,!?。，！？]", " ")).replaceAll("").strip().split("\\s+");
+        if (w.length >= 3) {
+            out.add(w[0] + " " + w[1]);
+            out.add(w[0] + " " + LED.matcher(w[1]).replaceFirst(""));
+        }
+        if (w.length >= 2) {
+            out.add(w[0]);
+            out.add(LED.matcher(w[0]).replaceFirst(""));
+        }
         out.removeIf(String::isBlank);
-        return out;
+        return new ArrayList<>(new java.util.LinkedHashSet<>(out));
+    }
+    private static final Pattern IN_APP_CLAUSE = Pattern.compile("^.+?(?:에서|열어서|들어가서|켜서)\\s+(.+?)[.!?。\\s]*$");
+    private static final Pattern BARE_OPEN_TAIL = Pattern.compile("^(?:열어|열어봐|들어가|들어가봐|실행해|실행|켜|띄워|띄워봐)(?:볼래요|볼래|보자|봅시다|봐요|줘|줘요|줄래|주세요|봐|라|죠|자|요)?$");
+    private static final Pattern IN_APP_ASKING = Pattern.compile("분석|알려|요약|정리|조사|뉴스|브리핑|설명|어때|어떤|뭐야|뭔지|무슨|얼마|왜|언제|몇|예측|전망|추천|말해");
+    /**
+     * Whether words that a model or 디시전 mapped to open_app actually ask for a task inside that app
+     * (2026-12-09 11:41 & 11:48: "트레이딩뷰에서 이더리움 차트 열어줘." and "… 틀어줘." → open_84 → "TradingView 열게요."
+     * while the chart was never opened): never a plain app-open, close or analysis question.
+     */
+    public static boolean inAppTask(String app, String words) {
+        if (app == null || app.isBlank() || words == null || words.isBlank()) return false;
+        if (!opens(words).isEmpty() || closes(words)) return false;
+        String clean = withoutFiller(words);
+        String flat = VoiceControl.flat(clean);
+        if (flat.isEmpty() || IN_APP_ASKING.matcher(flat).find()) return false;
+        Matcher m = IN_APP_CLAUSE.matcher(clean);
+        if (m.matches()) {
+            String tail = VoiceControl.flat(m.group(1));
+            if (tail.length() >= 2 && !BARE_OPEN_TAIL.matcher(tail).matches()) return true;
+        }
+        if (PLACE_AFTER.matcher(clean).find()) return true;
+        return (screenOrder(clean) || screenShow(clean)) && !appsNamed(clean).isEmpty();
     }
     /**
      * The suggesting endings of the same verbs (2026-12-05 15:38, TradingView in front: "와치리스트 들어가죠." went to the main chat,
@@ -345,7 +374,7 @@ public final class VoiceWords {
      */
     private static final String SUGGESTED = "켜죠|열죠|띄우죠|누르죠|들어가죠|켭시다|엽시다|띄웁시다|누릅시다|들어갑시다";
     private static final Pattern PLACE_NAME = Pattern.compile("(?:^|[\\s,，])(?:([가-힣A-Za-z0-9]{1,12})\\s)?([가-힣A-Za-z0-9]{1,12})에서[.!?。\\s]*$"),
-        VERB_TAIL = Pattern.compile("\\s*(?:을|를)?\\s*(?:(?:켜|열어|띄워|눌러|들어가|클릭해|터치해|선택해)\\s*(?:줘|줘요|주세요|봐|봐요|줄래|줄래요|죠|자|요)?|" + SUGGESTED + ")\\s*$");
+        VERB_TAIL = Pattern.compile("\\s*(?:을|를)?\\s*(?:(?:켜|열어|띄워|눌러|들어가|클릭해|터치해|선택해|보여)\\s*(?:줘|줘요|주세요|봐|봐요|줄래|줄래요|죠|자|요)?|보여주(?:죠|세요)|봅시다|보자|" + SUGGESTED + ")\\s*$");
     /** A place said after the order ("…켜 줘, 트레이딩뷰에서."): one or two words ending in 에서. */
     private static final Pattern PLACE_AFTER = Pattern.compile("(?:^|[\\s,，])(?:[가-힣A-Za-z0-9]{1,12}\\s)?[가-힣A-Za-z0-9]{1,12}에서[.!?。\\s]*$");
     private static final Pattern SCREEN_VERB = Pattern.compile("(?:(?:켜|열어|띄워|눌러|들어가|클릭해|터치해|선택해)(?:줘|줘요|주세요|봐|봐요|줄래|줄래요|죠|자|요)?|" + SUGGESTED + ")$"),
@@ -868,7 +897,7 @@ public final class VoiceWords {
         out.removeIf(String::isBlank);
         return new ArrayList<>(new java.util.LinkedHashSet<>(out));
     }
-    private static final Pattern LED = Pattern.compile("(?:에서|에|을|를|으로|로|은|는|이|가)$");
+    private static final Pattern LED = Pattern.compile("(?:에서|에|의|을|를|으로|로|은|는|이|가)$");
 
     /**
      * The phone's settings screen the words open (DeviceActions' panel names): 개발자 옵션 · 개발자 모드 by its name alone, the
