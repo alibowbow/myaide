@@ -1294,6 +1294,9 @@ public final class PhoneService extends AccessibilityService {
     @Override public void onAccessibilityEvent(AccessibilityEvent event) {
         // Window changes only invalidate references; event contents are neither kept nor sent.
         int type = event.getEventType();
+        if (chatScrollWatch && kakaoDesk!=null && dev.jun.gyeot.core.KakaoDeskCore.PKG.contentEquals(String.valueOf(event.getPackageName()))
+                && (type==AccessibilityEvent.TYPE_VIEW_SCROLLED || type==AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED))
+            kakaoDesk.scrolled(event.getWindowId(),type==AccessibilityEvent.TYPE_VIEW_SCROLLED?event.getScrollDeltaY():0);
         // 매크로 녹화, while the user records one: their own presses, typing and scrolls become its steps (MacroRecorder).
         if (macroWatch) try { MacroRecorder.event(this, event); } catch (RuntimeException ignored) { /* not a step */ }
         // 누른 위치 표시 while a screen recording asks for it: where a view was pressed or scrolled (its bounds), nothing else.
@@ -1406,7 +1409,8 @@ public final class PhoneService extends AccessibilityService {
 
     // ── 누른 위치 표시 (TouchMarks) ───────────────────────────────────────
     /** Whether a screen recording with 누른 위치 표시 asks where views are pressed and scrolled (main thread). */
-    private boolean touchWatch;
+    private boolean touchWatch, chatScrollWatch;
+    void watchChatScroll(boolean on) { if (chatScrollWatch!=on) { chatScrollWatch=on; events(); } }
     /** On while such a recording is on, off after: the press and scroll events are asked for only meanwhile. */
     static void watchTouches(boolean on) {
         PhoneService service = instance;
@@ -1433,7 +1437,7 @@ public final class PhoneService extends AccessibilityService {
             int touch = AccessibilityEvent.TYPE_VIEW_CLICKED | AccessibilityEvent.TYPE_VIEW_LONG_CLICKED | AccessibilityEvent.TYPE_VIEW_SCROLLED;
             int macro = touch | AccessibilityEvent.TYPE_VIEW_TEXT_CHANGED;
             // The service's own types are window ones (phone_service.xml), so taking these off again leaves them as they were.
-            info.eventTypes = info.eventTypes & ~macro | (touchWatch ? touch : 0) | (macroWatch ? macro : 0);
+            info.eventTypes = info.eventTypes & ~(macro | AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED) | (touchWatch ? touch : 0) | (macroWatch ? macro : 0) | (chatScrollWatch ? AccessibilityEvent.TYPE_VIEW_SCROLLED | AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED : 0);
             setServiceInfo(info);
             return true;
         } catch (RuntimeException refused) { return false; }
@@ -2021,6 +2025,22 @@ public final class PhoneService extends AccessibilityService {
     private SendButton findSend(AccessibilityNodeInfo root) {
         AccessibilityNodeInfo field = lastEdited != null && lastEdited.refresh() && lastEdited.isVisibleToUser() ? lastEdited : root.findFocus(AccessibilityNodeInfo.FOCUS_INPUT);
         return nearest(root, field, PhoneSend::sends, "보내기");
+    }
+    void guardChatWindow(AccessibilityNodeInfo root) {
+        requireUnlocked();
+        if (!dev.jun.gyeot.core.KakaoDeskCore.PKG.contentEquals(String.valueOf(root.getPackageName())) || SecurityWatch.paused(this) || KakaoDeskPhoto.secret(root))
+            throw new IllegalStateException("보호된 화면에서는 답장을 보내지 않아요.");
+        Point size=screen(); guard(new Snapshot(root, revision, size.x, size.y));
+    }
+    static AccessibilityNodeInfo chatSendButton(AccessibilityNodeInfo root, AccessibilityNodeInfo field, Rect pane) {
+        SendButton found=nearest(root,field,(text,desc,id)->PhoneSend.sends(text,desc,id)
+            && !(text+" "+desc+" "+id).toLowerCase(java.util.Locale.ROOT).matches(".*(?:submit|제출).*"),"보내기");
+        if (found==null) return null;
+        var button=ancestor(found.node(),AccessibilityNodeInfo::isClickable);
+        if (button==null) return null;
+        Rect box=KakaoChatScreen.bounds(button), input=KakaoChatScreen.bounds(field);
+        return button.isEnabled() && box.centerX()>=pane.left && box.centerX()<pane.right
+            && box.top<input.bottom+input.height()/2 && box.bottom>input.top-input.height()/2 ? button:null;
     }
     /** Which buttons a walk looks for, by their text, description and view id (PhoneSend.sends, PhoneEnter.key). */
     private interface Wanted { boolean is(String text, String description, String viewId); }

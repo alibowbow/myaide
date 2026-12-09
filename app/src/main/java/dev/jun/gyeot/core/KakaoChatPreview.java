@@ -9,8 +9,10 @@ import java.util.regex.Pattern;
 public final class KakaoChatPreview {
     private KakaoChatPreview() {}
     public static final int LIMIT = 20;
-    public record Message(int row, String text, String photoId, List<String> links) {
+    public record Message(int row, String text, String photoId, List<String> links, String sender) {
         public Message { links = List.copyOf(links); }
+        public Message(int row,String text,String id,List<String> links) { this(row,text,id,links,""); }
+        public String attributed() { return (sender.isBlank()?"":sender+" · ")+(photo()?"[사진]":text); }
         public Message(int row, String text) { this(row, text, "", List.of()); }
         public Message(int row, String text, String id) { this(row, text, id, List.of()); }
         public boolean photo() { return !photoId.isEmpty(); }

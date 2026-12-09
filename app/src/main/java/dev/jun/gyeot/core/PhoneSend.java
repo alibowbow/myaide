@@ -10,7 +10,7 @@ import java.util.Set;
  * wins. Pure logic; the phone service walks the screen.
  */
 public final class PhoneSend {
-    private static final Set<String> WORDS = Set.of("전송", "보내기", "전송 버튼", "보내기 버튼", "메시지 보내기", "메시지 전송", "send", "send message", "submit", "제출");
+    private static final Set<String> WORDS = Set.of("전송", "보내기", "전송 버튼", "보내기 버튼", "메시지 보내기", "메시지 전송", "메시지 전송 버튼", "메시지 보내기 버튼", "전송하기", "send", "send message", "submit", "제출");
     private static final String[] NOT = {"미디어", "media", "attach", "첨부", "sticker", "스티커", "emoticon", "이모티콘", "voice", "음성", "photo", "사진", "file", "파일", "gift", "선물", "keyboard", "키보드"};
     private PhoneSend() {}
 
@@ -20,7 +20,7 @@ public final class PhoneSend {
         for (String no : NOT) if (label.contains(no) || said.contains(no) || id.contains(no)) return false;
         if (WORDS.contains(label) || WORDS.contains(said)) return true;
         String name = id.contains("/") ? id.substring(id.lastIndexOf('/') + 1) : id;
-        return name.matches("(btn_?)?send(_?(button|btn|icon|image|view))?|send_?message|(btn_?)?submit");
+        return name.matches("(btn_?)?send(_?(button|btn|icon|image|view))?|(?:btn_?)?send_?message|(?:chat|message)_send_(?:button|btn)|(btn_?)?submit");
     }
     private static String clean(String value) { return value == null ? "" : value.strip().toLowerCase(Locale.ROOT).replaceAll("\\s+", " "); }
 

@@ -133,12 +133,12 @@ final class KakaoChatScreen {
         return null;
     }
     static final class Scan {
-        AccessibilityNodeInfo editorPane;
+        AccessibilityNodeInfo editorPane, composer;
         int nodes,lists,fields,texts,photos,cards,addresses,photosAdopted,photosAway; boolean transcript,roomNamed,roomGuessed,web,ambiguous,forward,backward,indexed;
         /** KakaoTalk's own view id names (never text): the header, the lists and the controls in rows, for the next fix. */
         final Set<String> headIds=new LinkedHashSet<>(), listIds=new LinkedHashSet<>(), tapIds=new LinkedHashSet<>(), photoIds=new LinkedHashSet<>();
         void clear() {
-            editorPane=null;
+            editorPane=null; composer=null;
             nodes=lists=fields=texts=photos=cards=addresses=photosAdopted=photosAway=0; transcript=roomNamed=roomGuessed=web=ambiguous=forward=backward=indexed=false;
             headIds.clear(); listIds.clear(); tapIds.clear(); photoIds.clear();
         }
@@ -176,6 +176,7 @@ final class KakaoChatScreen {
         ArrayDeque<Node> queue = new ArrayDeque<>(); queue.add(new Node(root, null, -1, null));
         List<Bubble> bubbles = new ArrayList<>(); List<Photo> photos = new ArrayList<>(); Set<String> links = new LinkedHashSet<>();
         List<Stamp> stamps = new ArrayList<>();
+        var senders=new java.util.HashMap<AccessibilityNodeInfo,java.util.Map<Integer,String>>();
         var evidence=new java.util.HashMap<AccessibilityNodeInfo,Integer>();
         List<Seen> seen = new ArrayList<>();
         var lists=new LinkedHashSet<AccessibilityNodeInfo>();
@@ -202,6 +203,12 @@ final class KakaoChatScreen {
             if (list != null && n.getCollectionItemInfo() != null && (item.nearest() == null || item.nearest().equals(list)))
                 row = n.getCollectionItemInfo().getRowIndex();
             String id = n.getViewIdResourceName();
+            if (!layoutOnly && list!=null && row>=0 && n.getText()!=null && id!=null
+                    && id.matches(".*/(?:sender(?:_name)?|profile_name|chat_sender_name|nickname|nick_name|user_name)")) {
+                String name=n.getText().toString().strip();
+                if (!name.isEmpty() && name.length()<=80)
+                    senders.computeIfAbsent(list,k->new java.util.HashMap<>()).merge(row,name,(a,b)->a.equals(b)?a:"");
+            }
             // A date divider by its id or heading, or any other row text that is a whole date line ("2024년 5월 17일 금요일"):
             // KakaoPeriod.date never reads a date out of a sentence, and a message bubble is never a divider.
             if ((list != null && n.isHeading() && !KakaoChatPreview.messageId(id)) || (id != null && id.matches(".*/(?:chat_?|message_?|talk_?|item_?|tv_?|sticky_?|floating_?)?(?:date|date_text|date_divider|date_header|date_indicator|date_view|date_label|date_separator|day_header|date_indicator_text|date_indicator_text_view)"))
@@ -225,6 +232,7 @@ final class KakaoChatScreen {
                     composer=at;
                     if (scan!=null) {
                         scan.fields++;
+                        if (scan.composer==null || editable || !scan.composer.isEditable()) scan.composer=n;
                         // Custom-drawn chats can expose their composer but no message list.
                         // Keep the enclosing pane so its pixels can still be read on a split layout.
                         var parent=n.getParent();
@@ -317,7 +325,12 @@ final class KakaoChatScreen {
             while (next < stamps.size() && stamps.get(next).top() <= bubble.top()) day = stamps.get(next++).date();
             dates.add(day);
         }
-        return new Page(root.getWindowId(), room, messages, bubbles.stream().map(Bubble::message).toList(), List.copyOf(links), List.copyOf(photos), dates);
+        var authors=senders.getOrDefault(messages,java.util.Map.of());
+        var entries=bubbles.stream().map(Bubble::message).map(m->{
+            String name=authors.getOrDefault(m.row(),"");
+            return name.isEmpty() || m.photo()?m:new Message(m.row(),m.text(),m.photoId(),m.links(),name);
+        }).toList();
+        return new Page(root.getWindowId(), room, messages, entries, List.copyOf(links), List.copyOf(photos), dates);
     }
 
     record Result(List<Message> entries, String source, Page origin, State state) {

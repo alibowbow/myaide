@@ -39,17 +39,17 @@ public class KakaoPhotoTests {
     private final KakaoDeskPhoto.Camera real = KakaoDeskPhoto.camera;
     @After public void camera() { KakaoDeskPhoto.camera = real; }
 
-    private static AccessibilityNodeInfo node(String id, String cls, CharSequence text, Rect at, AccessibilityNodeInfo... children) {
+    static AccessibilityNodeInfo node(String id, String cls, CharSequence text, Rect at, AccessibilityNodeInfo... children) {
         var n = AccessibilityNodeInfo.obtain(); n.setPackageName("com.kakao.talk"); n.setClassName(cls);
         if (id != null) n.setViewIdResourceName("com.kakao.talk:id/" + id);
         n.setText(text); n.setEnabled(true); n.setVisibleToUser(true); n.setBoundsInScreen(at);
         for (var child : children) ((ShadowAccessibilityNodeInfo) shadowOf(n)).addChild(child);
         return n;
     }
-    private static AccessibilityNodeInfo view(String id, CharSequence text, Rect at, AccessibilityNodeInfo... children) {
+    static AccessibilityNodeInfo view(String id, CharSequence text, Rect at, AccessibilityNodeInfo... children) {
         return node(id, "android.view.View", text, at, children);
     }
-    private static AccessibilityNodeInfo list(String id, Rect at, AccessibilityNodeInfo... rows) {
+    static AccessibilityNodeInfo list(String id, Rect at, AccessibilityNodeInfo... rows) {
         var l = node(id, "androidx.recyclerview.widget.RecyclerView", null, at, rows);
         l.setCollectionInfo(AccessibilityNodeInfo.CollectionInfo.obtain(rows.length, 1, false));
         return l;
