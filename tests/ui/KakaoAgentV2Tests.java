@@ -180,6 +180,13 @@ public class KakaoAgentV2Tests {
             assertNotNull(find(panel, "지금 방"));
             assertNotNull(find(panel, "보관함"));
             assertNotNull(find(panel, "방 설정"));
+            View modelLine = panel.findViewWithTag(ModelLine.TAG);
+            assertNotNull(modelLine);
+            assertTrue(modelLine.performClick());
+            android.widget.PopupWindow modelMenu = BrowserModelTests.latest();
+            assertNotNull(modelMenu);
+            assertTrue(modelMenu.isShowing());
+            modelMenu.dismiss();
 
             // Switch to 방 설정 and verify tone profile controls.
             find(panel, "방 설정").performClick();

@@ -131,14 +131,15 @@ public final class KakaoAgentCore {
     private static final Pattern ADDRESS = Pattern.compile(
             "([가-힣]{2,6}(?:시|군|도)\\s+[가-힣0-9]{1,8}(?:구|읍|면|동|로|길)(?:\\s+[가-힣0-9-]+(?:로|길|번길)?(?:\\s*[0-9-]+)?)?)");
     private static final Pattern LANDMARK = Pattern.compile(
-            "([가-힣A-Za-z0-9]{2,14}(?:캠퍼스|역|공항|터미널|병원|치과|식당|국수|카페|호텔|리조트|아레나|주차장|공원|백화점|아울렛))");
+            "((?:[가-힣A-Za-z0-9]{1,12}(?:대학교|대학|대)\\s+)?[가-힣A-Za-z0-9]{2,14}(?:캠퍼스|역|공항|터미널|병원|치과|식당|국수|카페|호텔|리조트|아레나|주차장|공원|백화점|아울렛))");
+    private static final Pattern MEETING_PLACE = Pattern.compile("집결|집합|모임\\s*장소|만날\\s*(?:장소|곳)|에서\\s*만나");
 
     private static final Pattern OMNI_CALENDAR = Pattern.compile(
             "(?i)(?:일정|약속|스케줄).*(?:등록|추가|캘린더|정리|추출|잡아)|캘린더(?:에)?\\s*(?:등록|추가|넣어)");
     private static final Pattern OMNI_SCROLL = Pattern.compile(
             "(?i)(?:놓친|밀린|이전|위(?:쪽)?|안\\s*읽은)\\s*(?:대화|톡|메시지|내용)|스크롤(?:하며|해서)\\s*(?:읽|요약|정리)|쭉\\s*읽어");
     private static final Pattern OMNI_SEARCH = Pattern.compile(
-            "(?i)(?:본문|대화|과거|예전|아까)\\s*(?:에서\\s*)?(?:검색|찾아)|언제\\s*(?:말했|얘기했|보냈)|어디서\\s*(?:말했|얘기했)");
+            "(?i)(?:본문|대화|과거|예전|아까)\\s*(?:에서\\s*[^.!?\\n]*?)?(?:검색|찾아)|언제\\s*(?:말했|얘기했|보냈)|어디서\\s*(?:말했|얘기했)");
 
     /** Scans the visible room messages/links/photos without any model call. */
     public static ContextScan scan(String room, List<KakaoChatPreview.Message> messages, List<String> links, int photoCount) {
@@ -151,6 +152,7 @@ public final class KakaoAgentCore {
         String question = "";
         String schedule = "";
         String place = "";
+        boolean meetingPlace = false;
 
         int start = Math.max(0, list.size() - 16);
         for (int i = list.size() - 1; i >= start; i--) {
@@ -160,7 +162,11 @@ public final class KakaoAgentCore {
             if (!KakaoDeskCore.worth(safeRoom, text)) continue;
             if (question.isEmpty() && QUESTION.matcher(text).find()) question = text;
             if (schedule.isEmpty() && SCHEDULE.matcher(text).find() && !UNDECIDED.matcher(text).find()) schedule = text;
-            if (place.isEmpty()) place = extractPlace(text);
+            boolean meeting = MEETING_PLACE.matcher(text).find();
+            if (place.isEmpty() || meeting && !meetingPlace) {
+                String candidate = extractPlace(text);
+                if (!candidate.isEmpty()) { place = candidate; meetingPlace = meeting; }
+            }
         }
 
         List<Signal> signals = new ArrayList<>();

@@ -1,6 +1,6 @@
 package dev.jun.gyeot;
 
-import android.app.Activity;
+import android.content.Context;
 import android.content.res.ColorStateList;
 import android.graphics.drawable.ColorDrawable;
 import android.text.TextUtils;
@@ -46,7 +46,7 @@ final class ModelPopover {
     private static final String[] ENGINES = dev.jun.gyeot.core.TeamPlan.ENGINES.toArray(new String[0]);
     /** More models than this put the list under the menu's own rows. */
     static final int LONG = 8;
-    private final Activity activity;
+    private final Context context;
     private final Ui ui;
     private final AppStore store;
     private final ScopedModels selection;
@@ -61,8 +61,8 @@ final class ModelPopover {
     private int chipRight, chipTop, chipBottom; private View host;
     private boolean below;
 
-    ModelPopover(Activity activity, Ui ui, AppStore store, ScopedModels selection, Catalog catalog, Consumer<String> chooseEngine, Runnable more, Runnable team, Runnable changed) {
-        this.activity = activity; this.ui = ui; this.store = store; this.selection = selection; this.catalog = catalog;
+    ModelPopover(Context context, Ui ui, AppStore store, ScopedModels selection, Catalog catalog, Consumer<String> chooseEngine, Runnable more, Runnable team, Runnable changed) {
+        this.context = context; this.ui = ui; this.store = store; this.selection = selection; this.catalog = catalog;
         this.chooseEngine = chooseEngine; this.more = more; this.team = team; this.changed = changed;
         card = ui.column(); card.setBackground(ui.shape(CARD, 18)); card.setPadding(0, ui.dp(4), 0, ui.dp(4)); card.setElevation(ui.dp(14));
         card.setClipToOutline(true);
@@ -121,8 +121,8 @@ final class ModelPopover {
         // A list a day old is read again (any screen's menu, not only 설정's): the next opening has the newer models.
         try { store.refreshModelListsIfDue(); } catch (RuntimeException ignored) {}
         main();
-        ScrollView scroll = new ScrollView(activity); scroll.setVerticalScrollBarEnabled(false); scroll.addView(card);
-        int width = Math.min(ui.dp(264), activity.getResources().getDisplayMetrics().widthPixels - ui.dp(24));
+        ScrollView scroll = new ScrollView(context); scroll.setVerticalScrollBarEnabled(false); scroll.addView(card);
+        int width = Math.min(ui.dp(264), context.getResources().getDisplayMetrics().widthPixels - ui.dp(24));
         window = new PopupWindow(scroll, width, ViewGroup.LayoutParams.WRAP_CONTENT, true);
         window.setBackgroundDrawable(new ColorDrawable(0)); window.setOutsideTouchable(true); window.setElevation(ui.dp(14));
         window.setAnimationStyle(android.R.style.Animation_Dialog);
@@ -131,7 +131,7 @@ final class ModelPopover {
         place(anchor, width);
     }
     void dismiss() { closeSide(); if (window != null && window.isShowing()) window.dismiss(); }
-    private android.graphics.Rect screen() { return activity.getWindowManager().getCurrentWindowMetrics().getBounds(); }
+    private android.graphics.Rect screen() { return context.getSystemService(android.view.WindowManager.class).getCurrentWindowMetrics().getBounds(); }
 
     // ── A side card, as claude.ai has it (준: "생각깊이가 너무 동떨어진 곳에 떠", "부모 플로팅창을 지우지말고 클로드처럼 해줘") ──
     private PopupWindow side;
@@ -144,7 +144,7 @@ final class ModelPopover {
         closeSide();
         LinearLayout box = ui.column(); box.setBackground(ui.shape(CARD, 18)); box.setPadding(0, ui.dp(4), 0, ui.dp(4)); box.setElevation(ui.dp(16)); box.setClipToOutline(true);
         fill.accept(box);
-        ScrollView scroll = new ScrollView(activity); scroll.setVerticalScrollBarEnabled(false); scroll.addView(box);
+        ScrollView scroll = new ScrollView(context); scroll.setVerticalScrollBarEnabled(false); scroll.addView(box);
         android.graphics.Rect screen = screen(); int width = mainWidth > 0 ? mainWidth : ui.dp(264);
         box.measure(View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED));
         int height = Math.min(box.getMeasuredHeight(), screen.height() - ui.dp(96)), gap = ui.dp(6);
@@ -355,7 +355,7 @@ final class ModelPopover {
                 badge.setBackground(ui.shape(costly ? (WARNING & 0x00ffffff) | 0x26000000 : FILL, PILL)); badge.setPadding(ui.dp(7), ui.dp(1), ui.dp(7), ui.dp(2)); badge.setMaxLines(1);
                 LinearLayout.LayoutParams at = new LinearLayout.LayoutParams(-2, -2); at.leftMargin = ui.dp(7); row.addView(badge, at);
             }
-            row.addView(new View(activity), new LinearLayout.LayoutParams(0, 1, 1));
+            row.addView(new View(context), new LinearLayout.LayoutParams(0, 1, 1));
             TextView check = ui.text(on ? "✓" : "", 17, 700, ACCENT); check.setGravity(Gravity.END); row.addView(check, new LinearLayout.LayoutParams(ui.dp(28), -2));
             row.setSelected(on); row.setContentDescription("생각 깊이 " + name + (level.equals(recommended) ? ", 추천" : "") + (costly ? ", 3.5배 이상 사용량" : "") + (on ? ", 선택됨" : ""));
             row.setOnClickListener(v -> set(engine, model, level)); Ui.pressable(row, true);
@@ -416,7 +416,7 @@ final class ModelPopover {
     }
     /** A plain 44dp icon button (no tile), tinted. */
     private ImageView icon(int res, int tint, String description, Runnable action) {
-        ImageView view = new ImageView(activity); view.setImageResource(res); view.setImageTintList(ColorStateList.valueOf(tint));
+        ImageView view = new ImageView(context); view.setImageResource(res); view.setImageTintList(ColorStateList.valueOf(tint));
         view.setScaleType(ImageView.ScaleType.CENTER_INSIDE); view.setPadding(ui.dp(12), ui.dp(12), ui.dp(12), ui.dp(12));
         view.setContentDescription(description); view.setOnClickListener(v -> action.run()); Ui.pressable(view, true);
         return view;
@@ -453,7 +453,7 @@ final class ModelPopover {
         return row;
     }
     private View divider() {
-        View line = new View(activity); line.setBackgroundColor(SEPARATOR);
+        View line = new View(context); line.setBackgroundColor(SEPARATOR);
         LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(-1, Math.max(1, ui.dp(1))); p.setMargins(ui.dp(16), ui.dp(6), ui.dp(16), ui.dp(6)); line.setLayoutParams(p);
         return line;
     }

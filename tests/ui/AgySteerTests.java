@@ -49,6 +49,63 @@ public class AgySteerTests {
         return new JSONObject(new JSONObject(reply).getJSONObject("result").getJSONArray("content").getJSONObject(0).getString("text"));
     }
 
+    private static JSONObject tool(AgyRunner.Bridge bridge, String name, JSONObject args) throws Exception {
+        return said(bridge.answer(new JSONObject().put("jsonrpc","2.0").put("id", 1).put("method","tools/call")
+            .put("params", new JSONObject().put("name",name).put("arguments",args)).toString()));
+    }
+
+    @Test public void mergeInTheSelectedRoomWorksOnTheFirstCommandAndOnLiveSteering() throws Exception {
+        String repo = "alibowbow/myaide", base = "claude/dazzling-thompson-xj63vh", sha = "a".repeat(40);
+        for (boolean duringTurn : new boolean[]{false,true}) {
+            List<String> writes = new ArrayList<>();
+            JSONObject pr = new JSONObject().put("number",121).put("title","카톡 에이전트 2.0 프로토타입").put("state","open")
+                .put("head",new JSONObject().put("sha",sha).put("ref","feat/kakao-agent-v2-prototype"))
+                .put("base",new JSONObject().put("ref",base));
+            String pulls = "repos/" + repo + "/pulls";
+            GitHubRunner.Transport api = (method,url,headers,body,timeout,cancel) -> {
+                String path = url.substring(dev.jun.gyeot.core.GitHubFunctions.API.length()+1);
+                Object data;
+                try {
+                    if ("GET".equals(method) && path.startsWith(pulls+"?state=open")) data = new JSONArray().put(pr);
+                    else if ("GET".equals(method) && path.startsWith(pulls+"/121/files?"))
+                        data = new JSONArray().put(new JSONObject().put("filename","app/build.gradle").put("patch","+        versionName '0.4.835'"));
+                    else if ("GET".equals(method) && path.equals(pulls+"/121")) data = pr;
+                    else if ("PUT".equals(method) && path.equals(pulls+"/121/merge")) {
+                        writes.add(path);
+                        assertEquals(sha,new JSONObject(new String(body,java.nio.charset.StandardCharsets.UTF_8)).getString("sha"));
+                        data = new JSONObject().put("merged",true).put("sha","b".repeat(40));
+                    } else throw new AssertionError(method + " " + path);
+                } catch (org.json.JSONException error) { throw new AssertionError(error); }
+                return new OpenAiAccount.Http.Exchange(200,new java.io.ByteArrayInputStream(data.toString().getBytes(java.nio.charset.StandardCharsets.UTF_8)),() -> {});
+            };
+            GitHubRunner github = new GitHubRunner(new dev.jun.gyeot.core.GitHubTools("test",true,repo),null,() -> false,api).chosen();
+            WorkLedger ledger = new WorkLedger(github);
+            Queue queue = new Queue();
+            JSONObject merge = new JSONObject().put("repo",repo).put("number",121).put("expected_head_sha",sha).put("base",base).put("merge_method","squash");
+            JSONArray turns = new JSONArray().put(new JSONObject().put("role","user").put("content",duringTurn ? "카톡 PR 상태 알려줘" : "머지해줘 835"));
+            AgyRunner.RoomTurns room = new AgyRunner.RoomTurns(turns,ledger,queue);
+            try (AgyRunner.Bridge bridge = new AgyRunner.Bridge(ledger,null,null,room,AgySteering.id())) {
+                if (duringTurn) {
+                    assertTrue(tool(bridge,"github_merge_pull_request",merge).getBoolean("unchanged"));
+                    queue.waiting.add("머지해줘 835");
+                    JSONObject delivered = tool(bridge,"github_merge_pull_request",merge);
+                    assertTrue(delivered.getBoolean("skipped_for_user_instruction"));
+                    assertTrue(delivered.getString("current_tool_instructions").contains("PR #121"));
+                    assertTrue(writes.isEmpty());
+                }
+                assertTrue(room.mergeGuidance().contains("PR #121"));
+                assertTrue(tool(bridge,"github_get",new JSONObject().put("path",pulls+"/121")).getBoolean("ok"));
+                assertTrue(tool(bridge,"github_merge_pull_request",merge).getBoolean("merged"));
+                assertTrue(tool(bridge,"github_merge_pull_request",merge).getBoolean("merged"));
+                assertEquals(List.of(pulls+"/121/merge"),writes);
+                assertEquals("room history is owned by the workroom",1,turns.length());
+                queue.waiting.add("머지 취소");
+                assertTrue(tool(bridge,"github_get",new JSONObject().put("path",pulls+"/121")).getBoolean("skipped_for_user_instruction"));
+                assertEquals("",room.mergeGuidance());
+            }
+        }
+    }
+
     @Test public void anAddedInstructionReachesAgyAtItsNextToolCall() throws Exception {
         Tools tools = new Tools(); Queue queue = new Queue(); List<String> stages = new ArrayList<>();
         String id = AgySteering.id();
