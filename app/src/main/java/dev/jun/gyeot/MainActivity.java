@@ -79,6 +79,9 @@ public final class MainActivity extends Activity {
     /** GeminiProtocol.VOICES as the picker shows them: Google's one-word characteristic of each, in Korean. */
     private static final int[] AUTO_STOP = {0, 5, 10, 20, 30};
     private static final DateTimeFormatter WHEN = DateTimeFormatter.ofPattern("M월 d일 HH:mm", Locale.KOREAN);
+    private static final DateTimeFormatter WORK_DAY = DateTimeFormatter.ofPattern("yyyy년 M월 d일 EEEE", Locale.KOREAN);
+    private static final DateTimeFormatter WORK_TIME = DateTimeFormatter.ofPattern("a h:mm", Locale.KOREAN);
+    private View.OnLayoutChangeListener workBottomPin;
     private AppStore store;
     private LinearLayout grokBox, nimBox, openAiApiBox;
     private String lastGrok = "", lastNim = "", lastOpenAiApi = "";
@@ -563,6 +566,8 @@ public final class MainActivity extends Activity {
     private void showTab(int selected) {
         // A screen that is new (another tab, another settings page, another room) arrives with a short fade; a redraw of the same one does not move.
         String cameFrom = shownPage;
+        boolean wasNearBottom = scroll != null && body != null && (body.getHeight() <= scroll.getHeight() || scroll.getScrollY() + scroll.getHeight() >= body.getHeight() - ui.dp(180));
+        clearWorkBottomPin();
         View menuFocus=navigation==null?null:navigation.rail.findFocus();
         if (composerDictation != null) { if (selected != 3) composerDictation.cancel(); else composerDictation.validateScope(); }
         if (selected == 5) { openBrowser(); return; }
@@ -596,7 +601,14 @@ public final class MainActivity extends Activity {
         layoutDock(); updateComposer();
         shownPage = tab + ":" + (tab == 3 ? workId : tab == 2 ? settingsPage : "");
         String restoredPage = shownPage; int restoreY = pageScroll.getOrDefault(restoredPage, 0); String jump = tab == 2 ? settingsJump : ""; settingsJump = "";
-        scroll.post(() -> { if (restoredPage.equals(shownPage) && !jumpTo(jump)) scroll.scrollTo(0, restoreY); syncBarTitle(); }); syncBarTitle(); refresh();
+        boolean stickWorkBottom = inThread && (!restoredPage.equals(cameFrom) || !pageScroll.containsKey(restoredPage) || wasNearBottom);
+        if (stickWorkBottom) {
+            scrollWorkToBottom(restoredPage);
+            scroll.post(this::syncBarTitle);
+        } else {
+            scroll.post(() -> { if (restoredPage.equals(shownPage) && !jumpTo(jump)) scroll.scrollTo(0, restoreY); syncBarTitle(); });
+        }
+        syncBarTitle(); refresh();
         if(menuFocus!=null)menuFocus.requestFocus();
         if (!cameFrom.isEmpty() && !shownPage.equals(cameFrom)) ui.arrive(body);
     }
@@ -2842,13 +2854,19 @@ public final class MainActivity extends Activity {
         }
         JSONArray messages = thread.optJSONArray("messages");
         String lastUser = "";
+        String prevDay = "";
         if (messages != null) for (int i = 0; i < messages.length(); i++) {
             JSONObject message = messages.optJSONObject(i); if (message == null) continue;
+            long at = message.optLong("at");
+            if (at > 0) {
+                String day = workDayLabel(at);
+                if (!day.equals(prevDay)) { add(workDateDivider(day), 14); prevDay = day; }
+            }
             String role = message.optString("role"), text = message.optString("text");
             if (WorkBook.USER.equals(role)) { lastUser = text; add(userBubble(message), 16); }
             else if (WorkBook.ERROR.equals(role)) {
                 LinearLayout failed = ui.column();
-                failed.addView(speaker(engineOf(thread, message)));
+                failed.addView(speaker(withWorkTime(engineOf(thread, message), at)));
                 TextView reason = ui.text(WorkBook.errorText(text), 14, 450, ERROR); reason.setTextIsSelectable(true); failed.addView(reason);
                 if (message.has("agents") || message.has("switches")) failed.addView(teamUi().reports(message.optJSONArray("agents"), message.optJSONArray("switches")));
                 // Its actions in one line of compact pills: send it again (the one it leads to), the unfinished answer.
@@ -2952,8 +2970,47 @@ public final class MainActivity extends Activity {
             add(ui.pills(runNext, clearQueue), 4);
         }
         refreshWorkProgress();
-        // Plain scrolling: fullScroll would move focus to the composer and raise the keyboard.
-        scroll.post(() -> scroll.scrollTo(0, body.getHeight()));
+    }
+    private void clearWorkBottomPin() {
+        if (workBottomPin != null && body != null) body.removeOnLayoutChangeListener(workBottomPin);
+        workBottomPin = null;
+    }
+    private void scrollWorkToBottom(String targetPage) {
+        clearWorkBottomPin();
+        Runnable snap = () -> {
+            if (!targetPage.equals(shownPage) || scroll == null || body == null) return;
+            scroll.scrollTo(0, Math.max(0, body.getHeight()));
+        };
+        scroll.post(snap);
+        View.OnLayoutChangeListener pin = (v, l, t, r, b, ol, ot, or_, ob) -> {
+            if (!targetPage.equals(shownPage)) { clearWorkBottomPin(); return; }
+            if (b - t != ob - ot) scroll.post(snap);
+        };
+        workBottomPin = pin;
+        body.addOnLayoutChangeListener(pin);
+        scroll.setOnTouchListener((v, e) -> {
+            if (workBottomPin != null && e.getActionMasked() == android.view.MotionEvent.ACTION_DOWN) clearWorkBottomPin();
+            return false;
+        });
+        scroll.postDelayed(() -> { if (workBottomPin == pin) clearWorkBottomPin(); }, 700);
+    }
+    static String workDayLabel(long millis) {
+        return millis <= 0 ? "" : WORK_DAY.format(Instant.ofEpochMilli(millis).atZone(ZoneId.systemDefault()));
+    }
+    static String workTimeLabel(long millis) {
+        return millis <= 0 ? "" : WORK_TIME.format(Instant.ofEpochMilli(millis).atZone(ZoneId.systemDefault()));
+    }
+    private static String withWorkTime(String label, long at) {
+        String time = workTimeLabel(at);
+        return time.isEmpty() ? label : label + " · " + time;
+    }
+    private View workDateDivider(String day) {
+        LinearLayout row = ui.row(); row.setGravity(android.view.Gravity.CENTER);
+        TextView pill = ui.text(day, 11.5f, 600, MUTED);
+        pill.setBackground(ui.shape(FILL, Ui.PILL));
+        pill.setPadding(ui.dp(12), ui.dp(4), ui.dp(12), ui.dp(4));
+        row.addView(pill, new LinearLayout.LayoutParams(-2, -2));
+        return row;
     }
     /** What the progress line says before the run's own summary arrives ("생각하는 중…"). */
     private static String stageLine(String stage) { return stage + "…"; }
@@ -3017,6 +3074,13 @@ public final class MainActivity extends Activity {
             bubble.setMaxWidth(Math.round(readingWidth() * 0.85f));
             LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(-2, -2); p.gravity = android.view.Gravity.END; column.addView(bubble, p);
         }
+        String time = workTimeLabel(message.optLong("at"));
+        if (!time.isEmpty()) {
+            TextView stamp = ui.text(time, 11, 500, MUTED);
+            LinearLayout.LayoutParams tp = new LinearLayout.LayoutParams(-2, -2);
+            tp.gravity = android.view.Gravity.END; tp.topMargin = ui.dp(4);
+            column.addView(stamp, tp);
+        }
         return column;
     }
     /** The small name over an answer: who wrote it (and with which model). */
@@ -3049,7 +3113,7 @@ public final class MainActivity extends Activity {
         // text is the answer as it is copied, kept and shown as a document: without the requests it suggests (buttons, not words).
         String text = dev.jun.gyeot.core.RichBlocks.withoutSuggestions(message.optString("text")), by = engineOf(thread, message), model = message.optString("model");
         LinearLayout answer = ui.column();
-        answer.addView(speaker(("browser_result".equals(message.optString("kind")) ? "브라우저 · 원본 파일" : by) + (model.isBlank() ? "" : " · " + modelLabel(engineNamed(by), model))));
+        answer.addView(speaker(withWorkTime(("browser_result".equals(message.optString("kind")) ? "브라우저 · 원본 파일" : by) + (model.isBlank() ? "" : " · " + modelLabel(engineNamed(by), model)), message.optLong("at"))));
         if (message.has("agents") || message.has("switches")) answer.addView(teamUi().reports(message.optJSONArray("agents"), message.optJSONArray("switches")));
         // What the AI noted between its tool calls ("저장소를 읽어 볼게요"), folded above the answer.
         String steps = message.optString("steps");
