@@ -74,9 +74,19 @@ public record ModelIntelligenceProfile(
     /**
      * Only a labelled trial or independently verified real outcome contributes to the denominator.
      */
-    public record Measure(int correct, int total, int realCorrect, int realTotal) {
+    public record Measure(
+            int correct, int total, int realCorrect, int realTotal, int taskWins, int taskTotal) {
+        public Measure(int correct, int total, int realCorrect, int realTotal) {
+            this(correct, total, realCorrect, realTotal, 0, 0);
+        }
+
+        /**
+         * Labelled trials and verified decisions count whole; a whole task that ended (goal achieved or not) counts half for
+         * each model that decided in it: it says the run went well, not that every step of it was right.
+         */
         public double score() {
-            return (correct + realCorrect + 1d) / (total + realTotal + 2d);
+            return (correct + realCorrect + .5 * taskWins + 1d)
+                    / (total + realTotal + .5 * taskTotal + 2d);
         }
 
         public boolean verified() {

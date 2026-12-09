@@ -9,9 +9,24 @@ import java.util.*;
 /**
  * Persist the entire journal atomically after discovery and each completed trial. One row per
  * endpoint.
+ *
+ * <p>A row goes through the stages 준 named (2026-12-09: 발견 → 평가 대기 → 기능 확인 → 기초 평가 → 작업별 평가 → 검증 완료 →
+ * 실사용 후보): QUEUED when found (or found changed: another build, alias target, modality, endpoint or dataset version),
+ * CAPABILITY once what it can be asked was checked (the tasks it can take and the ones it cannot are kept), BASIC through the
+ * phone screens and the first item of every task, SPECIALIST through the rest, then EVALUATED, VERIFIED (some task passed) or
+ * CANDIDATE (some task passed on top of the phone screens: what automatic routing may admit). Being evaluated never puts a
+ * model into automatic use by itself (DecisionIntelligence.admitted decides that, from the evidence).
  */
 public final class DecisionEvaluationQueue {
-    public static final int DATASET = 1;
+    /** v2 (0.4.839): five labelled items for most tasks, each with its rationale, asked task by task in turn. */
+    public static final int DATASET = 2;
+    public static final String QUEUED = "queued", CAPABILITY = "capability", BASIC = "basic",
+            SPECIALIST = "specialist", EVALUATED = "evaluated", VERIFIED = "verified", CANDIDATE = "candidate";
+    /** The stages still to run, in order: what pending() counts. */
+    public static final java.util.List<String> RUNNING = java.util.List.of(QUEUED, CAPABILITY, BASIC, SPECIALIST);
+    /** Every stage, in the order a row goes through them. */
+    public static final java.util.List<String> STAGES =
+            java.util.List.of(QUEUED, CAPABILITY, BASIC, SPECIALIST, EVALUATED, VERIFIED, CANDIDATE);
     private final JSONObject rows;
 
     public DecisionEvaluationQueue(String saved) throws Exception {
@@ -44,11 +59,71 @@ public final class DecisionEvaluationQueue {
                             "dataset",
                             DATASET,
                             "stage",
-                            "queued",
+                            QUEUED,
                             "cursor",
                             0,
                             "samples",
                             obj()));
+    }
+
+    /** What the endpoint can be asked (its modalities and context against each task's trials): kept, and the row moves on. */
+    public void capability(String key, java.util.Collection<String> supported, java.util.Collection<String> unsupported) {
+        JSONObject row = row(key);
+        if (row == null) return;
+        put(row, "supported", new org.json.JSONArray(new java.util.TreeSet<>(supported)));
+        put(row, "unsupported", new org.json.JSONArray(new java.util.TreeSet<>(unsupported)));
+        if (QUEUED.equals(row.optString("stage"))) put(row, "stage", CAPABILITY);
+    }
+
+    public boolean checked(String key) {
+        JSONObject row = row(key);
+        return row != null && row.has("supported");
+    }
+
+    /** Whether a task was found to be one this endpoint cannot be asked (an image task for a text model …). */
+    public boolean unsupported(String key, String task) {
+        JSONObject row = row(key);
+        org.json.JSONArray no = row == null ? null : row.optJSONArray("unsupported");
+        for (int i = 0; no != null && i < no.length(); i++) if (task.equals(no.optString(i))) return true;
+        return false;
+    }
+
+    /** The tasks whose labelled items it passed: three or more asked, four in five right. */
+    public java.util.Set<String> verifiedTasks(String key) {
+        java.util.Set<String> out = new java.util.TreeSet<>();
+        JSONObject row = row(key), samples = row == null ? null : row.optJSONObject("samples");
+        if (samples == null) return out;
+        for (var it = samples.keys(); it.hasNext(); ) {
+            String task = it.next();
+            JSONObject v = samples.optJSONObject(task);
+            int total = v.optInt("total"), right = v.optInt("right");
+            if (total >= 3 && right >= Math.ceil(.8 * total)) out.add(task);
+        }
+        return out;
+    }
+
+    /** Where a finished row ends: CANDIDATE (the phone screens 7 in 10 and another task passed), VERIFIED, or EVALUATED. */
+    public String finalStage(String key) {
+        JSONObject row = row(key), samples = row == null ? null : row.optJSONObject("samples");
+        JSONObject screens = samples == null ? null : samples.optJSONObject("phone_ui_action");
+        java.util.Set<String> passed = verifiedTasks(key);
+        boolean base = screens != null && screens.optInt("total") >= 10 && screens.optInt("right") >= 7;
+        java.util.Set<String> others = new java.util.TreeSet<>(passed);
+        others.remove("phone_ui_action");
+        if (base && !others.isEmpty()) return CANDIDATE;
+        return passed.isEmpty() ? EVALUATED : VERIFIED;
+    }
+
+    /** How many rows are at each stage (every stage named, in order). */
+    public java.util.Map<String, Integer> stages() {
+        java.util.Map<String, Integer> out = new java.util.LinkedHashMap<>();
+        for (String stage : STAGES) out.put(stage, 0);
+        for (var it = rows.keys(); it.hasNext(); ) {
+            String stage = row(it.next()).optString("stage");
+            if ("complete".equals(stage)) stage = EVALUATED;
+            out.merge(stage, 1, Integer::sum);
+        }
+        return out;
     }
 
     public void retain(Set<String> available) {
@@ -97,7 +172,7 @@ public final class DecisionEvaluationQueue {
     public int pending() {
         int n = 0;
         for (var it = rows.keys(); it.hasNext(); )
-            if (!"complete".equals(row(it.next()).optString("stage"))) n++;
+            if (RUNNING.contains(row(it.next()).optString("stage"))) n++;
         return n;
     }
 }

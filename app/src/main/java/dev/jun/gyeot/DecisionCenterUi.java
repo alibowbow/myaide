@@ -106,9 +106,12 @@ final class DecisionCenterUi {
         java.util.LinkedHashSet<String> best=new java.util.LinkedHashSet<>();
         for(var r:ranked) if(best.size()<3)best.add(r.model().canonicalId());
         var rank=twoLines(ui.listRow(0,0,"작업별 순위 · "+TASK_NAMES[rankTask],best.isEmpty()?"현재 조건을 충족하는 모델 없음":String.join(" › ",best),ui.chevron(),null));
-        rank.setOnClickListener(v->{Ui.Menu menu=ui.menu("작업별 모델 순위"); for(int i=0;i<TASKS.length;i++){int j=i;menu.choice(TASK_NAMES[i],i==rankTask,()->{rankTask=j;redraw.run();});}menu.show(rank);});
+        // Every task's first choice at once (준: "음성 명령 최적 모델 · 폰유즈 · 브라우저유즈 · 금융 · 보안 · 정보 분류 · 검증"): worked out
+        // when the menu opens, not on every redraw; picking one shows its whole order in the row.
+        rank.setOnClickListener(v->{Ui.Menu menu=ui.menu("작업별 최적 모델"); for(int i=0;i<TASKS.length;i++){int j=i;var top=store.intelligence.preview(TASKS[i]);
+            menu.choice(TASK_NAMES[i]+" · "+(top.isEmpty()?"후보 없음":top.get(0).model().canonicalId()),i==rankTask,()->{rankTask=j;redraw.run();});}menu.show(rank);});
         ui.addRow(routing,rank,true);
-        ui.addRow(routing,ui.listRow(0,0,"평가 대기 "+store.intelligence.pending()+"개","저장된 지점에서 평가 계속",null,models::evaluateNow),false);
+        ui.addRow(routing,twoLines(ui.listRow(0,0,"평가 대기 "+store.intelligence.pending()+"개",stagesLine(store.intelligence.stages()),null,models::evaluateNow)),false);
         page.addView(routing);
 
         // ── 모델 ──
@@ -149,8 +152,12 @@ final class DecisionCenterUi {
             String titleLine=t.optString("taskType")+" · "+t.optString("selectedModel");
             String sub=t.optString("provider")+" · "+t.optString("reason")+" · "+t.optString("verificationResult","미확인")+" · "+t.optLong("latency")+"ms";
             var row=twoLines(ui.listRow(0,0,titleLine,sub,ui.chevron(),null));
+            int[] real=store.intelligence.realRecord(t.optString("canonical"));
             row.setOnClickListener(v->Ui.dialog(activity).setTitle(titleLine).setMessage(sub+"\n실제 모델 "+t.optString("actualServedModel","—")+
                 "\n후보 "+t.optJSONArray("alternatives")+"\n판단 "+t.optString("selectedAction","—")+" · 실행 "+t.optString("actionExecutionResult","미확인")+
+                (t.has("policy")?"\n다음 행동 "+policyName(t.optString("policy"))+" · "+t.optString("policyWhy")+(t.has("calibrated")?" · 보정 확신 "+Math.round(t.optDouble("calibrated")*100)+"%":""):"")+
+                (t.has("taskGoalAchieved")?"\n작업 결과 "+(t.optBoolean("taskGoalAchieved")?"달성":"미달성"):"")+
+                "\n이 모델 실사용 "+(real[1]==0?"기록 없음":real[0]+"/"+real[1]+" 맞음")+(real[3]==0?"":" · 작업 성공 "+real[2]+"/"+real[3])+
                 "\n비용 "+(t.has("cost")?OpenRouterCatalog.dollars(t.optDouble("cost",0)):"미확인")).setNeutralButton("잘못된 판단으로 표시",(dialog,button) ->
                     store.intelligence.recordOutcome(t.optString("decisionId"),dev.jun.gyeot.core.Jsons.obj("userCorrection",true)))
                 .setPositiveButton("닫기",null).show());
@@ -243,6 +250,24 @@ final class DecisionCenterUi {
             default -> DecisionPhone.MODEL;
         };
     }
+    /** 대기 3 · 기능 확인 1 · 기초 2 · 작업별 1 · 평가 끝 2 · 검증 4 · 후보 2 (only the stages with something in them). */
+    static String stagesLine(Map<String,Integer> stages) {
+        Map<String,String> names=Map.of("queued","대기","capability","기능 확인","basic","기초","specialist","작업별","evaluated","평가 끝","verified","검증","candidate","후보");
+        List<String> parts=new ArrayList<>();
+        for(var e:stages.entrySet()) if(e.getValue()>0) parts.add(names.getOrDefault(e.getKey(),e.getKey())+" "+e.getValue());
+        return parts.isEmpty()?"아직 평가할 모델이 없어요":String.join(" · ",parts);
+    }
+    static String policyName(String policy) {
+        return switch(policy){
+            case "execute" -> "실행";
+            case "reobserve" -> "화면 다시 보기";
+            case "other_model" -> "다른 모델";
+            case "ask_user" -> "사용자 확인";
+            case "llm" -> "기존 AI로";
+            default -> policy;
+        };
+    }
+
     private String judgeName(String judge, String model) {
         if (DecisionRegistry.OPENROUTER.equals(judge)) {
             OpenRouterCatalog.Model m = store.openrouterModels.kept.byId(model);

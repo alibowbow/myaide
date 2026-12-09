@@ -309,7 +309,10 @@ public final class DecisionPhone {
             JSONObject response;
             // The screen as a picture too (DecisionPicture.camera: the phone's, null when it may not go), read just after the screen.
             String picture; try { picture = DecisionPicture.camera.get(); } catch (RuntimeException none) { picture = null; }
-            try { response = client.decide(request(goal, text, steps, screen, options, picture)); }
+            JSONObject asked = request(goal, text, steps, screen, options, picture);
+            // A screen read again for this step (DecisionPolicy.REOBSERVE): the router does not ask for a third look.
+            if (lookedAgain) asked.put(DecisionPolicy.REOBSERVED, true);
+            try { response = client.decide(asked); }
             catch (InterruptedException stop) { throw stop; }
             catch (Off off) {
                 // No decision model for this task (폰 조작 디시전 off, or its key gone): handed back at once with the screen.
@@ -328,6 +331,13 @@ public final class DecisionPhone {
                 return new PhoneAgent.Reply(arr(), report);
             }
             decisionId = response == null ? "" : response.optString("_decisionId");
+            // Close to sure but not sure enough for this model's record (DecisionPolicy): the screen is read once more first (it
+            // may still have been loading), the step asked again, before it is handed on.
+            if (response != null && "reobserve".equals(response.optString("_policy")) && !lookedAgain) {
+                lookedAgain = true;
+                log.accept("디시전 · 확신이 조금 부족해 화면을 다시 봄");
+                return call(obj("name", "phone_screen"), "read the screen again", obj());
+            }
             Move move = move(response, screen, text, options, goal, own(steps));
             lastChoice = move.option();
             log.accept("디시전 · " + (move.option().isEmpty() ? "?" : move.option()) + " · " + Math.round(move.confidence() * 100) + "% · " + (System.nanoTime() - started) / 1_000_000 + "ms"
@@ -342,11 +352,14 @@ public final class DecisionPhone {
                 handedBack = new HandBack(report, move.option(), move.confidence(), screen, ran(steps));
                 return new PhoneAgent.Reply(arr(), report);
             }
+            lookedAgain = false;
             if (move.option().startsWith("type_")) typed = true;
             if (move.option().equals("send") || move.option().equals("press_enter")) typed = false;
             return call(obj("name", "phone_action"), options.get(move.option()), move.action());
         }
         private boolean doneRefused;
+        /** The screen was read again for this step after a REOBSERVE (cleared once a move is asked for). */
+        private boolean lookedAgain;
         /** Whether the run's last word was that a "done" is not confirmed yet (no move asked for since). */
         private static boolean unverified(JSONArray input) {
             for (int i = input == null ? -1 : input.length() - 1; i >= 0; i--) {

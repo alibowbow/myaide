@@ -61,16 +61,41 @@ public record DecisionTaskContext(
                                 : questions.toString().getBytes(StandardCharsets.UTF_8).length)
                         + 64L
                         + 4096L * images;
+        // The deadline and the risk are the task kind's (DecisionTaskTypes): a spoken command waits less than a page to read.
+        DecisionTaskTypes.Kind kind = DecisionTaskTypes.of(type);
         return new DecisionTaskContext(
                 type,
                 capabilities,
                 images == 0 ? Set.of("text") : Set.of("text", "image"),
                 tokens,
                 choices,
-                type.equals("security_classification") || type.equals("prompt_injection_detection")
-                        ? "high"
-                        : "routine",
-                16000,
+                kind.risk(),
+                kind.deadlineMs(),
+                budget,
+                0,
+                "connected",
+                "",
+                preference,
+                images);
+    }
+
+    /**
+     * A decision of this type as it usually comes, for what the router would pick before a request exists (the Decision Center's
+     * ranking, a menu's model): tokens and images measured on this phone when there are some, else the task kind's.
+     */
+    public static DecisionTaskContext typical(
+            String type, long measuredTokens, int measuredImages, double budget, String preference) {
+        DecisionTaskTypes.Kind kind = DecisionTaskTypes.of(type);
+        long tokens = measuredTokens > 0 ? measuredTokens : kind.typicalTokens();
+        int images = measuredTokens > 0 ? Math.max(0, measuredImages) : kind.typicalImages();
+        return new DecisionTaskContext(
+                type,
+                Set.of("choice"),
+                images == 0 ? Set.of("text") : Set.of("text", "image"),
+                tokens + 4096L * images,
+                2,
+                kind.risk(),
+                kind.deadlineMs(),
                 budget,
                 0,
                 "connected",

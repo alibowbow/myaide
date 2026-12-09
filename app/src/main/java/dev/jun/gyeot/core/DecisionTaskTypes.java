@@ -1,0 +1,104 @@
+package dev.jun.gyeot.core;
+
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+
+/**
+ * What a kind of decision asks of whatever model takes it: how long the whole decision may take, how much is at stake, and the
+ * input it usually carries (for prices before a real request exists). Never which model: that is measured (AdaptiveDecisionRouter
+ * ranks on each model's evidence for the task). A task type not listed here is still a task type (the list is open): it gets the
+ * defaults, and its own evidence once trials or real outcomes name it.
+ *
+ * 준 (2026-12-09, "Decision Intelligence 2차"): every decision had a 16 s deadline and only the two security kinds were high risk,
+ * so a voice command could wait through three models, and the menu's prices were for a 64-token request.
+ */
+public final class DecisionTaskTypes {
+    private DecisionTaskTypes() {}
+
+    /** A task kind: its name for people, the group the Decision Center ranks it under, and its defaults. */
+    public record Kind(
+            String type,
+            String label,
+            String group,
+            long deadlineMs,
+            String risk,
+            long typicalTokens,
+            int typicalImages,
+            boolean screen) {}
+
+    public static final String ROUTINE = "routine", HIGH = "high";
+    /** The groups 준 asked the Decision Center to rank (음성 명령 · 폰유즈 · 브라우저유즈 · 금융 · 보안 · 정보 분류 · 검증). */
+    public static final String VOICE = "voice", PHONE = "phone", BROWSER = "browser", FINANCE = "finance",
+            SECURITY = "security", CLASSIFY = "classify", VERIFY = "verify", OTHER = "other";
+    public static final Map<String, String> GROUPS;
+
+    static {
+        Map<String, String> g = new LinkedHashMap<>();
+        g.put(VOICE, "음성 명령");
+        g.put(PHONE, "폰유즈");
+        g.put(BROWSER, "브라우저유즈");
+        g.put(FINANCE, "금융 판단");
+        g.put(SECURITY, "보안 판단");
+        g.put(CLASSIFY, "정보 분류");
+        g.put(VERIFY, "검증");
+        g.put(OTHER, "그 밖");
+        GROUPS = java.util.Collections.unmodifiableMap(g);
+    }
+
+    /** One spoken command: the user waits, so a second model is tried only while there is time for it. */
+    static final long INTERACTIVE_MS = 10_000;
+    static final long STEP_MS = 16_000, READING_MS = 20_000, LONG_MS = 30_000;
+
+    private static final Map<String, Kind> KNOWN = new LinkedHashMap<>();
+
+    private static void add(String type, String label, String group, long ms, String risk, long tokens, int images, boolean screen) {
+        KNOWN.put(type, new Kind(type, label, group, ms, risk, tokens, images, screen));
+    }
+
+    static {
+        add("voice_intent", "음성 명령", VOICE, INTERACTIVE_MS, ROUTINE, 2_500, 0, false);
+        add("app_selection", "앱 고르기", VOICE, INTERACTIVE_MS, ROUTINE, 1_500, 0, false);
+        add("native_action", "기기 동작", VOICE, INTERACTIVE_MS, ROUTINE, 1_200, 0, false);
+        add("phone_ui_action", "폰 화면 조작", PHONE, STEP_MS, ROUTINE, 3_500, 1, true);
+        add("phone_visual_understanding", "화면 그림 판단", PHONE, STEP_MS, ROUTINE, 3_500, 1, true);
+        add("error_recovery", "오류 복구", PHONE, STEP_MS, ROUTINE, 3_000, 1, true);
+        add("browser_navigation", "브라우저 이동", BROWSER, STEP_MS, ROUTINE, 4_000, 0, true);
+        add("browser_action", "브라우저 동작", BROWSER, STEP_MS, ROUTINE, 6_000, 1, true);
+        add("tool_selection", "도구 고르기", OTHER, STEP_MS, ROUTINE, 1_500, 0, false);
+        add("model_selection", "모델 고르기", OTHER, STEP_MS, ROUTINE, 1_500, 0, false);
+        add("reasoning_effort", "생각 깊이", OTHER, STEP_MS, ROUTINE, 1_500, 0, false);
+        add("task_verification", "작업 검증", VERIFY, STEP_MS, ROUTINE, 3_000, 0, false);
+        add("security_classification", "보안 분류", SECURITY, STEP_MS, HIGH, 2_000, 0, false);
+        add("prompt_injection_detection", "주입 지시 탐지", SECURITY, STEP_MS, HIGH, 3_000, 0, false);
+        add("news_classification", "뉴스 분류", CLASSIFY, READING_MS, ROUTINE, 4_000, 0, false);
+        add("information_extraction", "정보 추출", CLASSIFY, READING_MS, ROUTINE, 4_000, 0, false);
+        add("financial_classification", "금융 판단", FINANCE, READING_MS, ROUTINE, 4_000, 0, false);
+        add("long_context_decision", "긴 글 판단", CLASSIFY, LONG_MS, ROUTINE, 40_000, 0, false);
+        add("code_decision", "코드 판단", OTHER, LONG_MS, ROUTINE, 6_000, 0, false);
+    }
+
+    /** The kind of a task type: listed, or the defaults for a new one (named as it was given). */
+    public static Kind of(String type) {
+        Kind k = KNOWN.get(type);
+        if (k != null) return k;
+        String t = type == null || type.isBlank() ? "decision" : type;
+        return new Kind(t, t, OTHER, STEP_MS, ROUTINE, 2_000, 0, false);
+    }
+
+    /** Every listed task type, in the order above. */
+    public static List<String> known() {
+        return List.copyOf(KNOWN.keySet());
+    }
+
+    /** The listed task types of a group, in order. */
+    public static List<String> inGroup(String group) {
+        return KNOWN.values().stream().filter(k -> k.group().equals(group)).map(Kind::type).toList();
+    }
+
+    /** The group's first task type: what the Decision Center ranks the group by. */
+    public static String lead(String group) {
+        for (Kind k : KNOWN.values()) if (k.group().equals(group)) return k.type();
+        return "";
+    }
+}

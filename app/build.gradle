@@ -138,8 +138,9 @@ android {
         // 0.4.824: 카톡을 온 화면으로 쓸 때 엣지 패널·알림창이 덮어도 '톡' 손잡이가 남음 (0.4.823의 나눈 화면 고침도 이 판에 처음 나감)
         // 0.4.825: 톡 폰유즈가 보이는 사진과 질문을 함께 읽어 답장 문구를 작성함.
         // 0.4.827: 폴드 대화창 선택, 직접 영역 판독, 내용에 맞춘 톡 폰유즈 패널.
-        versionCode 863
-        versionName '0.4.838'
+        // 0.4.839: 디시전 2차 고도화: 작업 유형별 마감·위험, 실사용 결과 장부, 보정 확신에 따른 다음 행동, 평가 7단계·평가셋 v2, 작업별 1순위 보기.
+        versionCode 864
+        versionName '0.4.839'
     }
     // The APK the phone installs is built from this type and re-signed with the pinned key (tools/build.py): never debuggable,
     // so a computer with USB debugging cannot run-as the app's files, attach a debugger to its keys or feed GeckoView a config

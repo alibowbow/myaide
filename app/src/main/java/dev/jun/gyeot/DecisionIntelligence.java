@@ -29,6 +29,12 @@ final class DecisionIntelligence {
     private final LinkedHashMap<String, JSONObject> traces = new LinkedHashMap<>();
     private final java.util.Map<String, Double> taskSpend = new java.util.WeakHashMap<>();
     private final DecisionEvaluationQueue queue;
+    /**
+     * Real outcomes, kept apart from the traces (those keep only the last TRACE_LIMIT decisions for the Decision Center): one row
+     * per model build and task type, {right, total, r0..r4, n0..n4, tw, tt} — verified decisions, their confidence bins, and
+     * whole tasks that ended (tw achieved of tt). A decision is counted once; a later correction moves it, never adds it again.
+     */
+    private final JSONObject outcomes;
     private DecisionTrials trials;
     private static final int TRACE_LIMIT = 256;
     private static final Set<String> CHOICE = Set.of("choice");
@@ -54,6 +60,97 @@ final class DecisionIntelligence {
         } catch (Exception unreadable) {
             /* Older diagnostic history is optional. */
         }
+        JSONObject kept;
+        try {
+            kept = new JSONObject(state.getString("outcomes", "{}"));
+        } catch (Exception damaged) {
+            kept = obj();
+        }
+        outcomes = kept;
+        // Traces judged before the ledger existed (0.4.820~0.4.837): folded in once, so nothing measured is lost.
+        boolean folded = false;
+        for (var t : traces.values())
+            if (t.opt("verified") instanceof Boolean v && !t.has("counted")) {
+                count(t, null, v);
+                folded = true;
+            }
+        if (folded) saveLedger();
+    }
+
+    private static String ledgerKey(String canonical, String revision, String task) {
+        return canonical + "\u001f" + revision + "\u001f" + task;
+    }
+
+    private JSONObject ledgerRow(JSONObject t) {
+        String key = ledgerKey(t.optString("canonical"), t.optString("revision"), t.optString("taskType"));
+        JSONObject row = outcomes.optJSONObject(key);
+        if (row == null) {
+            row = obj();
+            put(outcomes, key, row);
+        }
+        return row;
+    }
+
+    private static void bump(JSONObject o, String k, long by) {
+        put(o, k, Math.max(0, o.optLong(k) + by));
+    }
+
+    /** One decision's verification into the ledger: new (before null), or moved by a correction (before the other way). */
+    private void count(JSONObject t, Boolean before, boolean after) {
+        if (before != null && before == after) return;
+        JSONObject row = ledgerRow(t);
+        double raw = t.optDouble("confidence", Double.NaN);
+        String bin = Double.isFinite(raw) ? String.valueOf(Math.max(0, Math.min(4, (int) (raw * 5)))) : "";
+        if (before == null) {
+            bump(row, "total", 1);
+            if (!bin.isEmpty()) bump(row, "n" + bin, 1);
+        }
+        int moved = before == null ? (after ? 1 : 0) : after ? 1 : -1;
+        bump(row, "right", moved);
+        if (!bin.isEmpty()) bump(row, "r" + bin, moved);
+        put(row, "at", System.currentTimeMillis());
+        put(t, "counted", after);
+    }
+
+    /**
+     * A task ended (its goal achieved or not): once for each model build and task type that decided in it. Decisions whose own
+     * check is still unknown are not marked right or wrong by it (a good step in a failed task stays unknown).
+     */
+    private void taskEnded(String taskId, boolean achieved) {
+        if (taskId == null || taskId.isBlank()) return;
+        Set<String> once = new HashSet<>();
+        for (var t : traces.values()) {
+            if (!taskId.equals(t.optString("taskId")) || t.has("taskCounted")) continue;
+            if (!"answered".equals(t.optString("response"))) continue;
+            put(t, "taskCounted", achieved);
+            put(t, "taskGoalAchieved", achieved);
+            String key = ledgerKey(t.optString("canonical"), t.optString("revision"), t.optString("taskType"));
+            if (!once.add(key)) continue;
+            JSONObject row = ledgerRow(t);
+            bump(row, "tt", 1);
+            if (achieved) bump(row, "tw", 1);
+            put(row, "at", System.currentTimeMillis());
+        }
+    }
+
+    private void saveLedger() {
+        state.edit().putString("outcomes", outcomes.toString()).apply();
+    }
+
+    /** Verified decisions and ended tasks of one model (all its builds and tasks): {right, total, taskWins, taskTotal}. */
+    synchronized int[] realRecord(String canonical) {
+        int[] r = new int[4];
+        String prefix = canonical + "\u001f";
+        for (var it = outcomes.keys(); it.hasNext(); ) {
+            String key = it.next();
+            if (!key.startsWith(prefix)) continue;
+            JSONObject row = outcomes.optJSONObject(key);
+            r[0] += row.optInt("right");
+            r[1] += row.optInt("total");
+            r[2] += row.optInt("tw");
+            r[3] += row.optInt("tt");
+        }
+        return r;
     }
 
     double limit(String key, double fallback) {
@@ -169,7 +266,7 @@ final class DecisionIntelligence {
                             m.context(),
                             m.prices(),
                             m.free(),
-                            m.free() && info != null ? info.freeRemaining() : -1,
+                            m.free() ? freeLeft(info) : -1,
                             info == null ? Double.NaN : info.remaining());
             groups.computeIfAbsent(canonical, k -> new ArrayList<>()).add(e);
         }
@@ -225,7 +322,7 @@ final class DecisionIntelligence {
                 for (var it = samples.keys(); it.hasNext(); ) {
                     String task = it.next();
                     var v = samples.optJSONObject(task);
-                    var c = counts.computeIfAbsent(task, k -> new int[4]);
+                    var c = counts.computeIfAbsent(task, k -> new int[6]);
                     // One dataset across transports: duplicate runs cannot multiply verification
                     // evidence.
                     if (v.optInt("total") > c[1]) {
@@ -245,32 +342,32 @@ final class DecisionIntelligence {
         }
         Set<String> revisions = new HashSet<>();
         for (var e : paths) revisions.add(e.revision());
-        for (var t : traces.values())
-            if (canonical.equals(t.optString("canonical"))
-                    && revisions.contains(t.optString("revision"))) {
-                if (!(t.opt("verified") instanceof Boolean)) continue;
-                var c = counts.computeIfAbsent(t.optString("taskType"), k -> new int[4]);
-                c[3]++;
-                if (t.optBoolean("verified")) c[2]++;
-                sources.add("verified action");
-                at = Math.max(at, t.optLong("at"));
-                var b =
-                        bins.computeIfAbsent(
-                                t.optString("taskType"),
-                                k -> new Calibration(new int[5], new int[5]));
-                double raw = t.optDouble("confidence", Double.NaN);
-                if (Double.isFinite(raw)) {
-                    int i = Math.max(0, Math.min(4, (int) (raw * 5)));
-                    b.totals()[i]++;
-                    if (t.optBoolean("verified")) b.correct()[i]++;
-                }
+        // Real outcomes from the ledger (kept past the last TRACE_LIMIT traces), for the builds this model is served as now.
+        for (var it = outcomes.keys(); it.hasNext(); ) {
+            String[] k = it.next().split("\u001f", 3);
+            if (k.length < 3 || !canonical.equals(k[0]) || !revisions.contains(k[1])) continue;
+            var row = outcomes.optJSONObject(String.join("\u001f", k));
+            var c = counts.computeIfAbsent(k[2], x -> new int[6]);
+            if (c.length < 6) continue;
+            c[2] += row.optInt("right");
+            c[3] += row.optInt("total");
+            c[4] += row.optInt("tw");
+            c[5] += row.optInt("tt");
+            if (row.optInt("total") > 0) sources.add("verified action");
+            if (row.optInt("tt") > 0) sources.add("task outcome");
+            at = Math.max(at, row.optLong("at"));
+            var b = bins.computeIfAbsent(k[2], x -> new Calibration(new int[5], new int[5]));
+            for (int i = 0; i < 5; i++) {
+                b.totals()[i] += row.optInt("n" + i);
+                b.correct()[i] += row.optInt("r" + i);
             }
+        }
         Map<String, Measure> scores = new HashMap<>();
         Map<String, Double> reliabilities = new HashMap<>();
         Map<String, Long> latency = new HashMap<>();
         counts.forEach(
                 (k, c) -> {
-                    var v = new Measure(c[0], c[1], c[2], c[3]);
+                    var v = new Measure(c[0], c[1], c[2], c[3], c[4], c[5]);
                     scores.put(k, v);
                     reliabilities.put(k, v.score());
                 });
@@ -345,11 +442,7 @@ final class DecisionIntelligence {
 
     DecisionRegistry.Pick openRouterPick(String mode, String type) {
         var routes =
-                routes(
-                        DecisionTaskContext.from(
-                                type, obj(), freeOnly() ? 0 : Double.POSITIVE_INFINITY, ""),
-                        OR,
-                        mode);
+                routes(typicalTask(type, freeOnly() ? 0 : Double.POSITIVE_INFINITY), OR, mode);
         if (routes.isEmpty())
             return new DecisionRegistry.Pick(
                     null,
@@ -361,9 +454,7 @@ final class DecisionIntelligence {
     }
 
     List<AdaptiveDecisionRouter.Route> preview(String taskType) {
-        return routes(
-                DecisionTaskContext.from(taskType, obj(), budget(DecisionChoice.AUTO), ""),
-                DecisionChoice.AUTO);
+        return routes(typicalTask(taskType, budget(DecisionChoice.AUTO)), DecisionChoice.AUTO);
     }
 
     DecisionPhone.Client client(
@@ -380,8 +471,11 @@ final class DecisionIntelligence {
                         taskType.equals("phone_ui_action") && DecisionPicture.has(body)
                                 ? "phone_visual_understanding"
                                 : taskType;
+                // The caller's mark that this screen was read again for the same step: kept here, never sent to a model.
+                boolean again = body.optBoolean(REOBSERVED);
+                body.remove(REOBSERVED);
                 var task = DecisionTaskContext.from(type, body, budget(choice), preference);
-                return dispatch(task, choice, body, surface, where, cancel, taskId);
+                return dispatch(task, choice, body, surface, where, cancel, taskId, again);
             }
 
             public void outcome(String id, JSONObject receipt) {
@@ -448,6 +542,9 @@ final class DecisionIntelligence {
         };
     }
 
+    /** A request's mark (DecisionPhone.Model) that its screen was read again for this step: taken off before any transport. */
+    static final String REOBSERVED = DecisionPolicy.REOBSERVED;
+
     JSONObject dispatch(
             DecisionTaskContext task,
             String choice,
@@ -456,6 +553,19 @@ final class DecisionIntelligence {
             String where,
             AtomicReference<Runnable> cancel,
             String taskId)
+            throws Exception {
+        return dispatch(task, choice, body, surface, where, cancel, taskId, false);
+    }
+
+    JSONObject dispatch(
+            DecisionTaskContext task,
+            String choice,
+            JSONObject body,
+            String surface,
+            String where,
+            AtomicReference<Runnable> cancel,
+            String taskId,
+            boolean reobserved)
             throws Exception {
         if (cancel != null && cancel.get() == RequestAbort.STOPPED)
             throw new CancellationException();
@@ -468,7 +578,7 @@ final class DecisionIntelligence {
                 };
         if (!RequestAbort.register(cancel, stop)) throw new CancellationException();
         try {
-            return attempts(task, choice, body, surface, where, taskId, network, stopped);
+            return attempts(task, choice, body, surface, where, taskId, network, stopped, reobserved);
         } finally {
             if (cancel != null) cancel.compareAndSet(stop, null);
         }
@@ -482,7 +592,8 @@ final class DecisionIntelligence {
             String where,
             String taskId,
             AtomicReference<Runnable> network,
-            java.util.concurrent.atomic.AtomicBoolean stopped)
+            java.util.concurrent.atomic.AtomicBoolean stopped,
+            boolean reobserved)
             throws Exception {
         long started = android.os.SystemClock.elapsedRealtime();
         var routes = routes(task, choice);
@@ -497,11 +608,9 @@ final class DecisionIntelligence {
             if (stopped.get()) throw new CancellationException();
             if (Thread.currentThread().isInterrupted()) throw new InterruptedException();
             if (refusedAccounts.contains(e.provider())) continue;
-            if (attempts >= 3
-                    || android.os.SystemClock.elapsedRealtime()
-                                    - started
-                                    + GeminiDecisions.TIMEOUT_MS
-                            > task.deadlineMs()) break;
+            // The first route always; a later one only while the task's deadline (DecisionTaskTypes) leaves its usual time.
+            long spent = android.os.SystemClock.elapsedRealtime() - started;
+            if (attempts >= 3 || attempts > 0 && spent + expected(route, task) > task.deadlineMs()) break;
             if (e.provider().equals(OR)) {
                 var current = store.openrouterModels.kept.byId(e.id());
                 if (current == null
@@ -539,6 +648,14 @@ final class DecisionIntelligence {
                             new org.json.JSONArray(alternatives),
                             "retryCount",
                             attempts++,
+                            "deadlineMs",
+                            task.deadlineMs(),
+                            "risk",
+                            task.riskLevel(),
+                            "inputTokens",
+                            task.contextLength() - 4096L * task.images(),
+                            "images",
+                            task.images(),
                             "at",
                             System.currentTimeMillis());
             long before = android.os.SystemClock.elapsedRealtime();
@@ -589,20 +706,43 @@ final class DecisionIntelligence {
                             put(a, "confidence", calibration.apply(a.optDouble("confidence", 0)));
                     }
                 put(trace, "response", "answered");
-                if (Double.isFinite(confidence)
-                        && calibration != null
-                        && calibration.apply(confidence) < DecisionPhone.CONFIDENT
-                        && attempts < routes.size()
-                        && attempts < 3) {
-                    put(trace, "response", "reobserve");
+                // What to do with it, from this model's measured record for this task (DecisionPolicy), not one threshold for all.
+                boolean more =
+                        attempts < routes.size()
+                                && attempts < 3
+                                && android.os.SystemClock.elapsedRealtime() - started + GeminiDecisions.TIMEOUT_MS
+                                        <= task.deadlineMs();
+                var verdict =
+                        DecisionPolicy.next(
+                                confidence,
+                                calibration,
+                                task.riskLevel(),
+                                more,
+                                DecisionTaskTypes.of(task.taskType()).screen(),
+                                reobserved);
+                put(trace, "policy", verdict.key());
+                put(trace, "policyWhy", verdict.why());
+                if (Double.isFinite(verdict.calibrated())) put(trace, "calibrated", verdict.calibrated());
+                if (verdict.next() == DecisionPolicy.Next.OTHER_MODEL) {
+                    put(trace, "response", "escalated");
                     saveTrace(trace);
                     recovered(e);
                     continue;
                 }
+                if (verdict.next() == DecisionPolicy.Next.ASK_USER)
+                    // A high-risk answer the model was not sure enough of goes to the user, never done on its word: no caller
+                    // may read any of its answers as sure. (LLM needs nothing more: the move's share is already under the
+                    // routine threshold, calibrated, and a caller's own second question, such as 음성조작's heard, stays its own.)
+                    for (var it = answers.keys(); it.hasNext(); ) {
+                        var a = answers.optJSONObject(it.next());
+                        if (a != null && a.optDouble("confidence", 0) >= DecisionPhone.CONFIDENT)
+                            put(a, "confidence", Math.nextDown(DecisionPhone.CONFIDENT));
+                    }
                 if (attempts > 1) put(trace, "recoveryResult", "answered");
                 saveTrace(trace);
                 put(answer, "_decisionId", id);
                 put(answer, "_model", e.id());
+                put(answer, "_policy", verdict.key());
                 recovered(e);
                 return answer;
             } catch (CancellationException | InterruptedException cancelled) {
@@ -621,6 +761,32 @@ final class DecisionIntelligence {
         }
         if (lastFailure != null) throw lastFailure;
         throw new DecisionPhone.Off("현재 작업의 권한·예산·검증 조건을 만족하는 디시전 응답이 없어요");
+    }
+
+    /**
+     * How long a route usually takes for this task: what this phone measured (with room), else the Decisions timeout. A second
+     * or third route is tried only while the task's deadline leaves this much.
+     */
+    private static long expected(AdaptiveDecisionRouter.Route route, DecisionTaskContext task) {
+        long measured = route.model().taskSpecificLatency().getOrDefault(task.taskType(), -1L);
+        return measured > 0 ? Math.min(GeminiDecisions.TIMEOUT_MS, measured * 3 / 2) : GeminiDecisions.TIMEOUT_MS;
+    }
+
+    /** The input a task type's decisions carried on this phone lately: {tokens, images}, {0, 0} with none. */
+    synchronized long[] typical(String taskType) {
+        long tokens = 0, images = 0, n = 0;
+        for (var t : traces.values())
+            if (taskType.equals(t.optString("taskType")) && t.has("inputTokens")) {
+                tokens += t.optLong("inputTokens");
+                images += t.optLong("images");
+                n++;
+            }
+        return n == 0 ? new long[] {0, 0} : new long[] {tokens / n, Math.round((double) images / n)};
+    }
+
+    private DecisionTaskContext typicalTask(String taskType, double budget) {
+        long[] seen = typical(taskType);
+        return DecisionTaskContext.typical(taskType, seen[0], (int) seen[1], budget, "");
     }
 
     private static String safeAction(String choice) {
@@ -678,7 +844,21 @@ final class DecisionIntelligence {
                 t,
                 "verificationResult",
                 t.has("verified") ? t.optBoolean("verified") ? "passed" : "failed" : "unknown");
+        // Into the ledger once (a correction moves it): an answered request is not a right decision until checked.
+        if (t.opt("verified") instanceof Boolean after)
+            count(t, t.opt("counted") instanceof Boolean b ? b : null, after);
+        if (receipt.opt("goalAchieved") instanceof Boolean achieved)
+            taskEnded(t.optString("taskId"), achieved);
+        saveLedger();
         saveTrace(t);
+    }
+
+    /** A task that ended with no decision of its own to mark (a browser task's last check): its decisions' models get it. */
+    synchronized void recordTaskOutcome(String taskId, boolean achieved) {
+        taskEnded(taskId, achieved);
+        saveLedger();
+        store.decisionLog.version++;
+        store.changed();
     }
 
     private void failed(Endpoint e, Exception failure) {
@@ -723,7 +903,8 @@ final class DecisionIntelligence {
             return null;
         if (freeOnly() && !e.free()) return null;
         String today = day();
-        if (evaluation && e.free() && state.getLong("benchCalls:" + today, 0) >= 30) return null;
+        boolean counted = e.provider().equals(OR) && e.free() && e.quota() >= 0;
+        if (evaluation && e.free() && !counted && state.getLong("benchCalls:" + today, 0) >= FREE_EVAL_UNKNOWN) return null;
         if (!e.free() && !evaluation && budget(choice) == 0) return null;
         var edit = state.edit();
         String accountWindow = "";
@@ -734,10 +915,11 @@ final class DecisionIntelligence {
                     || current.gone()
                     || !matchesCatalog(e, current)
                     || !current.prices().equals(e.prices())) return null;
-            accountWindow = "account:" + store.openrouter.lastSnapshot;
+            accountWindow = accountWindow();
             if (e.free() && e.quota() >= 0) {
                 long used = state.getLong(accountWindow + ":free", 0);
-                if (used >= e.quota()) return null;
+                // Evaluation goes as far as the key's own free count allows, less what real decisions keep.
+                if (used >= e.quota() - (evaluation ? FREE_KEEP : 0)) return null;
                 edit.putLong(accountWindow + ":free", used + 1);
             }
             if (!e.free() && e.balance() >= 0) {
@@ -841,6 +1023,31 @@ final class DecisionIntelligence {
 
     private boolean evaluating;
 
+    /** Of the key's free requests a day, what evaluation leaves to real decisions (a 50-a-day key: 30 to evaluate, 20 to use). */
+    static final int FREE_KEEP = 20;
+    /** Free evaluation calls a day when OpenRouter has not said how many the key has (an old key read, a direct free path). */
+    static final int FREE_EVAL_UNKNOWN = 30;
+
+    /**
+     * Free requests the key has left today: OpenRouter's own count when it was read today (UTC, when its count starts again), its
+     * daily limit when it was read on an earlier day, -1 when it does not say. The sync reads the key again (free) every 6 hours.
+     */
+    private long freeLeft(OpenRouterKey.Info info) {
+        if (info == null) return -1;
+        return snapshotToday() ? info.freeRemaining() : info.freeLimit();
+    }
+
+    private boolean snapshotToday() {
+        long at = store.openrouter.lastSnapshot;
+        return at > 0
+                && LocalDate.ofInstant(java.time.Instant.ofEpochMilli(at), ZoneOffset.UTC).toString().equals(day());
+    }
+
+    /** The counter of what this phone spent since the key was last read: from that read when it was today, else from today. */
+    private String accountWindow() {
+        return snapshotToday() ? "account:" + store.openrouter.lastSnapshot : "account:day:" + day();
+    }
+
     void evaluate() throws Exception {
         synchronized (this) {
             if (evaluating) return;
@@ -889,16 +1096,28 @@ final class DecisionIntelligence {
                     cursor = row.optInt("cursor");
                 }
                 if (cursor >= trials.size() || e.retryAt() > System.currentTimeMillis()) continue;
+                // 기능 확인: what this endpoint can be asked at all, once per build, before its first trial.
+                boolean checked;
+                synchronized (this) {
+                    checked = queue.checked(e.key());
+                }
+                if (!checked) {
+                    List<String> can = new ArrayList<>(), cannot = new ArrayList<>();
+                    for (String type : trials.tasks()) {
+                        var one = trials.first(type);
+                        if (one == null) continue;
+                        (capable(e, one) ? can : cannot).add(type);
+                    }
+                    synchronized (this) {
+                        if (queue.row(e.key()) == null) continue;
+                        queue.capability(e.key(), can, cannot);
+                        checkpoint();
+                    }
+                }
                 var trial = trials.get(cursor);
                 var task =
                         DecisionTaskContext.from(trial.task(), trial.request(), limit(EVAL, 0), "");
-                boolean capable =
-                        e.types().containsAll(task.requiredCapabilities())
-                                && e.modalities().containsAll(task.requiredModalities())
-                                && (e.context() == 0
-                                        ? !trial.task().equals("long_context_decision")
-                                        : e.context() >= task.contextLength());
-                if (capable) {
+                if (capable(e, trial)) {
                     var estimate = e.estimate(task);
                     var charge = reserve(e, estimate, true, DecisionChoice.AUTO);
                     if (charge == null) continue;
@@ -938,17 +1157,35 @@ final class DecisionIntelligence {
                 }
                 synchronized (this) {
                     if (!currentTrial(e, cursor)) continue;
+                    // 기초 평가 (the screens and every task's first item) → 작업별 평가 → 검증 완료 / 실사용 후보.
                     queue.advance(
                             e.key(),
                             cursor + 1,
                             cursor + 1 == trials.size()
-                                    ? "complete"
-                                    : cursor < 9 ? "basic" : "specialist");
+                                    ? queue.finalStage(e.key())
+                                    : cursor + 1 < trials.basicEnd()
+                                            ? DecisionEvaluationQueue.BASIC
+                                            : DecisionEvaluationQueue.SPECIALIST);
                     checkpoint();
                     advanced = true;
                 }
             }
         } while (advanced && quota > 0);
+    }
+
+    /** Whether an endpoint can be asked a trial: its kind of answer, its modalities (pictures) and its context. */
+    private static boolean capable(Endpoint e, DecisionTrials.Trial trial) {
+        var task = DecisionTaskContext.from(trial.task(), trial.request(), 0, "");
+        return e.types().containsAll(task.requiredCapabilities())
+                && e.modalities().containsAll(task.requiredModalities())
+                && (e.context() == 0
+                        ? !trial.task().equals("long_context_decision")
+                        : e.context() >= task.contextLength());
+    }
+
+    /** How many endpoints stand at each evaluation stage (DecisionEvaluationQueue.STAGES). */
+    synchronized Map<String, Integer> stages() {
+        return queue.stages();
     }
 
     private boolean currentTrial(Endpoint e, int cursor) {
@@ -980,7 +1217,8 @@ final class DecisionIntelligence {
                     r.confidence(),
                     r.ms(),
                     System.currentTimeMillis());
-        if (row.optInt("cursor") < results.size()) queue.advance(key, results.size(), "specialist");
+        if (row.optInt("cursor") < results.size())
+            queue.advance(key, results.size(), DecisionEvaluationQueue.BASIC);
         checkpoint();
     }
 }

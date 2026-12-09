@@ -77,7 +77,13 @@ public final class AdaptiveDecisionRouter {
                                         + " · 실사용 검증 "
                                         + evidence.realCorrect()
                                         + "/"
-                                        + evidence.realTotal();
+                                        + evidence.realTotal()
+                                        + (evidence.taskTotal() > 0
+                                                ? " · 작업 성공 "
+                                                        + evidence.taskWins()
+                                                        + "/"
+                                                        + evidence.taskTotal()
+                                                : "");
                 paths.add(new Route(model, e, cost, quality, reason));
             }
             if (paths.isEmpty()) continue;

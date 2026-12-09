@@ -1512,6 +1512,10 @@ final class BrowserAgent {
             "reason", finalState.reasonCode(), "mutation_unresolved", engine.valid(lease) ? engine.mutationUnresolved(lease) : JSONObject.NULL));
         if (engine.valid(lease)) engine.recordTaskLiveness(lease, beforeStop.phase().name().toLowerCase(java.util.Locale.ROOT), finalState.reasonCode());
         finished = true;
+        // The whole task's end, for the decision models that picked its steps (a stop by the user, or a step waiting on the user,
+        // says nothing about them): DecisionIntelligence's task success per model and task type.
+        if (!engineCancelled && !value.optBoolean("cancelled") && !value.optBoolean("requires_user"))
+            store.intelligence.recordTaskOutcome(decisionTaskId, value.optBoolean("ok"));
         if (ownerQuestion != null) { OwnerAsk.cancel(ownerQuestion); ownerQuestion = null; }
         endLiveWait();
         if (progressTimeout != null) engine.main.removeCallbacks(progressTimeout);

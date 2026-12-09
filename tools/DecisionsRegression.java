@@ -31,6 +31,8 @@ public final class DecisionsRegression {
         judges();
         pictures();
         heard();
+        policy();
+        taskTypes();
         System.out.println("DecisionsRegression: " + checks + " checks passed");
     }
 
@@ -372,5 +374,53 @@ public final class DecisionsRegression {
         VoiceDecision.Options wide = VoiceDecision.options("버튼3 눌러 줘", many, new JSONObject().put("snapshot_id", "s").put("elements", elements), List.of());
         long taps = wide.criteria().keySet().stream().filter(k -> k.startsWith("tap_")).count(), apps = wide.criteria().keySet().stream().filter(k -> k.startsWith("open_")).count();
         check(taps == VoiceDecision.TAPS && apps > 45 && wide.criteria().size() <= DecisionPhone.OPTIONS, "taps " + taps + ", apps " + apps + ", all " + wide.criteria().size());
+    }
+
+    /**
+     * DecisionPolicy (준, 2026-12-09 2차 고도화 P1-8): one model's 80% is not another's. Its share is read through its calibration
+     * for the task, and the next step follows from that, the task's risk and what is left: execute, another model, the screen once
+     * more, the caller's language model, or the user. Never raised by a record, never done on a model's word when high-risk.
+     */
+    private static void policy() {
+        var none = (ModelIntelligenceProfile.Calibration) null;
+        // Its record says its sure answers (bin 4) are right 1 time in 5: 0.93 reads as (1+1)/(5+2).
+        var poor = new ModelIntelligenceProfile.Calibration(new int[] {0, 0, 0, 0, 1}, new int[] {0, 0, 0, 0, 5});
+        var good = new ModelIntelligenceProfile.Calibration(new int[] {0, 0, 0, 0, 19}, new int[] {0, 0, 0, 0, 20});
+        String R = DecisionTaskTypes.ROUTINE, H = DecisionTaskTypes.HIGH;
+        check(DecisionPolicy.next(.93, none, R, false, false, false).next() == DecisionPolicy.Next.EXECUTE, "no record: its word at 0.55");
+        check(DecisionPolicy.next(.93, good, R, false, false, false).next() == DecisionPolicy.Next.EXECUTE, "a record that holds: execute");
+        check(DecisionPolicy.next(.93, good, R, false, false, false).calibrated() <= .93, "a record never raises a share");
+        check(DecisionPolicy.next(.93, poor, R, true, true, false).next() == DecisionPolicy.Next.OTHER_MODEL, "claimed, not backed, another left: another model");
+        check(DecisionPolicy.next(.93, poor, R, false, true, false).next() == DecisionPolicy.Next.REOBSERVE, "none left, a screen: look again");
+        check(DecisionPolicy.next(.93, poor, R, false, true, true).next() == DecisionPolicy.Next.LLM, "looked again already: the language model");
+        check(DecisionPolicy.next(.93, poor, R, false, false, false).next() == DecisionPolicy.Next.LLM, "not a screen: the language model");
+        check(DecisionPolicy.next(.93, poor, H, false, false, false).next() == DecisionPolicy.Next.ASK_USER, "high-risk not backed: the user");
+        check(DecisionPolicy.next(.7, none, H, true, false, false).next() == DecisionPolicy.Next.ASK_USER, "high-risk at 0.7 (needs 0.8): the user");
+        check(DecisionPolicy.next(.85, none, H, false, false, false).next() == DecisionPolicy.Next.EXECUTE, "high-risk at 0.85: execute");
+        check(DecisionPolicy.next(.45, none, R, true, true, false).next() == DecisionPolicy.Next.REOBSERVE, "a screen step close under: look again");
+        check(DecisionPolicy.next(.2, none, R, true, true, false).next() == DecisionPolicy.Next.LLM, "far under: no second look");
+        check(DecisionPolicy.next(.45, none, H, true, true, false).next() == DecisionPolicy.Next.ASK_USER, "a high-risk screen step is never looked at for a yes");
+        check(DecisionPolicy.next(Double.NaN, none, R, true, true, false).next() == DecisionPolicy.Next.EXECUTE, "no share: the caller's rules as before");
+        check(DecisionPolicy.threshold(R) == DecisionPhone.CONFIDENT && DecisionPolicy.threshold(H) == DecisionPolicy.HIGH_RISK, "thresholds");
+        check("other_model".equals(DecisionPolicy.next(.93, poor, R, true, true, false).key()), "its key for the trace");
+    }
+
+    /** DecisionTaskTypes: each task's deadline, risk and usual size; an unknown type still has them (extensible). */
+    private static void taskTypes() {
+        check(DecisionTaskTypes.known().size() >= 18, "the eighteen named task types: " + DecisionTaskTypes.known().size());
+        for (String t : java.util.List.of("voice_intent", "app_selection", "native_action", "phone_ui_action", "phone_visual_understanding",
+                "browser_navigation", "browser_action", "tool_selection", "model_selection", "task_verification", "error_recovery",
+                "security_classification", "prompt_injection_detection", "news_classification", "financial_classification",
+                "information_extraction", "long_context_decision", "code_decision"))
+            check(DecisionTaskTypes.known().contains(t), "named: " + t);
+        check(DecisionTaskTypes.of("voice_intent").deadlineMs() < DecisionTaskTypes.of("phone_ui_action").deadlineMs(), "a voice command is quicker than a screen step");
+        check(DecisionTaskTypes.of("long_context_decision").deadlineMs() > DecisionTaskTypes.of("phone_ui_action").deadlineMs(), "a long read has longer");
+        check(DecisionTaskTypes.HIGH.equals(DecisionTaskTypes.of("security_classification").risk()), "security is high-risk");
+        check(DecisionTaskTypes.HIGH.equals(DecisionTaskTypes.of("prompt_injection_detection").risk()), "injection is high-risk");
+        check(DecisionTaskTypes.of("phone_ui_action").screen() && !DecisionTaskTypes.of("news_classification").screen(), "screen tasks");
+        var unknown = DecisionTaskTypes.of("a_task_named_later");
+        check(unknown.deadlineMs() > 0 && DecisionTaskTypes.ROUTINE.equals(unknown.risk()), "an unknown task gets defaults: " + unknown);
+        var ctx = DecisionTaskContext.typical("phone_ui_action", 3500, 1, 1, "");
+        check(ctx.requiredModalities().contains("image") && ctx.contextLength() >= 3500 + 4096, "a usual screen step's size, with its picture: " + ctx.contextLength());
     }
 }
