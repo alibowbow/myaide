@@ -164,4 +164,22 @@ public class KakaoPhoneTests {
         assertEquals(old.goal(),saved.get(0).goal()); KakaoRecipes.delete(context,saved.get(0));
         assertTrue(KakaoRecipes.list(context).isEmpty());
     }
+
+    @Test public void implicitPhotoQuestionsDraftsAndSendsTakeDifferentPaths() throws Exception {
+        var read=dev.jun.gyeot.core.KakaoLook.Task.READ;
+        var draft=dev.jun.gyeot.core.KakaoLook.Task.DRAFT;
+        var reply=dev.jun.gyeot.core.KakaoLook.Task.REPLY;
+        var control=dev.jun.gyeot.core.KakaoLook.Task.CONTROL;
+        assertEquals(read, dev.jun.gyeot.core.KakaoLook.task("이거 어때보여?", ""));
+        assertEquals(draft, dev.jun.gyeot.core.KakaoLook.task("마지막 질문에 뭐라고 답장하면 좋을까?", ""));
+        assertEquals(draft, dev.jun.gyeot.core.KakaoLook.task("사진 보고 답장 초안만. 보내지 마", ""));
+        assertEquals(reply, dev.jun.gyeot.core.KakaoLook.task("‘이거 어때보여?’에 답장해 줘",""));
+        assertEquals(control, dev.jun.gyeot.core.KakaoLook.task("‘좋아’라고 답장해 줘", ""));
+        assertEquals(control, dev.jun.gyeot.core.KakaoLook.task("마지막 질문에 답장해 줘","정해 둔 문구"));
+        assertEquals(control, dev.jun.gyeot.core.KakaoLook.task("이 사진 저장해 줘",""));
+        assertFalse(KakaoVisualTask.answer("{\"status\":\"unclear\",\"text\":\"사진이 가려졌어요.\"}").ready());
+        assertThrows(org.json.JSONException.class,()->KakaoVisualTask.answer("{\"text\":\"전송해요\"}"));
+        assertFalse(KakaoModels.readsImages(WorkBook.CHATGPT,"text-test",
+            arr(obj("id","text-test","input_modalities",arr("text")))));
+    }
 }

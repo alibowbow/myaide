@@ -126,7 +126,7 @@ final class KakaoDeskTools {
         catch (IllegalArgumentException changed) { return Brain.MODEL; }
     }
     static void goal(PhoneService service, AppStore store, Brain brain, boolean handoff, KakaoModels.Route route, String goal,
-                     String message, java.util.function.BooleanSupplier active, AtomicReference<Runnable> abort,
+                     String message, KakaoChatScreen.Page origin, java.util.function.BooleanSupplier active, AtomicReference<Runnable> abort,
                      java.util.function.IntConsumer progress, Runnable transferred, java.util.function.BiConsumer<Boolean,String> done) {
         Lease lease;
         try { lease=begin(service,store); }
@@ -143,10 +143,17 @@ final class KakaoDeskTools {
             try (var watch=PhoneService.gate.watch(lease.task().ticket,() -> {
                     Runnable cancel=abort.getAndSet(null); if (cancel!=null) cancel.run();
                 }); var model=controller(store,brain,handoff,route,goal,message,guard,abort,()->MAIN.post(transferred))) {
+                if (origin!=null && !KakaoDeskPhoto.sameContent(origin,KakaoChatScreen.page(service)))
+                    throw new IllegalStateException("답장을 준비한 대화가 바뀌었어요. 다시 읽어 주세요.");
                 String instruction=goal+(message.isBlank()?"":"\n입력할 정확한 문구: "+message);
                 PhoneAgent.Tools tools=(name,args) -> {
+                    Runnable dispatchGuard=origin==null?guard:()-> {
+                        guard.run();
+                        var current=KakaoChatScreen.layout(service);
+                        if (!origin.sameRoom(current)) throw new IllegalStateException("답장을 준비한 채팅방이 바뀌었어요.");
+                    };
                     var future=new CompletableFuture<JSONObject>();
-                    PhoneService.run(name,args,lease.task().ticket,guard,instruction,false,future::complete);
+                    PhoneService.run(name,args,lease.task().ticket,dispatchGuard,goal,false,future::complete);
                     var result=PhoneTools.awaitResult(name,args,future,guard);
                     if ("phone_action".equals(name) && result.optBoolean("ok")) {
                         int step=actions.incrementAndGet(); MAIN.post(() -> progress.accept(step));
@@ -175,21 +182,26 @@ final class KakaoDeskTools {
     }
     static String runChat(String instruction,String literal,PhoneAgent.Model model,PhoneAgent.Tools tools,Runnable guard) throws Exception {
         // A populated draft or the original bubble can match a completion report while the promised send has yet to happen.
-        String command=instruction.split("\\n입력할 정확한 문구:",2)[0].replace(literal,"");
-        boolean verifySend=!literal.isBlank() && command.matches("(?s).*(?:보내|전송|인용\\s*답장|답장(?:을)?\\s*해|회신).*")
-            && !command.matches("(?s).*(?:초안|보내지|전송하지|답장하지|보내기 전).*");
+        String command=instruction.split("\\n입력할 정확한 문구:",2)[0];
+        boolean verifySend=!literal.isBlank() && (AutomationGate.phoneMessageRequested(command)
+            || dev.jun.gyeot.core.KakaoLook.task(command,"")==dev.jun.gyeot.core.KakaoLook.Task.REPLY);
         var last=new AtomicReference<JSONObject>();
         boolean[] dispatched={false},typed={false};
+        int[] beforeSend={0};
         PhoneAgent.Tools kakao=(name,args)-> {
             guard.run(); requireChatMove(name,args);
+            String act="phone_action".equals(name)?args.optString("action"):"";
+            boolean submit=verifySend && (act.equals("send") || act.equals("press_enter") || (act.equals("tap") && sendControl(last.get(),args)));
+            if (submit) {
+                if (dispatched[0]) throw new IllegalStateException("이미 전송을 눌렀어요. 대화에서 결과를 확인해 주세요.");
+                if (!typed[0]) throw new IllegalStateException("작성한 답장과 입력한 문구가 일치하지 않아요.");
+                beforeSend[0]=bubbleCount(last.get(),literal);
+                // A transport timeout after the tap is ambiguous. Never dispatch it twice.
+                dispatched[0]=true;
+            }
             JSONObject result=tools.run(name,args);
             guard.run(); requireChatResult(result);
-            if (verifySend && name.equals("phone_action") && result.optBoolean("ok")) {
-                String act=args.optString("action");
-                if (act.equals("set_text")) typed[0]=literal.equals(args.optString("text"));
-                if (typed[0] && (act.equals("send") || act.equals("press_enter") || (act.equals("tap") && sendControl(last.get(),args))))
-                    dispatched[0]=true;
-            }
+            if (verifySend && act.equals("set_text")) typed[0]=result.optBoolean("ok") && literal.equals(args.optString("text"));
             if (name.equals("phone_screen")) last.set(result);
             else if (result.has("screen_after")) last.set(result.optJSONObject("screen_after"));
             return result;
@@ -198,7 +210,7 @@ final class KakaoDeskTools {
             if (PhoneTools.claimsNoSuccess(answer) || answer.startsWith(DecisionPhone.HANDED_BACK)) return;
             if (moves==0 || screen==null || !screen.optBoolean("ok"))
                 throw new PhoneAgent.CompletionPending("카톡 화면에서 실행 결과를 확인할 수 없어요.");
-            if (verifySend && (!dispatched[0] || !bubbleContains(screen,literal)))
+            if (verifySend && (!dispatched[0] || bubbleCount(screen,literal)<=beforeSend[0]))
                 throw new PhoneAgent.CompletionPending("요청한 문구의 전송 결과를 확인할 수 없어요. 이미 누른 전송은 반복하지 마세요.");
             AutomationGate.phoneCompletion(task,answer,screen,moves);
         });
@@ -213,14 +225,16 @@ final class KakaoDeskTools {
         return false;
     }
     private static boolean isSendLabel(String s) { return s.strip().matches("(?i)(?:메시지\\s*)?(?:전송|보내기)(?:\\s*버튼)?|send(?: message)?"); }
-    private static boolean bubbleContains(JSONObject screen,String literal) {
+    private static int bubbleCount(JSONObject screen,String literal) {
+        if (screen==null) return 0;
+        int count=0;
         var elements=screen.optJSONArray("elements"); String needle=literal.replaceAll("\\s+"," ").strip();
         for (int i=0;elements!=null && i<elements.length();i++) {
             var e=elements.optJSONObject(i);
             if (e==null || e.optString("flags").contains("edit") || e.optString("role").equals("input")) continue;
-            for (String key:List.of("text","desc")) if (e.optString(key).replaceAll("\\s+"," ").contains(needle)) return true;
+            for (String key:List.of("text","desc")) if (e.optString(key).replaceAll("\\s+"," ").strip().equals(needle)) { count++; break; }
         }
-        return false;
+        return count;
     }
     private static PhoneAgent.Model controller(AppStore store, Brain brain, boolean handoff, KakaoModels.Route route,
             String goal,String text,Runnable guard,AtomicReference<Runnable> cancel,Runnable transferred) throws Exception {

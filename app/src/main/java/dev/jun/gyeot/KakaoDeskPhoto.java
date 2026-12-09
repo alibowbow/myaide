@@ -163,9 +163,12 @@ final class KakaoDeskPhoto {
     }
     /** Scaled so its longer side is at most SIDE; never scaled up. The source is kept. */
     static Bitmap fit(Bitmap source) {
+        return fit(source, SIDE);
+    }
+    private static Bitmap fit(Bitmap source, int limit) {
         int w = source.getWidth(), h = source.getHeight(), side = Math.max(w, h);
-        if (side <= SIDE) return source;
-        return Bitmap.createScaledBitmap(source, Math.max(1, Math.round(w * (float) SIDE / side)), Math.max(1, Math.round(h * (float) SIDE / side)), true);
+        if (side <= limit) return source;
+        return Bitmap.createScaledBitmap(source, Math.max(1, Math.round(w * (float) limit / side)), Math.max(1, Math.round(h * (float) limit / side)), true);
     }
 
     private static void capture(PhoneService service, KakaoChatScreen.Page page, KakaoChatScreen.Photo photo, int nth, int count,
@@ -191,30 +194,61 @@ final class KakaoDeskPhoto {
      * Not sent when a password field or a sign-in code is on it (as 화면 보기 for the 디시전 judges).
      */
     static void screen(PhoneService service, Supplier<AccessibilityNodeInfo> front, BooleanSupplier active, Veil veil, Preview done) {
-        if (Build.VERSION.SDK_INT < 34) { done.accept(null, "화면 분석은 Android 14 이상에서 사용할 수 있어요.", State.UNSUPPORTED); return; }
-        if (!active.getAsBoolean()) return;
-        AccessibilityNodeInfo root;
-        try { root = front.get(); } catch (RuntimeException gone) { root = null; }
-        if (root == null || !KakaoDeskCore.PKG.contentEquals(String.valueOf(root.getPackageName()))) {
-            done.accept(null, "카톡 화면을 앞에 띄운 뒤 다시 눌러 주세요.", State.MOVED); return;
-        }
-        if (SecurityWatch.paused(service)) { done.accept(null, "보안 멈춤 중이라 화면을 보내지 않았어요.", State.MOVED); return; }
-        if (secret(root)) { done.accept(null, "비밀번호나 인증번호가 보이는 화면이라 보내지 않았어요. 그 부분이 안 보이게 옮긴 뒤 다시 눌러 주세요.", State.BLOCKED); return; }
-        Rect window = new Rect(); root.getBoundsInScreen(window);
-        take(service, root.getWindowId(), veil, active, (image, display, how) -> {
-            try {
-                Bitmap part = display ? crop(image, clip(window, image)) : image.copy(Bitmap.Config.ARGB_8888, false);
-                if (part == null) { done.accept(null, "카톡 화면을 읽지 못했어요.", State.PREVIEW); return; }
-                Bitmap sent = fit(part); if (sent != part) part.recycle();
-                done.accept(sent, how, State.DONE);
-            } catch (RuntimeException gone) { done.accept(null, "카톡 화면을 읽지 못했어요.", State.PREVIEW); }
-            finally { image.recycle(); }
-        }, done);
+        frame(service, front, active, veil, false, (image, page, detail, state) -> done.accept(image, detail, state));
     }
-    private static Rect clip(Rect window, Bitmap image) {
-        Rect r = new Rect(window);
-        if (r.isEmpty() || !r.intersect(0, 0, image.getWidth(), image.getHeight())) r.set(0, 0, image.getWidth(), image.getHeight());
-        return r;
+
+    interface Frame { void accept(Bitmap image, KakaoChatScreen.Page page, String detail, State state); }
+
+    /** Capture once. Resolve the transcript and its words against that same frame, before downsampling. */
+    static void frame(PhoneService service, Supplier<AccessibilityNodeInfo> front, BooleanSupplier active, Veil veil,
+                      boolean conversation, Frame done) {
+        if (Build.VERSION.SDK_INT < 34) { done.accept(null, null, "화면 분석은 Android 14 이상에서 사용할 수 있어요.", State.UNSUPPORTED); return; }
+        if (!active.getAsBoolean()) return;
+        var root = front.get();
+        if (!kakao(root)) { done.accept(null, null, "카톡 화면을 앞에 띄운 뒤 다시 눌러 주세요.", State.MOVED); return; }
+        if (SecurityWatch.paused(service) || secret(root)) { done.accept(null, null, "보안 멈춤 또는 인증 정보가 보이는 화면이라 캡처를 중단했어요.", State.BLOCKED); return; }
+        int window = root.getWindowId();
+        var page = conversation ? KakaoChatScreen.read(root) : null;
+        var region = page == null ? root : page.list();
+        Rect screenBounds = bounds(region);
+        Rect local = new Rect();
+        region.getBoundsInWindow(local);
+        if (local.isEmpty()) {
+            Rect windowBounds = bounds(root);
+            local.set(screenBounds); local.offset(-windowBounds.left, -windowBounds.top);
+        }
+        take(service, window, veil, active, (image, display, how) -> {
+            try {
+                var current = front.get();
+                if (!kakao(current) || current.getWindowId() != window || SecurityWatch.paused(service) || secret(current)) {
+                    done.accept(null, null, "캡처 중 카톡 화면이 바뀌었어요.", State.MOVED); return;
+                }
+                var now = conversation ? KakaoChatScreen.read(current) : null;
+                if (!screenBounds.equals(bounds(now == null ? current : now.list()))
+                        || !sameContent(page, now)) {
+                    done.accept(null, null, "대화가 움직였어요. 사진과 질문이 보일 때 다시 실행해 주세요.", State.MOVED); return;
+                }
+                Rect target = new Rect(display ? screenBounds : local);
+                if (!target.intersect(0, 0, image.getWidth(), image.getHeight())) {
+                    done.accept(null, null, "카톡 영역을 찾지 못했어요.", State.NOT_VISIBLE); return;
+                }
+                Bitmap part = crop(image, target);
+                if (part == null) { done.accept(null, null, "카톡 영역을 읽지 못했어요.", State.NOT_VISIBLE); return; }
+                Bitmap sent = fit(part, conversation ? 2400 : SIDE);
+                if (sent != part) part.recycle();
+                done.accept(sent, now, how, State.DONE);
+            } catch (RuntimeException gone) { done.accept(null, null, "카톡 화면을 읽지 못했어요.", State.PREVIEW); }
+            finally { image.recycle(); }
+        }, (image, why, state) -> done.accept(null, null, why, state));
+    }
+    static boolean sameContent(KakaoChatScreen.Page first, KakaoChatScreen.Page now) {
+        return first == null ? now == null : first.sameRoom(now) && first.messages().equals(now.messages()) && first.photos().equals(now.photos());
+    }
+    private static Rect bounds(AccessibilityNodeInfo node) {
+        Rect rect = new Rect(); node.getBoundsInScreen(rect); return rect;
+    }
+    private static boolean kakao(AccessibilityNodeInfo node) {
+        return node != null && KakaoDeskCore.PKG.contentEquals(String.valueOf(node.getPackageName()));
     }
     /** A password field, or a sign-in code in words, anywhere on the screen. */
     static boolean secret(AccessibilityNodeInfo root) {

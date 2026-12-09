@@ -30,6 +30,8 @@ import android.widget.TextView;
 import android.widget.Toast;
 import dev.jun.gyeot.core.KakaoDeskCore;
 import dev.jun.gyeot.core.KakaoFront;
+import dev.jun.gyeot.core.KakaoLook;
+import dev.jun.gyeot.core.KakaoLook.Task;
 import dev.jun.gyeot.core.KakaoChatPreview;
 import dev.jun.gyeot.KakaoDeskLog.Action;
 import dev.jun.gyeot.KakaoDeskLog.State;
@@ -857,62 +859,150 @@ final class KakaoDesk {
         }
         if (!decision || handoff) modelButton(()->phoneForm(goal.getText().toString(),words.getText().toString()));
         String name=brain==KakaoDeskTools.Brain.MODEL?route.label():brain.label;
-        info("실행하면 카톡 화면의 글과 지시를 "+name+"에 보냅니다."+(handoff?" 디시전이 멈추면 "+route.label()+"에 지금까지의 동작과 화면을 넘깁니다.":""));
+        var reader=KakaoModels.seeing(store);
+        info("사진과 대화 읽기 · "+(reader==null?"이미지 모델 연결 필요":reader.label())+"  /  폰 조작 · "+name);
+        Runnable back=()->phoneForm(goal.getText().toString(),words.getText().toString());
+        ui.add(footer,ui.chip("사진·대화 읽기",()-> {
+            String task=goal.getText().toString().strip();
+            readConversation(task.isEmpty()?"보이는 사진과 관련 대화를 설명해 줘.":task, Task.READ, back, null);
+        }),0);
         ui.add(footer,ui.chip("카톡에서 실행",()-> {
             String task=goal.getText().toString().strip(); String literal=words.getText().toString().strip();
             if (task.isEmpty()) { goal.setError("카톡에서 할 일을 입력하세요."); goal.requestFocus(); return; }
             if (task.equals(KakaoRecipes.REACT_REPLY) && literal.isEmpty()) { words.setError("인용 답장할 문구를 입력하세요."); words.requestFocus(); return; }
-            // "이 사진 뭐야?": nothing to do on the phone. Its words go with a picture of the screen to an AI that sees.
-            if (literal.isEmpty() && dev.jun.gyeot.core.KakaoLook.asks(task)) {
-                log.add(Action.PHONE,State.SCREEN_LOOK); screenPhoto(()->phoneForm(task,literal),task); return;
+            Task mode=KakaoLook.task(task,literal);
+            if (mode!=Task.CONTROL) {
+                readConversation(task,mode,back,(reply,page)->runPhone(task,reply,brain,handoff,route,page));
+                return;
             }
-            if (!store.phoneControl() || !store.screenView() || !canShow()) { toast("들퍼레 설정에서 ‘폰 조작’과 ‘화면 보기’를 켜 주세요."); return; }
-            if ((!decision || handoff) && (!store.ready(route.engine()) || route.model().isBlank())) {
-                toast("연결된 모델을 선택해 주세요."); modelMenu(()->phoneForm(task,literal)); return;
-            }
-            startStep(Action.PHONE_GOAL); int lease=previewLease;
-            var cancel=new AtomicReference<Runnable>(); modelRequest=cancel;
-            clearContent();
-            var layout=(WindowManager.LayoutParams)panel.getLayoutParams();
-            remove(panel);
-            // Release input focus to Kakao. A non-interactive strip cannot capture a tap meant for a chat control.
-            var status=ui.text(name+" · 카톡 화면 확인 중",12,650,Color.WHITE);
-            status.setGravity(Gravity.CENTER); status.setBackground(ui.shape(Ui.INDIGO,12));
-            var strip=params(ui.dp(175),ui.dp(28)); strip.flags|=WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE;
-            strip.gravity=Gravity.TOP|Gravity.START; strip.y=ui.dp(6);
-            handle=status;
-            try { wm.addView(status,strip); } catch (RuntimeException detached) { hide(); return; }
-            Action controller=switch(brain) { case GPT->Action.PHONE_GPT; case GEMINI->Action.PHONE_GEMINI; case MODEL->Action.PHONE_MODEL; };
-            log.add(controller,State.START);
-            BooleanSupplier active=()->lease==previewLease;
-            main.postDelayed(()-> {
-                if (!active.getAsBoolean()) return;
-                if (!canShow()) { hide(); return; }
-                var current=new AtomicReference<>(controller);
-                KakaoDeskTools.goal(service,store,brain,handoff,route,task,literal,active,cancel,i-> {
-                    if (!active.getAsBoolean()) return;
-                    status.setText("톡 폰유즈 · "+i+"단계 실행"); log.record(current.get(),State.DONE,i,-1,-1);
-                },()-> {
-                    if (!active.getAsBoolean()) return;
-                    current.set(Action.PHONE_MODEL); log.add(Action.PHONE_MODEL,State.CONTINUE);
-                    status.setText(route.label()+" · 이어서 실행");
-                },(ok,outcome)-> {
-                    String title="톡 폰유즈 · "+(ok?"완료":"끝나지 않음");
-                    // Whatever happened to the desk meanwhile, the outcome stays (준: "휘발성으로 사라져").
-                    if (!active.getAsBoolean() || content==null) { keep(title,outcome); return; }
-                    modelRequest=null; finishStep(ok?State.DONE:State.PARTIAL,-1,-1,KakaoDeskTools.why(ok,outcome));
-                    remove(handle); handle=null;
-                    if (!canShow()) { hide(); keep(title,outcome); return; }
-                    try { wm.addView(panel,layout); } catch (RuntimeException gone) { hide(); keep(title,outcome); return; }
-                    clearContent(); panelSize(false);
-                    info(title); result(outcome);
-                    // The phone-use AI reads words, not pictures: a job about a picture that did not end may still be looked at.
-                    if (!ok && dev.jun.gyeot.core.KakaoLook.mentions(task)) action("보이는 사진·화면으로 답 받기",()->screenPhoto(this::drawMenu,task));
-                    action("새 작업",this::phoneTools); action("← 작업대",this::drawMenu);
-                    keep(title,outcome); noteShown=true;
-                });
-            },240);
+            runPhone(task,literal,brain,handoff,route,null);
         }),0);
+    }
+
+    private void readConversation(String goal, Task mode, Runnable back,
+            java.util.function.BiConsumer<String,KakaoChatScreen.Page> execute) {
+        if (!canShow() || content==null) { hide(); return; }
+        if (!store.screenView()) { toast("들퍼레 설정에서 ‘화면 보기’를 켜 주세요."); return; }
+        var reader=KakaoModels.seeing(store);
+        if (reader==null) { toast("사진을 읽을 수 있는 모델을 연결해 주세요."); modelMenu(back); return; }
+        startStep(Action.SCREEN); enableDetails(); int lease=previewLease;
+        clearContent(); action("← 돌아가기",back); info("사진과 대화 영역을 확인하고 있어요…");
+        BooleanSupplier active=()->lease==previewLease && content!=null && canShow() && store.screenView();
+        // Wait for the keyboard dismissed by clearContent before measuring the chat.
+        main.postDelayed(()-> {
+            if (!active.getAsBoolean()) return;
+            KakaoDeskPhoto.frame(service,()->KakaoChatScreen.root(service),active,this::veil,true,(pixels,page,detail,state)-> {
+                if (!active.getAsBoolean()) { if (pixels!=null) pixels.recycle(); return; }
+                finishStep(state,pixels==null?0:1,page==null?-1:page.photos().size(),detail);
+                if (pixels==null) { info(detail); action("다시 읽기",()->readConversation(goal,mode,back,execute)); return; }
+                analyzeConversation(goal,mode,back,execute,pixels,page,reader);
+            });
+        },300);
+    }
+
+    private void analyzeConversation(String goal,Task mode,Runnable back,
+            java.util.function.BiConsumer<String,KakaoChatScreen.Page> execute,
+            Bitmap pixels,KakaoChatScreen.Page page,KakaoModels.Route reader) {
+        startStep(Action.VISION); enableDetails(); int analysisLease=previewLease;
+        var cancel=new AtomicReference<Runnable>(); modelRequest=cancel;
+        clearContent(); action("← 돌아가기",back);
+        info(reader.label()+" · "+(page==null?"카톡 화면":"현재 대화")+" 판독 중…");
+        Runnable guard=()-> {
+            if (analysisLease!=previewLease || !store.screenView() || SecurityWatch.paused(service))
+                throw new IllegalStateException("화면 읽기를 중단했어요.");
+        };
+        new Thread(()-> {
+            KakaoVisualTask.Answer answer;
+            State outcome;
+            try {
+                guard.run();
+                var request=KakaoVisualTask.request(mode,goal,page,pixels);
+                answer=KakaoVisualTask.answer(KakaoModels.send(store,reader,request,guard,cancel));
+                outcome=answer.ready()?State.DONE:State.NOT_VISIBLE;
+            } catch (Exception e) {
+                answer=new KakaoVisualTask.Answer(false,reader.label()+"에서 사진 판독 결과를 받지 못했어요. 모델 연결과 이미지 입력 지원을 확인해 주세요.");
+                outcome=State.NETWORK;
+            } finally { pixels.recycle(); }
+            var result=answer; var ended=outcome;
+            main.post(()->showVisualAnswer(goal,mode,back,execute,page,analysisLease,result,ended));
+        },"kakao-visual-task").start();
+    }
+
+    private void showVisualAnswer(String goal,Task mode,Runnable back,
+            java.util.function.BiConsumer<String,KakaoChatScreen.Page> execute,KakaoChatScreen.Page page,
+            int lease,KakaoVisualTask.Answer result,State ended) {
+        if (lease!=previewLease || content==null || !canShow()) return;
+        modelRequest=null; finishStep(ended,1,-1);
+        clearContent(); action("← 돌아가기",back);
+        String title=mode==Task.READ?"사진·대화 분석":"답장 초안";
+        if (!result.ready()) {
+            info(result.text()); action("다시 읽기",()->readConversation(goal,mode,back,execute)); return;
+        }
+        if (mode==Task.REPLY && page!=null && store.phoneControl() && KakaoDeskPhoto.sameContent(page,KakaoChatScreen.page(service))) {
+            execute.accept(result.text(),page); return;
+        }
+        info(title); result(result.text()); keep(title,result.text()); noteShown=true;
+        if (mode==Task.REPLY) info(store.phoneControl()?"원래 대화와 현재 화면이 일치하는지 확인할 수 없어 초안으로 보관했어요.":"폰 조작이 꺼져 있어 초안으로 보관했어요.");
+        if (mode==Task.DRAFT && page!=null) action("이 초안 보내기",()-> {
+            var brain=KakaoDeskTools.brain(store); var route=KakaoModels.selected(store);
+            boolean handoff=brain!=KakaoDeskTools.Brain.MODEL && store.settings.getBoolean("kakaoDeskHandoff",store.ready(route.engine()) && !route.model().isBlank());
+            runPhone("현재 채팅방에 지정한 문구를 보내 줘.",result.text(),brain,handoff,route,page);
+        });
+        if (mode!=Task.READ) action("대화 다시 읽기",()->readConversation(goal,mode,back,execute));
+    }
+
+    private void runPhone(String task,String literal,KakaoDeskTools.Brain brain,boolean handoff,KakaoModels.Route route,
+                          KakaoChatScreen.Page origin) {
+        boolean decision=brain!=KakaoDeskTools.Brain.MODEL;
+        String name=decision?brain.label:route.label();
+        if (!store.phoneControl() || !store.screenView() || !canShow()) { toast("들퍼레 설정에서 ‘폰 조작’과 ‘화면 보기’를 켜 주세요."); return; }
+        if ((!decision || handoff) && (!store.ready(route.engine()) || route.model().isBlank())) {
+            toast("연결된 모델을 선택해 주세요."); modelMenu(()->phoneForm(task,literal)); return;
+        }
+        startStep(Action.PHONE_GOAL);
+        if (origin!=null) enableDetails();
+        int lease=previewLease;
+        var cancel=new AtomicReference<Runnable>(); modelRequest=cancel;
+        clearContent();
+        var layout=(WindowManager.LayoutParams)panel.getLayoutParams();
+        remove(panel);
+        // Release input focus to Kakao. A non-interactive strip cannot capture a tap meant for a chat control.
+        var status=ui.text(name+" · 카톡 화면 확인 중",12,650,Color.WHITE);
+        status.setGravity(Gravity.CENTER); status.setBackground(ui.shape(Ui.INDIGO,12));
+        var strip=params(ui.dp(175),ui.dp(28)); strip.flags|=WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE;
+        strip.gravity=Gravity.TOP|Gravity.START; strip.y=ui.dp(6);
+        handle=status;
+        try { wm.addView(status,strip); } catch (RuntimeException detached) { hide(); return; }
+        Action controller=switch(brain) { case GPT->Action.PHONE_GPT; case GEMINI->Action.PHONE_GEMINI; case MODEL->Action.PHONE_MODEL; };
+        log.add(controller,State.START);
+        BooleanSupplier active=()->lease==previewLease;
+        main.postDelayed(()-> {
+            if (!active.getAsBoolean()) return;
+            if (!canShow()) { hide(); return; }
+            var current=new AtomicReference<>(controller);
+            KakaoDeskTools.goal(service,store,brain,handoff,route,task,literal,origin,active,cancel,i-> {
+                if (!active.getAsBoolean()) return;
+                status.setText("톡 폰유즈 · "+i+"단계 실행"); log.record(current.get(),State.DONE,i,-1,-1);
+            },()-> {
+                if (!active.getAsBoolean()) return;
+                current.set(Action.PHONE_MODEL); log.add(Action.PHONE_MODEL,State.CONTINUE);
+                status.setText(route.label()+" · 이어서 실행");
+            },(ok,outcome)-> {
+                String title="톡 폰유즈 · "+(ok?"완료":"끝나지 않음");
+                // Whatever happened to the desk meanwhile, the outcome stays (준: "휘발성으로 사라져").
+                if (!active.getAsBoolean() || content==null) { keep(title,outcome); return; }
+                modelRequest=null; finishStep(ok?State.DONE:State.PARTIAL,-1,-1,KakaoDeskTools.why(ok,outcome));
+                remove(handle); handle=null;
+                if (!canShow()) { hide(); keep(title,outcome); return; }
+                try { wm.addView(panel,layout); } catch (RuntimeException gone) { hide(); keep(title,outcome); return; }
+                clearContent(); panelSize(false);
+                info(title); result(outcome);
+                // The phone-use AI reads words, not pictures: a job about a picture that did not end may still be looked at.
+                if (!ok && dev.jun.gyeot.core.KakaoLook.mentions(task)) action("보이는 사진·화면으로 답 받기",()->screenPhoto(this::drawMenu,task));
+                action("새 작업",this::phoneTools); action("← 작업대",this::drawMenu);
+                keep(title,outcome); noteShown=true;
+            });
+        },240);
     }
     private void toolResult(Action action, long start, String line) {
         State state = State.FAILED;
