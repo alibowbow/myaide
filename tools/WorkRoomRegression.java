@@ -46,7 +46,9 @@ public final class WorkRoomRegression {
         // The main chat's 기본 저장소 is no choice made for its conversation: it keeps the plain line (it does not keep it from Drive).
         String chat = GitHubFunctions.instructions(true, "alibowbow/myaide");
         check(chat.contains("Unless the user names another, work in alibowbow/myaide.") && !chat.contains("Do not look in Google Drive"), "the main chat as before: " + chat);
-        check(!GitHubFunctions.instructions(true, "", true).contains("chose the GitHub repository"), "no repository: nothing said about one");
+        String noRepo = GitHubFunctions.instructions(true, "", true);
+        check(noRepo.contains("No GitHub repository is selected") && noRepo.contains("Do not reuse a previous selection")
+            && !noRepo.contains("chose the GitHub repository"), "a cleared workroom must not revive a previous selection");
 
         // A pull request list: one line each, the head branch and when it changed, not tens of KB per pull request.
         JSONArray pulls = new JSONArray();

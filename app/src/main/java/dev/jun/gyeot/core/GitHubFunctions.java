@@ -181,8 +181,12 @@ public final class GitHubFunctions {
      * asks about is looked for there first, its newer branches included, and nowhere else unless named (lookFirst).
      */
     public static String instructions(boolean write, String repo, boolean chosen) {
+        String scope = "";
+        if (repo != null && !repo.isBlank()) scope = chosen ? lookFirst(repo) : " Unless the user names another, work in " + repo + ".";
+        else if (chosen) scope = " No GitHub repository is selected for this workroom. Handle ordinary requests without GitHub."
+            + " If the current request needs a specific repository, use the one it identifies or ask which one to use. Do not reuse a previous selection.";
         return " You can work on the user's GitHub repositories with the github_ functions, which the app runs on the phone (" + (write ? "read and change" : "read-only: you cannot change anything") + ")."
-            + (repo == null || repo.isBlank() ? "" : chosen ? lookFirst(repo) : " Unless the user names another, work in " + repo + ".")
+            + scope
             + " Read before you change: find files with github_list or github_search, and read the lines you need with github_read (big files in parts)."
             + (write ? " Change files with github_edit, copying each old text exactly from what you read (without the line numbers), so only those parts change; use github_write_file only for new or small files."
                 + " Before you change anything on GitHub, say exactly what you will change and wait for the user's go-ahead in this conversation, unless they already asked for exactly that change."
