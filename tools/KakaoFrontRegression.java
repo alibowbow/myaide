@@ -48,12 +48,32 @@ public final class KakaoFrontRegression {
         check(front(full("com.sec.android.app.launcher", true)) == KakaoFront.Front.OTHER, "home");
         // The capture's editor is a full app of the phone's own package, not an overlay name: it hides it.
         check(front(full("com.samsung.android.app.photoeditor", true), full(KAKAO, false)) == KakaoFront.Front.OTHER, "editor");
-        // Side by side: focus decides.
-        check(front(app(KAKAO, false, 0, 0, 900, H), app("com.android.chrome", true, 912, 0, W, H)) == KakaoFront.Front.OTHER, "split other");
-        check(front(app(KAKAO, true, 0, 0, 900, H), app("com.android.chrome", false, 912, 0, W, H)) == KakaoFront.Front.KAKAO, "split kakao");
-        // Focus on an overlay in split view: the top real window decides.
-        check(front(full("com.samsung.android.app.cocktailbarservice", true), app("com.android.chrome", false, 912, 0, W, H), app(KAKAO, false, 0, 0, 900, H))
-            == KakaoFront.Front.OTHER, "split overlay");
+        // Side by side (준의 녹화 2026-12-09 10:21, "톡이 사라져 자꾸": KakaoTalk on the left half, an exchange's app on the right):
+        // KakaoTalk is on the screen whichever half has the focus.
+        String exchange = "com.binance.dev";
+        check(front(app(KAKAO, false, 0, 0, 900, H), app(exchange, true, 912, 0, W, H)) == KakaoFront.Front.KAKAO, "split other focused");
+        check(front(app(exchange, true, 912, 0, W, H), app(KAKAO, false, 0, 0, 900, H)) == KakaoFront.Front.KAKAO, "split other on top");
+        check(front(app(KAKAO, true, 0, 0, 900, H), app(exchange, false, 912, 0, W, H)) == KakaoFront.Front.KAKAO, "split kakao");
+        // KakaoTalk on the right half, the other app on top and focused.
+        check(front(app(exchange, true, 0, 0, 900, H), app(KAKAO, false, 912, 0, W, H)) == KakaoFront.Front.KAKAO, "split kakao right");
+        // The Edge panel pulled over the split screen, focused, the exchange's app listed above KakaoTalk.
+        check(front(full("com.samsung.android.app.cocktailbarservice", true), app("com.samsung.android.app.cocktailbarservice", false, 1400, 300, W, 1800),
+            app(exchange, false, 912, 0, W, H), app(KAKAO, false, 0, 0, 900, H)) == KakaoFront.Front.KAKAO, "split edge panel");
+        // The status bar pulled down over the split screen.
+        check(front(app("com.android.systemui", true, 0, 0, W, 140), app(exchange, false, 912, 0, W, H), app(KAKAO, false, 0, 0, 900, H))
+            == KakaoFront.Front.KAKAO, "split status bar");
+        // Which window kept it: the other half, focused (for the log), and none when KakaoTalk has the focus.
+        var split = KakaoFront.of(List.of(app(exchange, true, 912, 0, W, H), app(KAKAO, false, 0, 0, 900, H)), W, H);
+        check(split.beside() != null && split.beside().pkg().equals(exchange) && split.over() == null, "split beside");
+        check(KakaoFront.of(List.of(app(KAKAO, true, 0, 0, 900, H), app(exchange, false, 912, 0, W, H)), W, H).beside() == null, "split no beside");
+        // Another app's large window over most of KakaoTalk: KakaoTalk is not the screen; one over a little of it is.
+        check(front(app("com.android.chrome", true, 0, 0, W, 1700), full(KAKAO, false)) == KakaoFront.Front.OTHER, "mostly covered");
+        check(front(app("com.android.chrome", true, 0, 0, W, 1300), full(KAKAO, false)) == KakaoFront.Front.KAKAO, "partly covered");
+        // KakaoTalk's root unread mid-change beside the focused app: maybe KakaoTalk, keep what is shown.
+        check(front(app(exchange, true, 912, 0, W, H), app("", false, 0, 0, 900, H)) == KakaoFront.Front.UNSURE, "split unread");
+        // A window with no bounds known counts only with nothing above it.
+        check(front(app(KAKAO, false, 0, 0, 0, 0)) == KakaoFront.Front.KAKAO, "no bounds alone");
+        check(front(full("com.android.chrome", true), app(KAKAO, false, 0, 0, 0, 0)) == KakaoFront.Front.OTHER, "no bounds under");
         // KakaoTalk's own pop-up view, small and focused, over another app: KakaoTalk.
         check(front(app(KAKAO, true, 200, 300, 1000, 1200), full("com.android.chrome", false)) == KakaoFront.Front.KAKAO, "kakao pop-up");
 

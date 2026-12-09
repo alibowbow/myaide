@@ -129,8 +129,9 @@ final class KakaoDesk {
     /**
      * KakaoTalk in front (KakaoFront): the phone's own overlays (a screenshot's toolbar, the Edge panel), a picture-in-picture
      * window and small floating ones pass, so the handle stays over KakaoTalk while they are up (준: "캡쳐하려고 하면 사라지고 우측
-     * 갤럭시폴드 패널당기면 사라지고"). While the user presses an overlay Android may name that overlay as active: the focused
-     * application window is still the app behind it. Read package names only.
+     * 갤럭시폴드 패널당기면 사라지고"), and KakaoTalk on its half of a split screen keeps it while the other half has the focus (준의
+     * 녹화, "톡이 사라져 자꾸"). While the user presses an overlay Android may name that overlay as active: the focused application
+     * window is still the app behind it. Read package names only.
      */
     private boolean kakaoFocused() {
         List<KakaoFront.Win> windows = new ArrayList<>();
@@ -151,11 +152,12 @@ final class KakaoDesk {
         boolean shown = handle != null || panel != null;
         switch (v.front()) {
             case KAKAO -> {
-                if (v.over() != null && shown) tell(State.KEPT, v.over());
+                if (v.over() != null && shown) tell(State.KEPT, v.over(), false);
+                if (v.beside() != null && shown) tell(State.KEPT, v.beside(), true);
                 return true;
             }
             case OTHER -> {
-                if (shown) tell(State.AWAY, new KakaoFront.Win(true, v.pkg(), true, false, 0, 0, 0, 0));
+                if (shown) tell(State.AWAY, new KakaoFront.Win(true, v.pkg(), true, false, 0, 0, 0, 0), false);
                 return false;
             }
             // A window whose app could not be read (mid-change) keeps what is shown.
@@ -164,12 +166,13 @@ final class KakaoDesk {
         }
         return KakaoDeskCore.PKG.equals(PhoneService.frontApp());
     }
-    private void tell(State state, KakaoFront.Win w) {
+    private void tell(State state, KakaoFront.Win w, boolean beside) {
         String what = w.pip() ? "화면 속 화면" : KakaoFront.named(w.pkg());
-        if (state == State.KEPT && "다른 앱".equals(what)) what = "다른 앱의 작은 창";
-        if (told.add(state + what)) log.record(Action.DESK, state, -1, -1, -1, "앞 창 " + what);
+        // Two apps side by side and the other one focused: KakaoTalk is still on its half of the screen.
+        String place = beside ? "나란히 둔 앱에 초점 · " : "앞 창 ";
+        if (state == State.KEPT && !beside && "다른 앱".equals(what)) what = "다른 앱의 작은 창";
+        if (told.add(state + place + what)) log.record(Action.DESK, state, -1, -1, -1, place + what);
     }
-
     void later() { if (!closed && !main.hasCallbacks(recheck)) main.postDelayed(recheck, 100); }
     void screenOff() { calendarRoom = null; calendarQuery = ""; calendarPeriod = ""; main.removeCallbacks(recheck); hide(); }
     void configurationChanged() { hide(); later(); }

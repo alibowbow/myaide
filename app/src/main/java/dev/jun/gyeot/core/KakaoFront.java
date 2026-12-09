@@ -11,8 +11,10 @@ import java.util.regex.Pattern;
  *
  * Here those windows pass: the phone's own overlays (the Edge panel, the screenshot and screen-write tools, the S Pen's menu, the
  * status bar's), a picture-in-picture window, and any window smaller than {@link #SMALL} of the screen (a bubble, a toolbar, a
- * floating pop-up). Of the windows that are left, the focused one decides, else the top one; two apps side by side still go by
- * focus, as before. Pure Java.
+ * floating pop-up). KakaoTalk is in front while one of its windows is on the screen: not hidden under another app's windows above
+ * it for more than two thirds of it (준의 녹화 2026-12-09 10:21, "톡이 사라져 자꾸": KakaoTalk on the left half of the fold beside an
+ * exchange's app, and the handle went whenever the focus went to the other half or to the panel pulled over it; two apps side by
+ * side went by focus). With no KakaoTalk window showing, the focused window decides, else the top one. Pure Java.
  */
 public final class KakaoFront {
     private KakaoFront() {}
@@ -36,8 +38,15 @@ public final class KakaoFront {
         /** No application window at all, or only ones that pass: ask the active window instead. */
         NONE
     }
-    /** The answer, with the window that decided it (its package, "" when unread) and the first that passed above KakaoTalk. */
-    public record Verdict(Front front, String pkg, Win over) {}
+    /**
+     * The answer, with the window that decided it (its package, "" when unread), the first that passed above KakaoTalk, and the
+     * other app's window beside KakaoTalk that held the focus (split screen) when KakaoTalk stayed.
+     */
+    public record Verdict(Front front, String pkg, Win over, Win beside) {
+        public Verdict(Front front, String pkg, Win over) { this(front, pkg, over, null); }
+    }
+    /** At most this share of a window may be under other apps' windows above it for it still to be on the screen. */
+    static final double HIDDEN = 2.0 / 3;
 
     /** Whether a window comes over the app beneath it rather than being one. KakaoTalk's own never does (its pop-up view counts). */
     public static boolean passes(Win w, long screen) {
@@ -51,20 +60,48 @@ public final class KakaoFront {
     public static Verdict of(List<Win> windows, int screenWidth, int screenHeight) {
         long screen = (long) Math.max(0, screenWidth) * Math.max(0, screenHeight);
         if (screen <= 0) for (Win w : windows) if (w.app()) screen = Math.max(screen, w.area());
-        Win top = null, focused = null, over = null;
+        Win top = null, focused = null, over = null, kakao = null, unread = null;
         boolean anyApp = false;
+        List<Win> above = new java.util.ArrayList<>();
         for (Win w : windows) {
             if (!w.app()) continue;
             anyApp = true;
             if (passes(w, screen)) { if (top == null && over == null) over = w; continue; }
             if (top == null) top = w;
             if (w.focused() && focused == null) focused = w;
+            String pkg = w.pkg() == null ? "" : w.pkg();
+            boolean shows = showing(w, above);
+            if (shows && kakao == null && KakaoDeskCore.PKG.equals(pkg)) kakao = w;
+            if (shows && unread == null && pkg.isEmpty()) unread = w;
+            if (!KakaoDeskCore.PKG.equals(pkg)) above.add(w);
         }
+        if (kakao != null) {
+            Win beside = focused != null && focused != kakao && !KakaoDeskCore.PKG.equals(focused.pkg()) ? focused : null;
+            return new Verdict(Front.KAKAO, KakaoDeskCore.PKG, over, beside);
+        }
+        // A window on the screen whose app could not be read (its root gone mid-change) may be KakaoTalk's.
+        if (unread != null) return new Verdict(Front.UNSURE, "", over);
         Win decides = focused != null ? focused : top;
         if (decides == null) return new Verdict(anyApp ? Front.UNSURE : Front.NONE, "", over);
         String pkg = decides.pkg() == null ? "" : decides.pkg();
         if (pkg.isEmpty()) return new Verdict(Front.UNSURE, "", over);
         return new Verdict(KakaoDeskCore.PKG.equals(pkg) ? Front.KAKAO : Front.OTHER, pkg, over);
+    }
+
+    /**
+     * Whether a window is on the screen under the other apps' windows above it (a window whose bounds are unknown: when none is
+     * above it). Overlapping windows above may be counted twice: that only makes it hidden sooner.
+     */
+    static boolean showing(Win w, List<Win> above) {
+        long area = w.area();
+        if (area <= 0) return above.isEmpty();
+        long hidden = 0;
+        for (Win a : above) {
+            long x = (long) Math.max(0, Math.min(w.right(), a.right()) - Math.max(w.left(), a.left()));
+            long y = (long) Math.max(0, Math.min(w.bottom(), a.bottom()) - Math.max(w.top(), a.top()));
+            hidden += x * y;
+        }
+        return hidden <= area * HIDDEN;
     }
 
     /** A package as the desk's own log may name it: the phone's and Google's by name, any other app only as "다른 앱". */

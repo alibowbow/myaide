@@ -63,16 +63,30 @@ final class KakaoChatScreen {
         }
     }
 
+    /**
+     * The window the desk reads: KakaoTalk's (active, else focused, else the top one), then as before the active application
+     * window, the focused one, the top one. With KakaoTalk on one half of a split screen the other half may be active (준의 녹화,
+     * "톡이 사라져 자꾸"): the desk stays over KakaoTalk and reads KakaoTalk, not the app beside it.
+     */
     static AccessibilityNodeInfo root(PhoneService service) {
-        AccessibilityWindowInfo top = null, focused = null;
+        AccessibilityNodeInfo active = null, focused = null, top = null, kakaoFocused = null, kakaoTop = null;
         for (var w : service.getWindows()) {
             if (w.getType() != AccessibilityWindowInfo.TYPE_APPLICATION) continue;
-            if (w.isActive() && w.getRoot()!=null) return w.getRoot();
-            if (w.isFocused()) focused=w;
-            if (top == null) top = w;
+            var r = w.getRoot();
+            if (r == null) continue;
+            boolean kakao = r.getPackageName() != null && KakaoDeskCore.PKG.contentEquals(r.getPackageName());
+            if (kakao && w.isActive()) return r;
+            if (kakao && w.isFocused() && kakaoFocused == null) kakaoFocused = r;
+            if (kakao && kakaoTop == null) kakaoTop = r;
+            if (w.isActive() && active == null) active = r;
+            if (w.isFocused() && focused == null) focused = r;
+            if (top == null) top = r;
         }
-        if (focused!=null) return focused.getRoot();
-        return top == null ? service.getRootInActiveWindow() : top.getRoot();
+        if (kakaoFocused != null) return kakaoFocused;
+        if (kakaoTop != null) return kakaoTop;
+        if (active != null) return active;
+        if (focused != null) return focused;
+        return top == null ? service.getRootInActiveWindow() : top;
     }
     static final class Scan {
         int nodes,lists,fields,texts,photos,cards,addresses,photosAdopted,photosAway; boolean transcript,roomNamed,roomGuessed,web,ambiguous,forward,backward,indexed;
