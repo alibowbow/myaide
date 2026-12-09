@@ -297,6 +297,13 @@ public class VoiceControlTests {
         List<Intent> s = services(app);
         assertTrue("voice conversation starts: " + s, started(s, AssistantService.class, AssistantService.LIVE));
         assertTrue("음성조작 모드 ends, so the two never act on the same words: " + s, started(s, VoiceControlService.class, VoiceControlService.STOP));
+        // An explicit switch can arrive twice when the audio transcript and a queued entry overlap.
+        store.voiceControlActive = false; store.voiceActive = true;
+        run(app, new Intent(app, QuickVoiceActivity.class).putExtra(QuickVoiceActivity.MODE, QuickVoiceActivity.VOICE).putExtra(QuickVoiceActivity.SWITCH, true));
+        assertTrue("a repeated switch leaves the conversation running", services(app).isEmpty());
+        store.voiceActive = false; store.voiceControlActive = true;
+        run(app, new Intent(app, QuickVoiceActivity.class).putExtra(QuickVoiceActivity.MODE, QuickVoiceActivity.CONTROL).putExtra(QuickVoiceActivity.SWITCH, true));
+        assertTrue("a repeated switch leaves the control mic running", services(app).isEmpty());
         store.voiceControlActive = false;
         app.getSharedPreferences("secret", android.content.Context.MODE_PRIVATE).edit().remove("gemini").commit();
     }
@@ -690,6 +697,30 @@ public class VoiceControlTests {
             assertEquals("no AI for it", before, asked.size());
         } finally { GroqWork.net = real; service.onDestroy(); }
     }
+    @Test public void ownersShortModeNameSwitchesDuringMusicAndGuidance() throws Exception {
+        Application app = RuntimeEnvironment.getApplication();
+        AppStore store = ((GyeotApp) app).store();
+        var plays = VoiceControlService.plays;
+        VoiceControlService service = startMode(app, store, new ArrayList<>());
+        try {
+            VoiceControlService.plays = c -> true;
+            ReflectionHelpers.setField(service, "navSpeaking", true);
+            var owner = new dev.jun.gyeot.core.OwnerVoice.Verdict(dev.jun.gyeot.core.OwnerVoice.Who.OWNER, 0.55, 1400, 0.30);
+            var checked = java.util.concurrent.CompletableFuture.completedFuture(new VoiceControlService.VoiceCheck(owner, 1));
+            shadowOf(app).clearNextStartedActivities();
+            ReflectionHelpers.callInstanceMethod(service, "heard",
+                ReflectionHelpers.ClassParameter.from(String.class, "잠시 후 우회전입니다. 음성 대화 모드."),
+                ReflectionHelpers.ClassParameter.from(dev.jun.gyeot.core.VoiceSteps.Timing.class, null),
+                ReflectionHelpers.ClassParameter.from(java.util.concurrent.Future.class, checked));
+            drained(service);
+            Intent intent = quickVoice(app);
+            assertNotNull(store.phoneLogText(), intent);
+            assertEquals(QuickVoiceActivity.VOICE, intent.getStringExtra(QuickVoiceActivity.MODE));
+            assertTrue(intent.getBooleanExtra(QuickVoiceActivity.SWITCH, false));
+            assertFalse(store.voiceControlActive);
+        } finally { VoiceControlService.plays = plays; service.onDestroy(); }
+    }
+
     private static void VoiceSteps_wait() throws Exception {
         for (int i = 0; i < 300 && VoiceControlService.lastTiming == null; i++) { Thread.sleep(10); idle(); }
         assertNotNull("the utterance ended", VoiceControlService.lastTiming);

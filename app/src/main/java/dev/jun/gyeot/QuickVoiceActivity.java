@@ -49,7 +49,10 @@ public final class QuickVoiceActivity extends Activity {
         try {
             if (!ready) { startActivity(new Intent(this, MainActivity.class).putExtra(MainActivity.START_VOICE, true).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP)); close(); return; }
             Intent intent = new Intent(this, AssistantService.class);
-            if (store.voiceActive) { startService(intent.setAction(AssistantService.END_LIVE)); close(); return; }
+            if (store.voiceActive) {
+                if (!switching) startService(intent.setAction(AssistantService.END_LIVE));
+                close(); return;
+            }
             // The two never hear together (both would act on the same words: two tracks skipped, a call heard twice): any entry
             // that starts voice conversation (the tile, the taskbar, the wake word, the assist gesture) ends 음성조작 모드 first.
             if (store.voiceControlActive) VoiceControlService.stop(this, null, "음성 대화가 켜짐");
@@ -67,6 +70,7 @@ public final class QuickVoiceActivity extends Activity {
         controlling = true;
         try {
             if (switching) {
+                if (store.voiceControlActive) { close(); return; }
                 if (store.voiceActive) startService(new Intent(this, AssistantService.class).setAction(AssistantService.END_LIVE));
             } else switch (dev.jun.gyeot.core.VoiceControl.edge(store.voiceControlActive, store.voiceActive)) {
                 case END_VOICE -> { startService(new Intent(this, AssistantService.class).setAction(AssistantService.END_LIVE)); close(); return; }

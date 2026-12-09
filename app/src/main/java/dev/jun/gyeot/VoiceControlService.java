@@ -1126,7 +1126,7 @@ public final class VoiceControlService extends Service {
             decided(obj("act","do","tool","phone_job","app","Chrome","request",request),"",request,"",t,mine);
             return;
         }
-        VoiceWords.Local local = VoiceWords.local(words, nav, playing, navigating, places, (name, exact) -> BuddyActs.oneApp(this, name, exact), recentIgnored, HomeActivity.lpInFront());
+        VoiceWords.Local local = VoiceWords.local(words, nav, playing, navigating, places, (name, exact) -> BuddyActs.oneApp(this, name, exact), recentIgnored, HomeActivity.lpInFront(), ownerSure || t.typed);
         // Right after 최소 너비 was changed, "어 조금 더 줄여줘" or a name heard wrong ("화면 채선업이 조금 줄여") is its, not the volume's
         // (2026-12-08 21:40: 소리 줄이기 32%, 밝기, then phone jobs that stopped in 설정).
         if (!"do".equals(local.kind()) && widthAt > 0 && clock.getAsLong() - widthAt < WIDTH_AGAIN_MS) {
@@ -1139,7 +1139,7 @@ public final class VoiceControlService extends Service {
         switch (local.kind()) {
             case "menu" -> { t.how = FAST; remember(words, "모델 메뉴를 엶"); t.done = clock.getAsLong(); timed(t); main.post(this::openModelMenu); rest(); return; }
             case "command:STOP" -> { main.post(() -> end("음성조작을 껐어요", "말로 끔")); return; }
-            case "command:TO_VOICE" -> { show("음성 대화로 바꿀게요", ""); main.post(() -> { end(null, "음성 대화로 바꿈"); switchTo(this, QuickVoiceActivity.VOICE); }); return; }
+            case "command:TO_VOICE" -> { switchToVoice(mine, "음성 대화로 바꿈"); return; }
             case "command:TO_CONTROL" -> { show("지금 음성조작 모드예요", ""); return; }
             case "model" -> { changeModel(words); return; }
             case "do" -> {
@@ -1198,6 +1198,15 @@ public final class VoiceControlService extends Service {
             remember(words,"대상이 없어 다시 물음"); store.phoneLog("  · 음성조작 · "+question); show(question,""); aloud(question); return;
         }
         judgeCommand(words, nav, playing, navigating, mine, t);
+    }
+
+    private void switchToVoice(long mine, String reason) {
+        main.post(() -> {
+            if (!running || mine != epoch) return;
+            show("음성 대화로 바꿀게요", "");
+            end(null, reason);
+            switchTo(this, QuickVoiceActivity.VOICE);
+        });
     }
 
     private void judgeCommand(String words, boolean nav, boolean playing, boolean navigating, long mine, VoiceSteps.Timing t) {
@@ -1288,8 +1297,8 @@ public final class VoiceControlService extends Service {
             case SWITCH -> {
                 // Only words that ask for voice conversation leave the mode (준: "음성조작에서 갑자기 음성대화로 넘어가지 않게해줘"):
                 // a model's or 디시전's "switch" on anything else (a lyric, a host's talk, a question) is nothing.
-                if (!VoiceControl.switchSaid(words, playing || navigating)) { remember(words, "무시함 · 음성 대화로 바꾸라는 말 아님"); store.phoneLog("  · 음성조작 · " + by + "가 음성 대화로 바꾸자고 했지만 그런 말이 아니라 그대로"); timed(t); rest(); }
-                else { show("음성 대화로 바꿀게요", ""); main.post(() -> { end(null, "음성 대화로 바꿈 (" + by + ")"); switchTo(this, QuickVoiceActivity.VOICE); }); }
+                if (VoiceControl.command(words, nav || playing || navigating, ownerSure || t.typed) != VoiceControl.Command.TO_VOICE) { remember(words, "무시함 · 음성 대화로 바꾸라는 말 아님"); store.phoneLog("  · 음성조작 · " + by + "가 음성 대화로 바꾸자고 했지만 그런 말이 아니라 그대로"); timed(t); rest(); }
+                else { switchToVoice(mine, "음성 대화로 바꿈 (" + by + ")"); }
             }
             case IGNORE -> {
                 remember(words, "무시함"); timed(t);
