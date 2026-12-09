@@ -87,8 +87,8 @@ public final class DecisionPhone {
     public static JSONObject request(String goal, String text, List<String> steps, JSONObject screen, Map<String, String> options) { return request(goal, text, steps, screen, options, null); }
     /** As above with the screen as a picture too (DecisionPicture; null none): what a word list cannot say, an icon, a state. */
     public static JSONObject request(String goal, String text, List<String> steps, JSONObject screen, Map<String, String> options, String picture) {
-        StringBuilder input = new StringBuilder("Goal: ").append(clip(goal, 2000)).append('\n');
-        input.append("Text to enter when the goal needs typing: ").append(text == null || text.isEmpty() ? "(none given)" : "“" + clip(text, 2000) + "”").append('\n');
+        StringBuilder input = new StringBuilder("Goal: ").append(PhoneAgent.clip(goal)).append('\n');
+        input.append("Text to enter when the goal needs typing: ").append(text == null || text.isEmpty() ? "(none given)" : "“" + PhoneAgent.clip(text) + "”").append('\n');
         input.append("Moves so far, oldest first:\n");
         if (steps.isEmpty()) input.append("(none)\n");
         for (int i = 0; i < steps.size(); i++) input.append(i + 1).append(". ").append(steps.get(i)).append('\n');

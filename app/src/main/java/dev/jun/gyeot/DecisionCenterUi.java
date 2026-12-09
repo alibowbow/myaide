@@ -37,8 +37,8 @@ final class DecisionCenterUi {
     private static int filter;
     private static int shownModels = 40;
     private static int rankTask;
-    private static final String[] TASKS={"voice_intent","phone_ui_action","browser_action","financial_classification","security_classification","news_classification","information_extraction","task_verification"};
-    private static final String[] TASK_NAMES={"음성 명령","폰유즈","브라우저유즈","금융 판단","보안 판단","뉴스 분류","정보 추출","검증"};
+    private static final String[] TASKS={"voice_intent","phone_ui_action","browser_action","financial_classification","security_classification","news_classification","information_extraction","task_verification","reasoning_effort"};
+    private static final String[] TASK_NAMES={"음성 명령","폰유즈","브라우저유즈","금융 판단","보안 판단","뉴스 분류","정보 추출","검증","작업창·팀 생각 깊이"};
 
     private final Activity activity; private final Ui ui; private final AppStore store; private final Runnable redraw;
     DecisionCenterUi(Activity activity, Ui ui, AppStore store, Runnable redraw) { this.activity = activity; this.ui = ui; this.store = store; this.redraw = redraw; }

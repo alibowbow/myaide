@@ -116,6 +116,27 @@ public class AdaptiveDecisionTests {
         OpenRouterModels.poster = old.poster;
     }
 
+    @Test
+    public void automaticWorkAndTeamEffortUseTheFreeDecisionRoute() throws Exception {
+        listed(model("fixture/free-effort:free", "v1", 0), model("fixture/paid-effort", "v1", .4));
+        OpenRouterModels.poster = (key, request) -> {
+            calls.add(request.optString("model"));
+            return new OpenRouterModels.Read(200, obj("model", request.optString("model"), "provider", "fixture",
+                "answers", obj("next", obj("choice", "hard", "confidence", .97)), "usage", obj("cost", 0)));
+        };
+        for (String where : List.of("작업창", "에이전트 팀")) {
+            var rating = EffortJudges.rate(store, "서로 다른 두 작업의 결과를 검증해 줘.", where, UsageLedger.WORK);
+            assertNotNull(rating);
+            assertEquals("hard", dev.jun.gyeot.core.EffortJudge.grade(rating.p()));
+            assertEquals("fixture/free-effort:free", rating.by());
+        }
+        assertEquals(List.of("fixture/free-effort:free", "fixture/free-effort:free"), calls);
+        assertTrue(store.intelligence.recent().stream().anyMatch(t -> "reasoning_effort".equals(t.optString("taskType"))));
+        Decisions.choose(store, DecisionChoice.OFF);
+        assertNull(EffortJudges.rate(store, "명령", "작업창", UsageLedger.WORK));
+        assertEquals(2, calls.size());
+    }
+
     private JSONObject request() {
         return obj(
                 "model",
