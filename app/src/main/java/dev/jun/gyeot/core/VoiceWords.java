@@ -130,6 +130,12 @@ public final class VoiceWords {
         return MORE.matcher(name).find() ? "" : name;
     }
 
+    // Limit dictation corrections to a complete browser + tab command. A bare "그럼" has no app target.
+    private static final Pattern CHROME_TAB = Pattern.compile(
+        "(?:(?:구글)?(?:크롬|chrome)(?:브라우저)?|그럼(?:브라우저|문화우저)|크롬문화우저)(?:에서|에|으로|로)?(?:새|세|새로운)탭(?:을|하나)?(?:좀)?(?:열어|띄워|만들어)(?:줘요?|주세요|줄래요?)?");
+    public static boolean chromeNewTab(String words) {
+        return CHROME_TAB.matcher(VoiceControl.flat(words)).matches();
+    }
     private static final Pattern PRESS = Pattern.compile("^(?:저기|좀)?\\s*(.{1,24}?)\\s*(?:버튼|아이콘|탭)?\\s*(?:을|를)?\\s*(?:좀\\s*)?(?:눌러|누르자|누르죠|누릅시다|클릭해|터치해)\\s*(?:줘|줘요|주세요|봐|봐요|줄래|줄래요|라)?[.!?。]*$");
     /** Keys and media have their own ways (VoiceFast, phone_key): "홈 버튼 눌러", "재생 눌러" are never a label to look for. */
     private static final java.util.Set<String> PRESS_NOT = java.util.Set.of("재생", "정지", "멈춤", "일시정지", "다음", "이전", "홈", "뒤로", "뒤로가기", "전원", "볼륨", "그거", "이거", "저거", "버튼");

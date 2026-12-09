@@ -675,7 +675,7 @@ public class VoiceControlTests {
                 if (onBefore) { PhoneService.gate.arm(); idle(); }
                 // The press waits for the screen after it (PhoneService's delayed reads): the main clock goes on as the phone's would.
                 VoiceControlService.lastTiming = null;
-                ReflectionHelpers.callInstanceMethod(service, "heard", ReflectionHelpers.ClassParameter.from(String.class, "크롬 브라우저 새 탭 열어줘."));
+                ReflectionHelpers.callInstanceMethod(service, "heard", ReflectionHelpers.ClassParameter.from(String.class, onBefore ? "그럼 문화우저에서 세탭 열어줘." : "크롬 브라우저 새 탭 열어줘."));
                 for (int i = 0; i < 200 && VoiceControlService.lastTiming == null; i++) { Thread.sleep(10); shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(50)); }
                 for (int i = 0; i < 10; i++) { Thread.sleep(10); shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(50)); }
                 String log = store.phoneLogText();
@@ -689,6 +689,12 @@ public class VoiceControlTests {
                 PhoneService.gate.stop(); idle();
             }
         } finally { PhoneService.gate.stop(); service.onDestroy(); phoneService(null); }
+    }
+    @Test public void dictationCorrectionsRequireTheWholeChromeTabCommand() {
+        assertTrue(dev.jun.gyeot.core.VoiceWords.chromeNewTab("그럼 문화우저에서 세탭 열어줘."));
+        assertTrue(dev.jun.gyeot.core.VoiceWords.chromeNewTab("크롬에서 새 탭을 열어 주세요"));
+        for (String words : List.of("그럼 열어줘.", "삼성 인터넷에서 새 탭 열어줘", "크롬에서 새 탭 열지 마", "크롬에서 세 개 탭을 열어줘", "세탭 가격 검색해 줘"))
+            assertFalse(words,dev.jun.gyeot.core.VoiceWords.chromeNewTab(words));
     }
     private static android.view.accessibility.AccessibilityNodeInfo chromeNode(String cls, String text, String desc, Rect box, boolean clickable, boolean editable) {
         android.view.accessibility.AccessibilityNodeInfo n = android.view.accessibility.AccessibilityNodeInfo.obtain();

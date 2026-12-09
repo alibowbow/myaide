@@ -324,7 +324,7 @@ final class Taskbar implements AutoCloseable {
             case RECENTS -> "최근 앱 화면";
             case SMALL_SCREEN -> "작은 화면";
             case PHONE_CONTROL -> "폰 조작 중";
-            case NO_WINDOWS -> "화면의 창 목록을 읽지 못했어요";
+            case NO_WINDOWS -> "화면에서 앱 창을 확인하지 못했어요";
             case KEYBOARD -> "키보드가 떠 있어요";
             case FULL_SCREEN -> "아래 바 창을 못 찾았어요(전체 화면으로 봄)";
             case GESTURE_BAR -> "제스처 내비게이션(버튼 내비게이션에서 나와요)";

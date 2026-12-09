@@ -199,17 +199,32 @@ final class KakaoDeskPhoto {
 
     interface Frame { void accept(Bitmap image, KakaoChatScreen.Page page, String detail, State state); }
 
+    private record Region(KakaoChatScreen.Page page, AccessibilityNodeInfo node) {}
+    private static Region region(AccessibilityNodeInfo root,boolean conversation,Rect selection) {
+        if (!conversation) return new Region(null,root);
+        var scan=new KakaoChatScreen.Scan();
+        var page=KakaoChatScreen.read(root,scan,false);
+        var pane=page==null?scan.editorPane:page.list();
+        return new Region(page,selection!=null || pane==null?root:pane);
+    }
+
     /** Capture once. Resolve the transcript and its words against that same frame, before downsampling. */
     static void frame(PhoneService service, Supplier<AccessibilityNodeInfo> front, BooleanSupplier active, Veil veil,
                       boolean conversation, Frame done) {
+        frame(service,front,active,veil,conversation,null,done);
+    }
+
+    static void frame(PhoneService service, Supplier<AccessibilityNodeInfo> front, BooleanSupplier active, Veil veil,
+                      boolean conversation, Rect selection, Frame done) {
         if (Build.VERSION.SDK_INT < 34) { done.accept(null, null, "화면 분석은 Android 14 이상에서 사용할 수 있어요.", State.UNSUPPORTED); return; }
         if (!active.getAsBoolean()) return;
         var root = front.get();
         if (!kakao(root)) { done.accept(null, null, "카톡 화면을 앞에 띄운 뒤 다시 눌러 주세요.", State.MOVED); return; }
         if (SecurityWatch.paused(service) || secret(root)) { done.accept(null, null, "보안 멈춤 또는 인증 정보가 보이는 화면이라 캡처를 중단했어요.", State.BLOCKED); return; }
         int window = root.getWindowId();
-        var page = conversation ? KakaoChatScreen.read(root) : null;
-        var region = page == null ? root : page.list();
+        var initial=region(root,conversation,selection);
+        var page=initial.page();
+        var region=initial.node();
         Rect screenBounds = bounds(region);
         Rect local = new Rect();
         region.getBoundsInWindow(local);
@@ -217,29 +232,66 @@ final class KakaoDeskPhoto {
             Rect windowBounds = bounds(root);
             local.set(screenBounds); local.offset(-windowBounds.left, -windowBounds.top);
         }
-        take(service, window, veil, active, (image, display, how) -> {
+        Rect windowBounds=bounds(root);
+        if (selection!=null) {
+            if (!windowBounds.contains(selection)) { done.accept(null,null,"카톡 창 안에서 영역을 선택해 주세요.",State.NOT_VISIBLE); return; }
+            // Local offset comes from the root; both corners of the drag are in display coordinates.
+            local.offset(selection.left-windowBounds.left,selection.top-windowBounds.top);
+            local.right=local.left+selection.width(); local.bottom=local.top+selection.height();
+            screenBounds.set(selection);
+        }
+        Shot received=(image, display, how) -> {
             try {
                 var current = front.get();
                 if (!kakao(current) || current.getWindowId() != window || SecurityWatch.paused(service) || secret(current)) {
                     done.accept(null, null, "캡처 중 카톡 화면이 바뀌었어요.", State.MOVED); return;
                 }
-                var now = conversation ? KakaoChatScreen.read(current) : null;
-                if (!screenBounds.equals(bounds(now == null ? current : now.list()))
+                var latest=region(current,conversation,selection);
+                var now=latest.page();
+                if (!windowBounds.equals(bounds(current)) || (selection==null && !screenBounds.equals(bounds(latest.node())))
                         || !sameContent(page, now)) {
                     done.accept(null, null, "대화가 움직였어요. 사진과 질문이 보일 때 다시 실행해 주세요.", State.MOVED); return;
                 }
-                Rect target = new Rect(display ? screenBounds : local);
-                if (!target.intersect(0, 0, image.getWidth(), image.getHeight())) {
+                Rect target = captureBounds(service,image,display,windowBounds,screenBounds,local);
+
+                if ((selection!=null && !new Rect(0,0,image.getWidth(),image.getHeight()).contains(target))
+                        || !target.intersect(0, 0, image.getWidth(), image.getHeight())) {
                     done.accept(null, null, "카톡 영역을 찾지 못했어요.", State.NOT_VISIBLE); return;
                 }
                 Bitmap part = crop(image, target);
                 if (part == null) { done.accept(null, null, "카톡 영역을 읽지 못했어요.", State.NOT_VISIBLE); return; }
                 Bitmap sent = fit(part, conversation ? 2400 : SIDE);
                 if (sent != part) part.recycle();
-                done.accept(sent, now, how, State.DONE);
+                // A manual rectangle can point to a different pane in this same activity. Do not attach
+                // unrelated bubbles, or authorize a send to a room that the user did not select.
+                boolean bound=selection==null || now!=null && bounds(now.list()).contains(selection);
+                done.accept(sent, bound?now:null, how, State.DONE);
             } catch (RuntimeException gone) { done.accept(null, null, "카톡 화면을 읽지 못했어요.", State.PREVIEW); }
             finally { image.recycle(); }
-        }, (image, why, state) -> done.accept(null, null, why, state));
+        };
+        Preview failed=(image,why,state)->done.accept(null,null,why,state);
+        if (selection==null) take(service,window,veil,active,received,failed);
+        else {
+            // A hand-picked area must match the display, including on devices with an offset
+            // window buffer. Respect a secure-window refusal before using the display camera.
+            Runnable selectedShot=()-> {
+                if (active.getAsBoolean()) display(service,veil,active,received,failed,"직접 선택한 대화 영역");
+            };
+            camera.take(service,window,probe->{ probe.recycle(); new Handler(Looper.getMainLooper()).postDelayed(selectedShot,450); },
+                code->{ if (code==6) failed.accept(null,ScreenView.failure(code),State.BLOCKED); else selectedShot.run(); });
+        }
+    }
+    static Rect captureBounds(PhoneService service,Bitmap image,boolean display,Rect window,Rect screen,Rect local) {
+        if (display) return new Rect(screen);
+        if (image.getWidth()==window.width() && image.getHeight()==window.height()) {
+            Rect r=new Rect(screen); r.offset(-window.left,-window.top); return r;
+        }
+        // Some composed window buffers use the display origin even for an offset activity.
+        var size=service.screen();
+        if ((image.getWidth()==size.x && (image.getHeight()==size.y ||
+                window.left>0 && window.top==0 && image.getHeight()>=window.bottom)) ||
+                (window.left>0 && window.right==image.getWidth() && window.bottom<=image.getHeight())) return new Rect(screen);
+        return new Rect(local);
     }
     static boolean sameContent(KakaoChatScreen.Page first, KakaoChatScreen.Page now) {
         return first == null ? now == null : first.sameRoom(now) && first.messages().equals(now.messages()) && first.photos().equals(now.photos());

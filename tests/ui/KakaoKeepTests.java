@@ -139,6 +139,43 @@ public class KakaoKeepTests {
             desk.close(); store.settings.edit().putBoolean(KakaoDesk.KEY, old).commit();
         }
     }
+    @Test @Config(qualifiers="w800dp-h900dp")
+    public void shortReadResultsFitTheirContentAndKeepRecoveryVisible() throws Exception {
+        PhoneService service=kakao(KakaoPhotoTests.room());
+        AppStore store=((GyeotApp)service.getApplication()).store();
+        boolean old=store.settings.getBoolean(KakaoDesk.KEY,false);
+        KakaoDesk desk=new KakaoDesk(service,store);
+        try {
+            store.settings.edit().putBoolean(KakaoDesk.KEY,true).commit();
+            desk.refresh(); ((View)ReflectionHelpers.getField(desk,"handle")).performClick();
+            View panel=ReflectionHelpers.getField(desk,"panel");
+            int lease=ReflectionHelpers.getField(desk,"previewLease");
+            var thumb=Bitmap.createBitmap(48,80,Bitmap.Config.ARGB_8888); thumb.eraseColor(Color.LTGRAY);
+            ReflectionHelpers.callInstanceMethod(desk,"showVisualAnswer",
+                ClassParameter.from(String.class,"사진 읽기"),ClassParameter.from(KakaoLook.Task.class,KakaoLook.Task.READ),
+                ClassParameter.from(Runnable.class,()->{}),ClassParameter.from(java.util.function.BiConsumer.class,null),
+                ClassParameter.from(KakaoChatScreen.Page.class,null),ClassParameter.from(int.class,lease),
+                ClassParameter.from(KakaoVisualTask.Answer.class,new KakaoVisualTask.Answer(false,"질문이 보이는 부분을 선택해 주세요.")),
+                ClassParameter.from(KakaoDeskLog.State.class,KakaoDeskLog.State.NOT_VISIBLE),ClassParameter.from(Bitmap.class,thumb));
+            float density=service.getResources().getDisplayMetrics().density;
+            int width=Math.round(328*density);
+            panel.measure(View.MeasureSpec.makeMeasureSpec(width,View.MeasureSpec.EXACTLY),
+                View.MeasureSpec.makeMeasureSpec(Math.round(640*density),View.MeasureSpec.AT_MOST));
+            int height=panel.getMeasuredHeight(); panel.layout(0,0,width,height);
+            assertEquals(ViewGroup.LayoutParams.WRAP_CONTENT,panel.getLayoutParams().height);
+            assertTrue("short result height in dp: "+height/density,height>100*density && height<260*density);
+            View retry=find(panel,"다시 읽기"), pick=find(panel,"영역 선택");
+            assertTrue(pick.getLeft()>=retry.getRight()); assertSame(retry.getParent(),pick.getParent());
+            assertTrue(find(panel,"실제 판독 이미지").getHeight()>0);
+            assertSame(find(panel,"닫기").getParent(),find(panel,"← 돌아가기").getParent());
+            var draw=Bitmap.createBitmap(width,height,Bitmap.Config.ARGB_8888); panel.draw(new android.graphics.Canvas(draw));
+            try (var file=new java.io.FileOutputStream(new java.io.File(System.getProperty("ui.output"),"kakao-read-result.png"))) {
+                draw.compress(Bitmap.CompressFormat.PNG,100,file);
+            }
+            draw.recycle();
+        } finally { desk.close(); store.settings.edit().putBoolean(KakaoDesk.KEY,old).commit(); }
+    }
+
     private static AccessibilityWindowInfo windowOf(AccessibilityNodeInfo root) {
         ReflectionHelpers.setField(root, "mWindowId", 7);
         var w = AccessibilityWindowInfo.obtain();

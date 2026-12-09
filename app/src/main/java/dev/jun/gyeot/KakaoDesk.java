@@ -8,12 +8,16 @@ import android.content.Context;
 import android.graphics.Bitmap;
 import android.graphics.Color;
 import android.graphics.PixelFormat;
+import android.graphics.Rect;
+import android.widget.FrameLayout;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
 import android.os.PowerManager;
 import android.service.notification.StatusBarNotification;
 import android.view.Gravity;
+import android.view.accessibility.AccessibilityNodeInfo;
+import java.util.function.Supplier;
 import android.view.MotionEvent;
 import android.view.View;
 import android.view.WindowManager;
@@ -53,11 +57,13 @@ final class KakaoDesk {
     private AtomicReference<Runnable> modelRequest;
     private Action pendingAction;
     private long pendingStart;
-    private boolean detailsHeld;
+    private boolean detailsHeld, hidingForSelection;
     private void enableDetails() {
         if (!detailsHeld) { service.includeHidden(true); detailsHeld=true; }
     }
     private void invalidatePreview() {
+        closeRegionPicker();
+        restoreAfterSelection();
         if (detailsHeld) { detailsHeld=false; service.includeHidden(false); }
         previewLease++;
         if (pendingAction != null) finishStep(State.CANCEL, -1, -1);
@@ -82,7 +88,9 @@ final class KakaoDesk {
     private final Ui ui;
     private final Handler main = new Handler(Looper.getMainLooper());
     private final Runnable recheck = this::refresh;
-    private View handle, panel;
+    private View handle, panel, regionOverlay;
+    private TextView panelTitle;
+    private ImageView panelBack;
     private LinearLayout content, footer;
     private ScrollView scroll;
     private android.widget.ListView resultList;
@@ -278,13 +286,27 @@ final class KakaoDesk {
     private void showPanel() {
         if (!canShow()) { hide(); return; }
         hide();
-        LinearLayout box = ui.column();
+        LinearLayout box = new LinearLayout(service) {
+            @Override protected void onMeasure(int width, int height) {
+                if (getLayoutParams()!=null && getLayoutParams().height==WindowManager.LayoutParams.WRAP_CONTENT) {
+                    int available=getResources().getConfiguration().screenHeightDp;
+                    int limit=ui.dp(Math.min(440,Math.max(150,available-72)));
+                    if (MeasureSpec.getMode(height)!=MeasureSpec.UNSPECIFIED) limit=Math.min(limit,MeasureSpec.getSize(height));
+                    height=MeasureSpec.makeMeasureSpec(limit,MeasureSpec.AT_MOST);
+                }
+                super.onMeasure(width,height);
+            }
+        };
+        box.setOrientation(LinearLayout.VERTICAL);
         box.setPadding(ui.dp(12), ui.dp(10), ui.dp(12), ui.dp(12));
-        box.setBackground(ui.shape(Ui.BG, 20)); box.setElevation(ui.dp(8));
+        box.setBackground(ui.shape(Ui.CARD, 16)); box.setElevation(ui.dp(5));
         LinearLayout header = ui.row(); header.setGravity(Gravity.CENTER_VERTICAL);
-        TextView title = ui.text("카톡 작업대", 18, 720, Ui.TEXT);
-        title.setAccessibilityHeading(true); header.addView(title, new LinearLayout.LayoutParams(0, -2, 1));
-        header.addView(ui.chip("닫기", this::collapse)); box.addView(header);
+        panelBack=ui.bareIcon(R.drawable.ic_back,Ui.TEXT,"뒤로",()->{});
+        panelBack.setVisibility(View.GONE); header.addView(panelBack,ui.dp(44),ui.dp(44));
+        panelTitle = ui.text("카톡 작업대", 16, 680, Ui.TEXT);
+        panelTitle.setAccessibilityHeading(true); header.addView(panelTitle, new LinearLayout.LayoutParams(0, -2, 1));
+        header.addView(ui.bareIcon(R.drawable.ic_close,Ui.MUTED,"닫기",this::collapse),ui.dp(44),ui.dp(44));
+        box.addView(header);
         scroll = new ScrollView(service); scroll.setFillViewport(false);
         content = ui.column(); scroll.addView(content);
         box.addView(scroll, new LinearLayout.LayoutParams(-1, 0, 1));
@@ -316,6 +338,7 @@ final class KakaoDesk {
     }
     private void clearContent() {
         noteShown = false;
+        panelTitle.setText("카톡 작업대"); panelBack.setVisibility(View.GONE); panelBack.setContentDescription(null); panelBack.setOnClickListener(null);
         keyboard(false);
         if (resultList!=null) { ((LinearLayout)panel).removeView(resultList); resultList=null; }
         scroll.setVisibility(View.VISIBLE);
@@ -333,6 +356,26 @@ final class KakaoDesk {
         if (p.height == ui.dp(height)) return;
         p.height = ui.dp(height); p.y = ui.dp(panelBottom(height));
         try { wm.updateViewLayout(panel, p); } catch (RuntimeException gone) { /* detached */ }
+    }
+    private void visualPage(String title,String backLabel,Runnable back) {
+        clearContent();
+        panelTitle.setText(title); panelBack.setContentDescription(backLabel);
+        panelBack.setVisibility(View.VISIBLE); panelBack.setOnClickListener(v->back.run());
+        var p=(WindowManager.LayoutParams)panel.getLayoutParams();
+        if (p!=null && p.height!=WindowManager.LayoutParams.WRAP_CONTENT) {
+            p.height=WindowManager.LayoutParams.WRAP_CONTENT; p.y=ui.dp(panelBottom(340));
+            if (panel.isAttachedToWindow()) wm.updateViewLayout(panel,p);
+        }
+    }
+
+    private LinearLayout controls() {
+        var config=service.getResources().getConfiguration();
+        var row=(config.screenWidthDp<300 || config.fontScale>1.35f)?ui.column():ui.row();
+        row.setGravity(Gravity.END|Gravity.CENTER_VERTICAL); footer.addView(row); return row;
+    }
+    private void control(LinearLayout row,String label,boolean primary,Runnable action) {
+        var button=primary?ui.button(label,true,action):ui.ghost(label,action);
+        row.addView(button,new LinearLayout.LayoutParams(-2,-2));
     }
     private void menuTile(LinearLayout row, int icon, String label, Runnable what) {
         LinearLayout cell = ui.column(); cell.setGravity(Gravity.CENTER);
@@ -375,15 +418,19 @@ final class KakaoDesk {
     private void showNote() {
         if (content == null || note == null || !canShow()) return;
         Note n = note;
-        invalidatePreview(); panelSize(false); clearContent(); action("← 작업대", this::drawMenu);
-        info(n.title() + " · " + ago(n.at()));
-        result(n.text());
-        action("결과 지우기", () -> { note = null; noteUnread = false; drawMenu(); });
+        invalidatePreview(); visualPage(n.title(),"← 작업대",this::drawMenu);
+        info(ago(n.at())); resultText(n.text());
+        var actions=controls();
+        control(actions,"결과 지우기",false,() -> { note=null; noteUnread=false; drawMenu(); });
+        control(actions,"결과 복사",true,() -> copyChat("결과",n.text(),Action.COPY_TEXT,1));
         noteShown = true; noteUnread = false;
     }
     /** A result in reading size, selectable, with a copy chip. */
+    private void resultText(String text) {
+        var words=ui.label(text,15,Ui.TEXT); words.setTextIsSelectable(true); ui.add(content,words,4);
+    }
     private void result(String text) {
-        var words = ui.label(text, 14, Ui.TEXT); words.setTextIsSelectable(true); ui.add(content, words, 6);
+        resultText(text);
         action("결과 복사", () -> copyChat("결과", text, Action.COPY_TEXT, 1));
     }
     private void showLog() {
@@ -831,13 +878,24 @@ final class KakaoDesk {
             });
         },"kakao-analysis").start();
     }
-    private void phoneTools() { log.add(Action.PHONE,State.OPEN); phoneForm("",""); }
+    private boolean phoneOptions;
+    private void phoneTools() { phoneOptions=false; log.add(Action.PHONE,State.OPEN); phoneForm("",""); }
     private void phoneForm(String instruction,String body) {
         if (content==null || !canShow()) { hide(); return; }
-        invalidatePreview(); panelSize(false); clearContent(); action("← 작업대",this::drawMenu); keyboard(true);
+        invalidatePreview(); visualPage("톡 폰유즈","← 작업대",this::drawMenu); keyboard(true);
         var goal=ui.input("예: 마지막 메시지에 좋아요 눌러 줘",2,4000); goal.setText(instruction); ui.add(content,goal,4);
-        var words=ui.input("보낼 문구 · 필요할 때",1,4000); words.setText(body); ui.add(content,words,3);
         var brain=KakaoDeskTools.brain(store); var route=KakaoModels.selected(store);
+        var options=ui.column();
+        var disclosure=ui.ghost("모델·보낼 문구 설정",()->{});
+        boolean expanded=phoneOptions || !body.isBlank();
+        disclosure.setGravity(Gravity.START|Gravity.CENTER_VERTICAL);
+        ui.foldArrow(disclosure,expanded); ui.add(content,disclosure,0);
+        options.setVisibility(expanded?View.VISIBLE:View.GONE); ui.add(content,options,2);
+        disclosure.setOnClickListener(v->{
+            phoneOptions=options.getVisibility()!=View.VISIBLE;
+            options.setVisibility(phoneOptions?View.VISIBLE:View.GONE); ui.foldArrow(disclosure,phoneOptions);
+        });
+        var words=ui.input("그대로 보낼 문구",1,4000); words.setText(body); ui.add(options,words,3);
         var modes=ui.row();
         for (var option:KakaoDeskTools.Brain.values()) {
             String label=(option==brain?"✓ ":"")+option.label;
@@ -846,7 +904,7 @@ final class KakaoDesk {
                 phoneForm(goal.getText().toString(),words.getText().toString());
             }),new LinearLayout.LayoutParams(0,-2,1));
         }
-        ui.add(content,modes,3);
+        ui.add(options,modes,3);
         boolean decision=brain!=KakaoDeskTools.Brain.MODEL;
         boolean handoff=decision && store.settings.getBoolean("kakaoDeskHandoff",store.ready(route.engine()) && !route.model().isBlank());
         if (decision) {
@@ -855,49 +913,60 @@ final class KakaoDesk {
                 store.settings.edit().putBoolean("kakaoDeskHandoff",on).apply();
                 phoneForm(goal.getText().toString(),words.getText().toString());
             });
-            ui.add(content,toggle,2);
+            ui.add(options,toggle,2);
         }
-        if (!decision || handoff) modelButton(()->phoneForm(goal.getText().toString(),words.getText().toString()));
-        String name=brain==KakaoDeskTools.Brain.MODEL?route.label():brain.label;
+        if (!decision || handoff) ui.add(options,ui.smallChip("모델 · "+route.label(),()->modelMenu(()->phoneForm(goal.getText().toString(),words.getText().toString()))),4);
         var reader=KakaoModels.seeing(store);
-        info("사진과 대화 읽기 · "+(reader==null?"이미지 모델 연결 필요":reader.label())+"  /  폰 조작 · "+name);
+        info("사진 판독 · "+(reader==null?"모델 연결 필요":reader.label()));
         Runnable back=()->phoneForm(goal.getText().toString(),words.getText().toString());
-        ui.add(footer,ui.chip("사진·대화 읽기",()-> {
+        var actions=controls();
+        control(actions,"사진·대화 읽기",false,()-> {
             String task=goal.getText().toString().strip();
             readConversation(task.isEmpty()?"보이는 사진과 관련 대화를 설명해 줘.":task, Task.READ, back, null);
-        }),0);
-        ui.add(footer,ui.chip("카톡에서 실행",()-> {
+        });
+        control(actions,"카톡에서 실행",true,()-> {
             String task=goal.getText().toString().strip(); String literal=words.getText().toString().strip();
             if (task.isEmpty()) { goal.setError("카톡에서 할 일을 입력하세요."); goal.requestFocus(); return; }
-            if (task.equals(KakaoRecipes.REACT_REPLY) && literal.isEmpty()) { words.setError("인용 답장할 문구를 입력하세요."); words.requestFocus(); return; }
+            if (task.equals(KakaoRecipes.REACT_REPLY) && literal.isEmpty()) { if (options.getVisibility()!=View.VISIBLE) disclosure.performClick(); words.setError("인용 답장할 문구를 입력하세요."); words.requestFocus(); return; }
             Task mode=KakaoLook.task(task,literal);
             if (mode!=Task.CONTROL) {
                 readConversation(task,mode,back,(reply,page)->runPhone(task,reply,brain,handoff,route,page));
                 return;
             }
             runPhone(task,literal,brain,handoff,route,null);
-        }),0);
+        });
     }
 
     private void readConversation(String goal, Task mode, Runnable back,
             java.util.function.BiConsumer<String,KakaoChatScreen.Page> execute) {
+        readConversation(goal,mode,back,execute,null);
+    }
+    private void readConversation(String goal,Task mode,Runnable back,
+            java.util.function.BiConsumer<String,KakaoChatScreen.Page> execute,Rect selection) {
         if (!canShow() || content==null) { hide(); return; }
         if (!store.screenView()) { toast("들퍼레 설정에서 ‘화면 보기’를 켜 주세요."); return; }
         var reader=KakaoModels.seeing(store);
         var selected=KakaoModels.selected(store);
         log.add(Action.PHONE,State.SCREEN_LOOK);
         startStep(Action.SCREEN); enableDetails(); int lease=previewLease;
-        clearContent(); action("← 돌아가기",back); info("사진과 대화 영역을 확인하고 있어요…");
+        visualPage("대화 읽기","← 돌아가기",back); info("대화 영역 확인 중…");
+        if (selection!=null) { hidingForSelection=true; panel.setVisibility(View.INVISIBLE); }
         BooleanSupplier active=()->lease==previewLease && content!=null && canShow() && store.screenView();
         // Wait for the keyboard dismissed by clearContent before measuring the chat.
         main.postDelayed(()-> {
             if (!active.getAsBoolean()) return;
-            KakaoDeskPhoto.frame(service,()->KakaoChatScreen.root(service),active,this::veil,true,(pixels,page,detail,state)-> {
+            Supplier<AccessibilityNodeInfo> root=()->selection==null
+                ?KakaoChatScreen.conversationRoot(service):KakaoChatScreen.windowForArea(service,selection);
+            KakaoDeskPhoto.frame(service,root,active,this::veil,true,selection,(pixels,page,detail,state)-> {
                 if (!active.getAsBoolean()) { if (pixels!=null) pixels.recycle(); return; }
+                restoreAfterSelection();
                 finishStep(state,pixels==null?0:1,page==null?-1:page.photos().size(),detail);
-                if (pixels==null) { info(detail); action("다시 읽기",()->readConversation(goal,mode,back,execute)); return; }
+                if (pixels==null) {
+                    visualPage("대화 읽기","← 돌아가기",back); info(detail);
+                    recovery(controls(),goal,mode,back,execute); return;
+                }
                 if (reader==null || !reader.engine().equals(selected.engine()) || !reader.model().equals(selected.model())) {
-                    clearContent(); action("← 돌아가기",back);
+                    visualPage("읽을 화면","← 돌아가기",back);
                     var preview=new ImageView(service); preview.setImageBitmap(pixels); preview.setAdjustViewBounds(true);
                     preview.setMaxHeight(ui.dp(160)); preview.setContentDescription("판독할 카톡 대화 영역"); ui.add(content,preview,4);
                     info("질문 · "+goal);
@@ -906,7 +975,9 @@ final class KakaoDesk {
                         modelButton(back);
                     } else {
                         info("사진 판독 · "+reader.label());
-                        action("이 모델로 읽기",()->analyzeConversation(goal,mode,back,execute,pixels,page,reader));
+                        var actions=controls();
+                        control(actions,"영역 선택",false,()->pickRegion(goal,mode,back,execute));
+                        control(actions,"이 모델로 읽기",true,()->analyzeConversation(goal,mode,back,execute,pixels,page,reader));
                     }
                 } else analyzeConversation(goal,mode,back,execute,pixels,page,reader);
             });
@@ -918,7 +989,12 @@ final class KakaoDesk {
             Bitmap pixels,KakaoChatScreen.Page page,KakaoModels.Route reader) {
         startStep(Action.VISION); enableDetails(); int analysisLease=previewLease;
         var cancel=new AtomicReference<Runnable>(); modelRequest=cancel;
-        clearContent(); action("← 돌아가기",back);
+        visualPage("대화 읽기","← 돌아가기",back);
+        var thumb=Bitmap.createScaledBitmap(pixels,Math.max(1,Math.round(pixels.getWidth()*240f/Math.max(pixels.getWidth(),pixels.getHeight()))),
+            Math.max(1,Math.round(pixels.getHeight()*240f/Math.max(pixels.getWidth(),pixels.getHeight()))),true);
+        if (thumb==pixels) thumb=pixels.copy(Bitmap.Config.ARGB_8888,false);
+        final Bitmap preview=thumb;
+        capturePreview(preview,()->pickRegion(goal,mode,back,execute));
         info(reader.label()+" · "+(page==null?"카톡 화면":"현재 대화")+" 판독 중…");
         Runnable guard=()-> {
             if (analysisLease!=previewLease || !store.screenView() || SecurityWatch.paused(service))
@@ -937,31 +1013,84 @@ final class KakaoDesk {
                 outcome=State.NETWORK;
             } finally { pixels.recycle(); }
             var result=answer; var ended=outcome;
-            main.post(()->showVisualAnswer(goal,mode,back,execute,page,analysisLease,result,ended));
+            main.post(()->showVisualAnswer(goal,mode,back,execute,page,analysisLease,result,ended,preview));
         },"kakao-visual-task").start();
     }
 
     private void showVisualAnswer(String goal,Task mode,Runnable back,
             java.util.function.BiConsumer<String,KakaoChatScreen.Page> execute,KakaoChatScreen.Page page,
-            int lease,KakaoVisualTask.Answer result,State ended) {
+            int lease,KakaoVisualTask.Answer result,State ended,Bitmap preview) {
         if (lease!=previewLease || content==null || !canShow()) return;
         modelRequest=null; finishStep(ended,1,-1);
-        clearContent(); action("← 돌아가기",back);
         String title=mode==Task.READ?"사진·대화 분석":"답장 초안";
+        visualPage(result.ready()?title:"대화 판독 결과","← 돌아가기",back);
         if (!result.ready()) {
-            info(result.text()); action("다시 읽기",()->readConversation(goal,mode,back,execute)); return;
+            capturePreview(preview,()->pickRegion(goal,mode,back,execute));
+            ui.add(content,ui.label(result.text(),14,Ui.TEXT),6);
+            recovery(controls(),goal,mode,back,execute); return;
         }
         if (mode==Task.REPLY && page!=null && store.phoneControl() && KakaoDeskPhoto.sameContent(page,KakaoChatScreen.page(service))) {
             execute.accept(result.text(),page); return;
         }
-        info(title); result(result.text()); keep(title,result.text()); noteShown=true;
+        var words=ui.label(result.text(),15,Ui.TEXT); words.setTextIsSelectable(true); ui.add(content,words,4);
+        keep(title,result.text()); noteShown=true;
+        var actions=controls();
+        control(actions,"영역 선택",false,()->pickRegion(goal,mode,back,execute));
+        control(actions,"복사",false,()->copyChat("결과",result.text(),Action.COPY_TEXT,1));
         if (mode==Task.REPLY) info(store.phoneControl()?"원래 대화와 현재 화면이 일치하는지 확인할 수 없어 초안으로 보관했어요.":"폰 조작이 꺼져 있어 초안으로 보관했어요.");
-        if (mode==Task.DRAFT && page!=null) action("이 초안 보내기",()-> {
+        if (mode==Task.DRAFT && page!=null) control(actions,"초안 보내기",true,()-> {
             var brain=KakaoDeskTools.brain(store); var route=KakaoModels.selected(store);
             boolean handoff=brain!=KakaoDeskTools.Brain.MODEL && store.settings.getBoolean("kakaoDeskHandoff",store.ready(route.engine()) && !route.model().isBlank());
             runPhone("현재 채팅방에 지정한 문구를 보내 줘.",result.text(),brain,handoff,route,page);
         });
-        if (mode!=Task.READ) action("대화 다시 읽기",()->readConversation(goal,mode,back,execute));
+
+    }
+
+    private void capturePreview(Bitmap preview,Runnable pick) {
+        var row=ui.row(); row.setGravity(Gravity.CENTER_VERTICAL); row.setOnClickListener(v->pick.run());
+        var image=new ImageView(service); image.setScaleType(ImageView.ScaleType.FIT_CENTER); image.setImageBitmap(preview);
+        image.setContentDescription("실제 판독 이미지"); row.addView(image,ui.dp(52),ui.dp(66));
+        var caption=ui.text("읽은 화면",12,600,Ui.MUTED); caption.setPadding(ui.dp(10),0,0,0); row.addView(caption); ui.add(content,row,6);
+    }
+    private void recovery(LinearLayout row,String goal,Task mode,Runnable back,java.util.function.BiConsumer<String,KakaoChatScreen.Page> execute) {
+        control(row,"다시 읽기",false,()->readConversation(goal,mode,back,execute));
+        control(row,"영역 선택",true,()->pickRegion(goal,mode,back,execute));
+    }
+    private void restoreAfterSelection() {
+        if (hidingForSelection && panel!=null) panel.setVisibility(View.VISIBLE);
+        hidingForSelection=false;
+    }
+    private void closeRegionPicker() {
+        if (regionOverlay==null) return;
+        remove(regionOverlay); regionOverlay=null;
+        if (panel!=null) panel.setVisibility(View.VISIBLE);
+    }
+    private void pickRegion(String goal,Task mode,Runnable back,java.util.function.BiConsumer<String,KakaoChatScreen.Page> execute) {
+        if (!canShow() || !store.screenView() || SecurityWatch.paused(service)) { hide(); return; }
+        invalidatePreview(); enableDetails(); int lease=previewLease;
+        keyboard(false);
+        var layer=new FrameLayout(service);
+        layer.addView(new KakaoRegionPicker(service,area->{
+            if (lease!=previewLease) return;
+            closeRegionPicker();
+            readConversation(goal,mode,back,execute,area);
+        }),new FrameLayout.LayoutParams(-1,-1));
+        var bar=ui.row(); bar.setGravity(Gravity.CENTER_VERTICAL); bar.setPadding(ui.dp(12),0,ui.dp(4),0);
+        bar.setBackground(ui.shape(Ui.CARD,12));
+        bar.addView(ui.label("사진과 질문을 감싸도록 드래그",14,Ui.TEXT));
+        bar.addView(ui.ghost("취소",()->{ closeRegionPicker(); back.run(); }));
+        var barParams=new FrameLayout.LayoutParams(-2,-2,Gravity.TOP|Gravity.CENTER_HORIZONTAL); barParams.topMargin=ui.dp(8);
+        layer.addView(bar,barParams);
+        var p=params(-1,-1); p.gravity=Gravity.TOP|Gravity.START; p.x=p.y=0;
+        p.flags &= ~WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE;
+        layer.setFocusableInTouchMode(true);
+        layer.setOnKeyListener((v,code,event)-> {
+            if (code!=android.view.KeyEvent.KEYCODE_BACK) return false;
+            if (event.getAction()==android.view.KeyEvent.ACTION_UP) { closeRegionPicker(); back.run(); }
+            return true;
+        });
+        regionOverlay=layer; panel.setVisibility(View.INVISIBLE);
+        try { wm.addView(layer,p); layer.requestFocus(); } catch (RuntimeException unavailable) { closeRegionPicker(); back.run(); toast("영역 선택을 열지 못했어요."); }
     }
 
     private void runPhone(String task,String literal,KakaoDeskTools.Brain brain,boolean handoff,KakaoModels.Route route,
@@ -1008,11 +1137,12 @@ final class KakaoDesk {
                 remove(handle); handle=null;
                 if (!canShow()) { hide(); keep(title,outcome); return; }
                 try { wm.addView(panel,layout); } catch (RuntimeException gone) { hide(); keep(title,outcome); return; }
-                clearContent(); panelSize(false);
-                info(title); result(outcome);
+                visualPage(title,"← 작업대",this::drawMenu); resultText(outcome);
                 // The phone-use AI reads words, not pictures: a job about a picture that did not end may still be looked at.
                 if (!ok && dev.jun.gyeot.core.KakaoLook.mentions(task)) action("보이는 사진·화면으로 답 받기",()->screenPhoto(this::drawMenu,task));
-                action("새 작업",this::phoneTools); action("← 작업대",this::drawMenu);
+                var actions=controls();
+                control(actions,"결과 복사",false,()->copyChat("결과",outcome,Action.COPY_TEXT,1));
+                control(actions,"새 작업",true,this::phoneTools);
                 keep(title,outcome); noteShown=true;
             });
         },240);

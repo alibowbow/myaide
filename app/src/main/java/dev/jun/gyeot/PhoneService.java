@@ -1368,7 +1368,7 @@ public final class PhoneService extends AccessibilityService {
         if ((lock != null && lock.isDeviceLocked()) || (power != null && !power.isInteractive())) throw new UserOnly("폰 잠금을 직접 풀고 화면을 켜 주세요. " + Brand.EUN + " 잠금을 풀지 않아요.");
     }
     @SuppressWarnings("deprecation")
-    private Point screen() {
+    Point screen() {
         Point size = new Point(); getSystemService(DisplayManager.class).getDisplay(Display.DEFAULT_DISPLAY).getRealSize(size); return size;
     }
 

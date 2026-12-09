@@ -32,6 +32,12 @@ final class KakaoTimeline {
         if (value==null || value.toString().isBlank()) value=n.getContentDescription();
         return value==null?"":value.toString().strip();
     }
+    static boolean aboveInput(Rect list, Rect input) {
+        int overlap=Math.min(list.right,input.right)-Math.max(list.left,input.left);
+        return !list.isEmpty() && list.top<input.top && list.bottom<=input.centerY()+input.height()
+            && overlap>0 && overlap*2>=Math.min(list.width(),input.width())
+            && input.centerX()>=list.left && input.centerX()<list.right;
+    }
     static AccessibilityNodeInfo best(Map<AccessibilityNodeInfo,Integer> evidence) {
         AccessibilityNodeInfo best=null; int score=0; boolean tie=false;
         for (var entry:evidence.entrySet()) {
