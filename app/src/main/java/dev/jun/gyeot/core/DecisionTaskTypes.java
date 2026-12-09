@@ -79,34 +79,42 @@ public final class DecisionTaskTypes {
     }
 
     /**
-     * Artificial Analysis's indices (as OpenRouter lists them in a model's benchmarks) that speak for a task, the most specific
-     * first; the general decision index last, for every task. An outside prior only: it orders models this phone has not measured
-     * for the task yet (AdaptiveDecisionRouter), never makes one verified, and never outranks a measurement.
+     * The published indices that speak for a task, the most specific first; the general decision index last, for every task.
+     * Artificial Analysis's come with OpenRouter's list (OpenRouterCatalog.Model.benchmarks), the others from
+     * assets/decision-bench/external.tsv (ExternalBench). An outside prior only: it orders models this phone has not measured for the
+     * task yet, or measured alike (AdaptiveDecisionRouter), never makes one verified, and never outranks a measurement.
      *
-     * 준 (2026-12-09, "브라우저 작업을 잘하는 모델들이 있잖아, 벤치에서 그런 걸 반영해야지"): OpenRouter's list of 2026-12-09 has,
-     * for its 47 decision models, only decision_index (18 of them); cyber, finance, multilingual and the domain indices are there for
-     * chat models. No agentic or web index is listed for any model: agentic_index is named here for when one is, and the browser's
-     * own measure is the Mind2Web steps of the evaluation (assets/decision-bench/mind2web.tsv).
+     * 준 (2026-12-09, "브라우저 작업을 잘하는 모델들이 있잖아, 벤치에서 그런 걸 반영해야지", "브라우저 벤치 있는데"): AIMultiple's
+     * AIM-Decision runs decision models on the same 50 browser tasks (aim_browser: Drex Max 86 … GPT-6 Luna Decisions 44) and on
+     * classification (aim_classification), and the order is not the decision index's. OpenRouter's list of 2026-12-09 gives its 47
+     * decision models only decision_index (18 of them); cyber, finance and multilingual are there for chat models; agentic_index is
+     * named for when one is listed. The browser's own measure is this phone's web steps (assets/decision-bench/mind2web.tsv).
      */
     public static final String DECISION_INDEX = "decision_index";
 
     private static final Map<String, List<String>> EXTERNAL = new LinkedHashMap<>();
-    /** The indices' names for people. */
+    /** The indices' names for people, with whose they are. */
     public static final Map<String, String> INDEX_NAMES =
             Map.of(
-                    DECISION_INDEX, "디시전",
-                    "agentic_index", "에이전트",
-                    "cyber_index", "사이버 보안",
-                    "finance_and_accounting_index", "금융·회계",
-                    "multilingual_index", "다국어");
+                    DECISION_INDEX, "Artificial Analysis 디시전",
+                    "agentic_index", "Artificial Analysis 에이전트",
+                    "cyber_index", "Artificial Analysis 사이버 보안",
+                    "finance_and_accounting_index", "Artificial Analysis 금융·회계",
+                    "multilingual_index", "Artificial Analysis 다국어",
+                    "aim_browser", "AIMultiple 브라우저 50작업",
+                    "aim_classification", "AIMultiple 분류");
 
     static {
-        for (String t : List.of("phone_ui_action", "phone_visual_understanding", "error_recovery", "browser_navigation",
-                "browser_action", "tool_selection", "native_action", "app_selection", "task_verification"))
+        for (String t : List.of("browser_navigation", "browser_action"))
+            EXTERNAL.put(t, List.of("aim_browser", "agentic_index", DECISION_INDEX));
+        for (String t : List.of("phone_ui_action", "phone_visual_understanding", "error_recovery", "tool_selection",
+                "native_action", "app_selection", "task_verification"))
             EXTERNAL.put(t, List.of("agentic_index", DECISION_INDEX));
         EXTERNAL.put("security_classification", List.of("cyber_index", DECISION_INDEX));
         EXTERNAL.put("prompt_injection_detection", List.of("cyber_index", DECISION_INDEX));
-        EXTERNAL.put("financial_classification", List.of("finance_and_accounting_index", DECISION_INDEX));
+        EXTERNAL.put("financial_classification", List.of("finance_and_accounting_index", "aim_classification", DECISION_INDEX));
+        EXTERNAL.put("news_classification", List.of("aim_classification", DECISION_INDEX));
+        EXTERNAL.put("information_extraction", List.of("aim_classification", DECISION_INDEX));
         EXTERNAL.put("voice_intent", List.of("multilingual_index", DECISION_INDEX));
     }
 

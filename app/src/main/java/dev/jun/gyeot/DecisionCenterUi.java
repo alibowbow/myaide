@@ -141,7 +141,7 @@ final class DecisionCenterUi {
         if (shown.isEmpty()) ui.addRow(list, ui.listRow(0, 0, filter == 0 ? "모델이 없어요" : "이 보기에 맞는 모델이 없어요",
             store.openrouter.connected() ? "OpenRouter 목록을 새로 받으면 나와요" : "OpenRouter 키를 넣으면 OpenRouter의 디시전 모델이 나와요", null, null), false);
         page.addView(list);
-        page.addView(ui.footer("외부 지수는 OpenRouter가 알리는 Artificial Analysis의 지수예요(이 앱이 잰 값이 아님: 작업별 순위는 이 폰이 잰 결과가 먼저이고, 같거나 아직 없을 때만 그 작업에 맞는 지수, 없으면 decision index로 가려요). 테스트는 이 폰에서 화면 10개로 잰 결과, 횟수·시간은 실제로 쓴 판단만 세요. 평가의 웹 단계 40개는 Mind2Web(OSU NLP Group, CC BY 4.0)의 학습용 단계를 5지선다로 바꾼 것이에요."));
+        page.addView(ui.footer("외부 지수는 OpenRouter가 알리는 Artificial Analysis의 지수와 AIMultiple의 브라우저 50작업·분류 결과예요(이 앱이 잰 값이 아님: 작업별 순위는 이 폰이 잰 결과가 먼저이고, 같거나 아직 없을 때만 그 작업에 맞는 지수, 없으면 decision index로 가려요). 테스트는 이 폰에서 화면 10개로 잰 결과, 횟수·시간은 실제로 쓴 판단만 세요. 평가의 웹 단계 40개는 Mind2Web(OSU NLP Group, CC BY 4.0)의 학습용 단계를 5지선다로 바꾼 것이에요."));
 
         // ── 최근 판단 ──
         page.addView(ui.sectionHeader("최근 판단"));

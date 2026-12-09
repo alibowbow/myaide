@@ -1,0 +1,18 @@
+# Published decision-model results the router weighs as outside priors: they order models this phone has not measured (or measured alike) for a task, never verify one, never outrank this phone's own trials. DecisionTaskTypes.external names which index speaks for which task.
+# index, the model as published, its OpenRouter id (empty: not on OpenRouter, kept as published), score 0-100, tasks
+# AIMultiple AIM-Decision, https://aimultiple.com/decision-models: browser automation success on the same 50 tasks (aim_browser) and classification accuracy, a separate task (aim_classification). Read 2026-12-09 from 준's screenshot of a summary quoting it; Drex Max 43/50, Jev 34/50 and Gemini Decision 1 33/50 match the page as search results quote it. aimultiple.com is not reachable from the build cloud, so it was not read at the source; the classification list was cut off after four rows.
+aim_browser	Drex Max	nace-ai/drex-max	86	50
+aim_browser	MATILDA JEV v1.5		80	50
+aim_browser	Liquid d1.2-ultra	liquid/d1.2-ultra	80	50
+aim_browser	GLiDE v1.2		78	50
+aim_browser	Mammoth 1	baseten/mammoth-1	76	50
+aim_browser	Perplexity Decider 1.3	perplexity/pplx-decider-v1.3:free	74	50
+aim_browser	Liquid d1.3-ultra	liquid/d1.3-ultra	68	50
+aim_browser	Jev 1.14	typesafe/jev-1.14	68	50
+aim_browser	Gemini Decision 1	google/gemini-decision-1	66	50
+aim_browser	Microsoft Decision 1	microsoft/microsoft-decision-1	46	50
+aim_browser	GPT-6 Luna Decisions	openai/gpt-6-luna-decisions	44	50
+aim_classification	Liquid d1.3-ultra	liquid/d1.3-ultra	60.9	
+aim_classification	Bison 1	baseten/bison-1	60.1	
+aim_classification	Gemini Decision 1	google/gemini-decision-1	58.4	
+aim_classification	Jev 1.14	typesafe/jev-1.14	56.6	

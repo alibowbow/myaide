@@ -34,6 +34,7 @@ public final class DecisionsRegression {
         policy();
         taskTypes();
         external();
+        published();
         System.out.println("DecisionsRegression: " + checks + " checks passed");
     }
 
@@ -480,5 +481,44 @@ public final class DecisionsRegression {
         check("t/d".equals(first("browser_action", java.util.List.of(a, poor, c, d))), "a poorly measured model is not lifted by being measured");
         var noIndex = profile("t/e", Map.of(), none);
         check(!"t/e".equals(first("browser_action", java.util.List.of(noIndex, b))), "a model with no index comes after one with an index");
+    }
+
+    /**
+     * 준 (2026-12-09, "브라우저 벤치 있는데"): AIMultiple's browser tasks (Drex Max 86 … GPT-6 Luna Decisions 44) speak for the
+     * browser, its classification for reading tasks, and the general decision index for the rest: the first on one is not the
+     * first on all.
+     */
+    private static void published() throws Exception {
+        var bench = ExternalBench.read(java.nio.file.Files.readString(java.nio.file.Path.of("app/src/main/assets/decision-bench/external.tsv")));
+        check(Double.valueOf(86).equals(bench.of("nace-ai/drex-max").get("aim_browser")), "Drex Max 86 on the browser tasks");
+        check(Double.valueOf(44).equals(bench.of("openai/gpt-6-luna-decisions").get("aim_browser")), "GPT-6 Luna Decisions 44");
+        check(Double.valueOf(66).equals(bench.of(DecisionChoice.GEMINI).get("aim_browser")), "the direct Gemini adapter by its provider");
+        check(Double.valueOf(60.9).equals(bench.of(DecisionChoice.LIQUID).get("aim_classification")), "d1.3-ultra's classification, direct too");
+        check(bench.of("MATILDA JEV v1.5").isEmpty() && bench.of("").isEmpty() && bench.of(null).isEmpty(), "a model not on OpenRouter matches nothing");
+        check(DecisionTaskTypes.external("browser_action").get(0).equals("aim_browser"), "the browser: AIMultiple's browser tasks first");
+        check(ExternalBench.read("x\tm\tid\tnot a number\nx\tm\tid\t140\n# c\tm\tid\t5").of("id").isEmpty(), "junk, out of range and comments read as nothing");
+        Map<String, ModelIntelligenceProfile.Measure> none = Map.of();
+        java.util.function.BiFunction<String, Map<String, Double>, Map<String, Double>> with = (id, own) -> {
+            Map<String, Double> all = new java.util.HashMap<>(own);
+            all.putAll(bench.of(id));
+            return all;
+        };
+        var drex = profile("nace-ai/drex-max", with.apply("nace-ai/drex-max", Map.of()), none);
+        var liquid = profile("liquid/d1.3-ultra", with.apply("liquid/d1.3-ultra", Map.of("decision_index", 76d)), none);
+        var gemini = profile("google/gemini-decision-1", with.apply("google/gemini-decision-1", Map.of("decision_index", 66d)), none);
+        var luna = profile("openai/gpt-6-luna-decisions", with.apply("openai/gpt-6-luna-decisions", Map.of("decision_index", 60d)), none);
+        var pool = java.util.List.of(luna, gemini, liquid, drex);
+        check("nace-ai/drex-max".equals(first("browser_action", pool)), "the browser: Drex Max, no decision index at all: " + first("browser_action", pool));
+        check("liquid/d1.3-ultra".equals(first("news_classification", pool)), "reading the news: d1.3-ultra, first on AIMultiple's classification");
+        check("liquid/d1.3-ultra".equals(first("voice_intent", pool)), "a voice command: the decision index (76)");
+        var order = AdaptiveDecisionRouter.rank(DecisionTaskContext.typical("browser_action", 0, 0, Double.POSITIVE_INFINITY, ""),
+                pool, DecisionRegistry.AUTO, "", "", false, 0);
+        check("openai/gpt-6-luna-decisions".equals(order.get(order.size() - 1).model().canonicalId()), "GPT-6 Luna Decisions last for the browser (44)");
+        check(order.get(0).reason().startsWith("외부 지수 86 (AIMultiple 브라우저 50작업)"), "the reason says whose result: " + order.get(0).reason());
+        var standing = AdaptiveDecisionRouter.standing("browser_action", pool);
+        check(standing.get("nace-ai/drex-max") > standing.get("google/gemini-decision-1"), "standing: " + standing);
+        // This phone's web steps still come first: GPT-6 Luna Decisions 9 of 10 here is before Drex Max unmeasured.
+        var measured = profile("openai/gpt-6-luna-decisions", luna.externalIndices(), Map.of("browser_action", new ModelIntelligenceProfile.Measure(9, 10, 0, 0)));
+        check("openai/gpt-6-luna-decisions".equals(first("browser_action", java.util.List.of(measured, gemini, liquid, drex))), "measured before published");
     }
 }

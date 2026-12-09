@@ -1837,7 +1837,8 @@ async function open(browser, at, bridge, pages, scale, config) {
     await p.evaluate(() => { talkedAt = Date.now(); });
     let during = 0, after = 0;
     for (let i = 0; i < 160; i++) { await p.clock.runFor(500); if (await sound()) during++; }
-    for (let i = 0; i < 240; i++) { await p.clock.runFor(500); if (await sound()) after++; }
+    // Its own sounds come at random times: wait up to six minutes for the first (0.4.840's CI saw none in two).
+    for (let i = 0; i < 720 && !after; i++) { await p.clock.runFor(500); if (await sound()) after++; }
     assert.strictEqual(during, 0, 'no sound bubble within 80 s of a word');
     assert(after > 0, 'its own sounds come back after a quiet while');
     assert.deepStrictEqual(padHush.errors, []);

@@ -36,6 +36,19 @@ final class DecisionIntelligence {
      */
     private final JSONObject outcomes;
     private DecisionTrials trials;
+    private ExternalBench published;
+
+    /** assets/decision-bench/external.tsv, read once (none when it cannot be read). */
+    private ExternalBench external() {
+        ExternalBench p = published;
+        if (p != null) return p;
+        try (var in = context.getAssets().open("decision-bench/external.tsv")) {
+            p = ExternalBench.read(new String(in.readAllBytes(), java.nio.charset.StandardCharsets.UTF_8));
+        } catch (Exception unreadable) {
+            p = ExternalBench.none();
+        }
+        return published = p;
+    }
     private static final int TRACE_LIMIT = 256;
     private static final Set<String> CHOICE = Set.of("choice");
     private static final String OR = DecisionChoice.OPENROUTER;
@@ -377,13 +390,19 @@ final class DecisionIntelligence {
                 });
         if (m != null && Double.isFinite(m.decisionIndex()))
             sources.add("Artificial Analysis decision index");
-        // Every index OpenRouter lists for it (the decision index too, for models read before 0.4.840 kept only that one).
+        // Every index OpenRouter lists for it (the decision index too, for models read before 0.4.840 kept only that one), and
+        // the published results of assets/decision-bench/external.tsv (AIMultiple's browser tasks …) by its OpenRouter id or,
+        // for a direct adapter, its provider.
         Map<String, Double> indices = new HashMap<>();
         if (m != null) {
             indices.putAll(m.benchmarks());
             if (Double.isFinite(m.decisionIndex()))
                 indices.putIfAbsent(DecisionTaskTypes.DECISION_INDEX, m.decisionIndex());
         }
+        var published = external();
+        indices.putAll(m != null ? published.of(m.id()) : published.of(paths.get(0).provider()));
+        if (!indices.isEmpty() && indices.keySet().stream().anyMatch(k -> k.startsWith("aim_")))
+            sources.add("AIMultiple AIM-Decision");
         var e = paths.get(0);
         return new ModelIntelligenceProfile(
                 e.id(),
@@ -1075,14 +1094,30 @@ final class DecisionIntelligence {
         if (trials == null) trials = new DecisionTrials(context.getAssets());
         int quota = 12;
         List<Endpoint> evaluationOrder = new ArrayList<>();
-        for (var m : profiles(true)) evaluationOrder.addAll(m.providers());
+        var pool = profiles(true);
+        // Among models as far along, the ones the published results rank higher are tried first (their mean standing over the
+        // tasks they have an index for): the benchmarks' leaders reach this phone's verdict sooner.
+        Map<String, Double> outside = new HashMap<>();
+        Map<String, Map<String, Double>> byTask = new HashMap<>();
+        for (String type : DecisionTaskTypes.known()) byTask.put(type, AdaptiveDecisionRouter.standing(type, pool));
+        for (var m : pool) {
+            double sum = 0;
+            int n = 0;
+            for (var task : byTask.values()) {
+                Double v = task.get(m.canonicalId());
+                if (v != null) { sum += v; n++; }
+            }
+            for (var e : m.providers()) outside.put(e.key(), n == 0 ? -1 : sum / n);
+            evaluationOrder.addAll(m.providers());
+        }
         synchronized (this) {
             evaluationOrder.sort(
                     Comparator.comparingInt(
-                            e ->
-                                    queue.row(e.key()) == null
-                                            ? 0
-                                            : queue.row(e.key()).optInt("cursor")));
+                                    (Endpoint e) ->
+                                            queue.row(e.key()) == null
+                                                    ? 0
+                                                    : queue.row(e.key()).optInt("cursor"))
+                            .thenComparingDouble(e -> -outside.getOrDefault(e.key(), -1d)));
         }
         boolean advanced;
         do {

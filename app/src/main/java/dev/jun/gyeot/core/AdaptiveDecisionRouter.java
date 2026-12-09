@@ -27,20 +27,7 @@ public final class AdaptiveDecisionRouter {
             long now) {
         List<List<Route>> groups = new ArrayList<>();
         // The outside prior for this task: each model's standing (0..1) among the models that publish the same index.
-        java.util.Map<String, Double> prior = new java.util.HashMap<>();
-        for (var model : profiles) {
-            String index = model.externalFor(task.taskType());
-            if (index.isEmpty()) continue;
-            double v = model.externalIndices().get(index), below = 0, same = 0, all = 0;
-            for (var other : profiles) {
-                Double o = other.externalIndices().get(index);
-                if (o == null || !Double.isFinite(o)) continue;
-                all++;
-                if (o < v) below++;
-                else if (o == v) same++;
-            }
-            prior.put(model.canonicalId(), (below + .5 * same) / all);
-        }
+        java.util.Map<String, Double> prior = standing(task.taskType(), profiles);
         for (var model : profiles) {
             Measure evidence = model.taskSpecificScores().get(task.taskType());
             if ((strict || "high".equals(task.riskLevel()))
@@ -88,7 +75,7 @@ public final class AdaptiveDecisionRouter {
                                 ? !index.isEmpty()
                                         ? "외부 지수 "
                                                 + trim(model.externalIndices().get(index))
-                                                + " (Artificial Analysis "
+                                                + " ("
                                                 + DecisionTaskTypes.INDEX_NAMES.getOrDefault(index, index)
                                                 + ") · 작업별 측정 대기"
                                         : "작업별 측정 대기"
@@ -150,6 +137,29 @@ public final class AdaptiveDecisionRouter {
         groups.sort((a, b) -> order.compare(a.get(0), b.get(0)));
         List<Route> out = new ArrayList<>();
         for (var paths : groups) out.addAll(paths);
+        return out;
+    }
+
+    /**
+     * Each model's standing for a task among the given models (by canonical id): where its score sits (0..1, ties halved) among
+     * the models that publish the same index, the index being the most specific one it has for the task. Models with none are left
+     * out.
+     */
+    public static java.util.Map<String, Double> standing(String taskType, List<ModelIntelligenceProfile> profiles) {
+        java.util.Map<String, Double> out = new java.util.HashMap<>();
+        for (var model : profiles) {
+            String index = model.externalFor(taskType);
+            if (index.isEmpty()) continue;
+            double v = model.externalIndices().get(index), below = 0, same = 0, all = 0;
+            for (var other : profiles) {
+                Double o = other.externalIndices().get(index);
+                if (o == null || !Double.isFinite(o)) continue;
+                all++;
+                if (o < v) below++;
+                else if (o == v) same++;
+            }
+            out.put(model.canonicalId(), (below + .5 * same) / all);
+        }
         return out;
     }
 

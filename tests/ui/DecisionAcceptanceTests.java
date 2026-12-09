@@ -247,6 +247,31 @@ public class DecisionAcceptanceTests {
     }
 
     /**
+     * 준 (2026-12-09, "브라우저 벤치 있는데"): AIMultiple's browser tasks (assets/decision-bench/external.tsv) order the models
+     * this phone has not measured: Drex Max (86) takes the browser's step before Jev 1.14 (68) and Microsoft Decision 1 (46), is
+     * evaluated first, and says why; the same three for news go by the decision index.
+     */
+    @Test
+    public void aPublishedBrowserResultOrdersTheUnmeasured() throws Exception {
+        JSONObject ms = model("microsoft/microsoft-decision-1", "ms-1", 0), jev = model("typesafe/jev-1.14", "jev-114", 0),
+                drex = model("nace-ai/drex-max", "drex-max", 0);
+        ms.put("benchmarks", obj("artificial_analysis", obj("decision_index", 62)));
+        jev.put("benchmarks", obj("artificial_analysis", obj("decision_index", 66)));
+        listed(ms, jev, drex);
+        var top = store.intelligence.preview("browser_action").get(0);
+        assertEquals("openrouter/nace-ai/drex-max", top.endpoint().key());
+        assertTrue(top.reason(), top.reason().startsWith("외부 지수 86 (AIMultiple 브라우저 50작업)"));
+        assertEquals("reading the news: the decision index", "openrouter/typesafe/jev-1.14", best(store.intelligence, "news_classification"));
+        calls.clear();
+        BrowserAgent.browserDecision(store, request(), null, "published");
+        assertEquals(List.of("nace-ai/drex-max"), calls);
+        calls.clear();
+        freeCount(1000);
+        store.intelligence.evaluate();
+        assertEquals("the benchmark's leader is evaluated first", "nace-ai/drex-max", calls.get(0));
+    }
+
+    /**
      * Mind2Web's web steps (OSU NLP Group, CC BY 4.0) are browser trials of five: the element the person used is the one answer,
      * the letters spread, the v2 trials stay first and in place, and a model already run on v2 is asked only the new ones.
      */
