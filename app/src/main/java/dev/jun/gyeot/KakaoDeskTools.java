@@ -74,10 +74,13 @@ final class KakaoDeskTools {
         return true;
     }
 
-    private record Lease(PhoneGate.Task task, boolean armedHere) {}
+    record Lease(PhoneGate.Task task, boolean armedHere) {}
 
     private static Lease begin(PhoneService service, AppStore store) {
         requireKakao(service);
+        return beginBound(store);
+    }
+    static Lease beginBound(AppStore store) {
         if (!store.phoneControl()) throw new IllegalStateException("설정에서 폰 조작 허용을 먼저 켜 주세요.");
         if (running || MacroRecorder.recording() || BuddyJobs.running().stream().anyMatch(j -> BuddyJobs.PHONE.equals(j.kind)))
             throw new IllegalStateException("다른 폰 작업이나 녹화가 끝난 뒤 실행해 주세요.");
@@ -88,7 +91,7 @@ final class KakaoDeskTools {
         return lease;
     }
 
-    private static void end(Lease lease) {
+    static void end(Lease lease) {
         running = false;
         if (lease.armedHere()) try {
             PhoneService.gate.check(lease.task().ticket);
@@ -125,12 +128,13 @@ final class KakaoDeskTools {
         try { return Brain.valueOf(store.settings.getString("kakaoDeskBrain","MODEL")); }
         catch (IllegalArgumentException changed) { return Brain.MODEL; }
     }
+    interface GoalDone { void accept(boolean ok,String outcome,boolean possibleSend,String typed); }
     static void goal(PhoneService service, AppStore store, Brain brain, boolean handoff, KakaoModels.Route route, String goal,
                      String message, KakaoChatScreen.Page origin, java.util.function.BooleanSupplier active, AtomicReference<Runnable> abort,
-                     java.util.function.IntConsumer progress, Runnable transferred, java.util.function.BiConsumer<Boolean,String> done) {
+                     java.util.function.IntConsumer progress, Runnable transferred, GoalDone done) {
         Lease lease;
         try { lease=begin(service,store); }
-        catch (RuntimeException refused) { done.accept(false,refused.getMessage()); return; }
+        catch (RuntimeException refused) { done.accept(false,refused.getMessage(),false,""); return; }
         Runnable guard=() -> {
             lease.task().check();
             if (!active.getAsBoolean() || !store.phoneControl() || !store.screenView() || SecurityWatch.paused(service))
@@ -140,6 +144,8 @@ final class KakaoDeskTools {
         new Thread(() -> {
             boolean success=false; String outcome;
             var actions=new java.util.concurrent.atomic.AtomicInteger();
+            var possibleSend=new java.util.concurrent.atomic.AtomicBoolean();
+            var prepared=new AtomicReference<>("");
             try (var watch=PhoneService.gate.watch(lease.task().ticket,() -> {
                     Runnable cancel=abort.getAndSet(null); if (cancel!=null) cancel.run();
                 }); var model=controller(store,brain,handoff,route,goal,message,guard,abort,()->MAIN.post(transferred))) {
@@ -153,19 +159,22 @@ final class KakaoDeskTools {
                         if (!origin.sameRoom(current)) throw new IllegalStateException("답장을 준비한 채팅방이 바뀌었어요.");
                     };
                     var future=new CompletableFuture<JSONObject>();
+                    String act="phone_action".equals(name)?args.optString("action"):"";
+                    if (Set.of("send","press_enter","tap").contains(act)) possibleSend.set(true);
                     PhoneService.run(name,args,lease.task().ticket,dispatchGuard,goal,false,future::complete);
                     var result=PhoneTools.awaitResult(name,args,future,guard);
+                    if (act.equals("set_text") && result.optBoolean("ok")) prepared.set(args.optString("text"));
                     if ("phone_action".equals(name) && result.optBoolean("ok")) {
                         int step=actions.incrementAndGet(); MAIN.post(() -> progress.accept(step));
                     }
                     return result;
                 };
                 outcome=runChat(instruction,typing(goal,message),model,tools,guard);
-                success=actions.get()>0 && !PhoneTools.claimsNoSuccess(outcome) && !outcome.startsWith(DecisionPhone.HANDED_BACK);
+                success=actions.get()>0 && !dev.jun.gyeot.core.KakaoLook.replyPrompt(outcome) && !PhoneTools.claimsNoSuccess(outcome) && !outcome.startsWith(DecisionPhone.HANDED_BACK);
                 if (outcome.startsWith(DecisionPhone.HANDED_BACK)) outcome="디시전이 다음 동작을 정하지 못했어요. 현재 화면을 확인해 주세요.";
             } catch (Exception failed) { outcome=failed.getMessage()==null?"톡 작업을 마치지 못했어요.":failed.getMessage(); }
             String result=outcome; boolean ok=success;
-            MAIN.post(() -> { end(lease); done.accept(ok,result); });
+            MAIN.post(() -> { end(lease); done.accept(ok,result,possibleSend.get(),prepared.get()); });
         },"kakao-phone-task").start();
     }
     /** Why "카톡 연속 조작" ended unfinished, in this app's fixed words for the use log (never the AI's text or the screen). */

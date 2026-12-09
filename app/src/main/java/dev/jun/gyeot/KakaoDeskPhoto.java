@@ -165,7 +165,7 @@ final class KakaoDeskPhoto {
     static Bitmap fit(Bitmap source) {
         return fit(source, SIDE);
     }
-    private static Bitmap fit(Bitmap source, int limit) {
+    static Bitmap fit(Bitmap source, int limit) {
         int w = source.getWidth(), h = source.getHeight(), side = Math.max(w, h);
         if (side <= limit) return source;
         return Bitmap.createScaledBitmap(source, Math.max(1, Math.round(w * (float) limit / side)), Math.max(1, Math.round(h * (float) limit / side)), true);

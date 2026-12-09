@@ -32,6 +32,11 @@ public final class KakaoLook {
         return Task.CONTROL;
     }
 
+    public static boolean replyPrompt(String result) {
+        if (result==null || !result.matches("(?is).*(?:답장|보내|전송|회신|send|reply).*")) return false;
+        return result.matches("(?is).*(?:말씀해|말해\\s*주|보낼까요|답장할까요|보내도\\s*될까|shall i send|confirm).*");
+    }
+
     /** True when the request asks what a picture or the screen shows, and asks for nothing to be done in the chat. */
     public static boolean asks(String goal) {
         if (goal == null) return false;
