@@ -1208,6 +1208,15 @@ public final class VoiceControlService extends Service {
             store.phoneLog("  · 음성조작 · 외부 앱 대신 " + here.name + " 탭으로 전환 · " + words);
             rest(); return;
         }
+        if ("open_app".equals(meantTool) && !meant.optString("app").isBlank()
+                && !dev.jun.gyeot.core.AppNavigation.namesOwnBrowser(words)
+                && VoiceWords.inAppTask(meant.optString("app"), words)) {
+            String app = meant.optString("app");
+            store.phoneLog("  · 음성조작 · 앱 안의 작업이라 앱 열기 대신 폰 작업으로 · " + app);
+            chosen = obj("act", "do", "tool", "phone_job", "app", app, "request", jobRequest(words));
+            meant = chosen;
+            meantTool = "phone_job";
+        }
         if ("phone_job".equals(meantTool) && dev.jun.gyeot.core.AppNavigation.namesOwnBrowser(words)) {
             order(words, by, t, mine); return;
         }
