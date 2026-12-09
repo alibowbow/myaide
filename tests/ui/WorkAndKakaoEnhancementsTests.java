@@ -228,4 +228,17 @@ public class WorkAndKakaoEnhancementsTests {
             controller.destroy();
         }
     }
+
+    @Test
+    public void workElapsedFormatterAndNullCancelGuardWorkCleanly() {
+        assertEquals("0초", MainActivity.formatWorkElapsed(0));
+        assertEquals("42초", MainActivity.formatWorkElapsed(42));
+        assertEquals("1분", MainActivity.formatWorkElapsed(60));
+        assertEquals("2분 15초", MainActivity.formatWorkElapsed(135));
+
+        GyeotApp app = (GyeotApp) RuntimeEnvironment.getApplication();
+        AppStore store = app.store();
+        assertThrows(java.io.IOException.class, () ->
+                MyTubeClient.askScoped(store, ScopedModels.schoolSetup(store), "test", "hello", null, null));
+    }
 }
