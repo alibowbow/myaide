@@ -29,6 +29,7 @@ import android.widget.ScrollView;
 import android.widget.TextView;
 import android.widget.Toast;
 import dev.jun.gyeot.core.KakaoDeskCore;
+import dev.jun.gyeot.core.KakaoFront;
 import dev.jun.gyeot.core.KakaoChatPreview;
 import dev.jun.gyeot.KakaoDeskLog.Action;
 import dev.jun.gyeot.KakaoDeskLog.State;
@@ -122,23 +123,51 @@ final class KakaoDesk {
         return (keyguard == null || !keyguard.isKeyguardLocked()) && (power == null || power.isInteractive());
     }
 
+    /** The windows already named in the desk's log this run (as kept over, or as what hid it): once each. */
+    private final java.util.Set<String> told = new java.util.HashSet<>();
+
+    /**
+     * KakaoTalk in front (KakaoFront): the phone's own overlays (a screenshot's toolbar, the Edge panel), a picture-in-picture
+     * window and small floating ones pass, so the handle stays over KakaoTalk while they are up (준: "캡쳐하려고 하면 사라지고 우측
+     * 갤럭시폴드 패널당기면 사라지고"). While the user presses an overlay Android may name that overlay as active: the focused
+     * application window is still the app behind it. Read package names only.
+     */
     private boolean kakaoFocused() {
-        // While the user presses an overlay Android may name that overlay as active. The
-        // focused application window is still the app behind it. Read package names only.
+        List<KakaoFront.Win> windows = new ArrayList<>();
         try {
-            android.view.accessibility.AccessibilityWindowInfo topApp = null;
             for (var w : service.getWindows()) {
-                if (w.getType() == android.view.accessibility.AccessibilityWindowInfo.TYPE_APPLICATION && topApp == null) topApp = w;
-                if (!w.isFocused() || w.getType() != android.view.accessibility.AccessibilityWindowInfo.TYPE_APPLICATION) continue;
-                var root = w.getRoot();
-                if (root != null) return KakaoDeskCore.PKG.contentEquals(root.getPackageName() == null ? "" : root.getPackageName());
+                boolean app = w.getType() == android.view.accessibility.AccessibilityWindowInfo.TYPE_APPLICATION;
+                String pkg = "";
+                if (app) {
+                    var root = w.getRoot();
+                    if (root != null && root.getPackageName() != null) pkg = root.getPackageName().toString();
+                }
+                android.graphics.Rect r = new android.graphics.Rect(); w.getBoundsInScreen(r);
+                windows.add(new KakaoFront.Win(app, pkg, w.isFocused(), w.isInPictureInPictureMode(), r.left, r.top, r.right, r.bottom));
             }
-            if (topApp != null) {
-                var root = topApp.getRoot();
-                return root != null && KakaoDeskCore.PKG.equals(String.valueOf(root.getPackageName()));
+        } catch (RuntimeException unavailable) { return KakaoDeskCore.PKG.equals(PhoneService.frontApp()); }
+        int[] size = PhoneService.screenSize();
+        KakaoFront.Verdict v = KakaoFront.of(windows, size[0], size[1]);
+        boolean shown = handle != null || panel != null;
+        switch (v.front()) {
+            case KAKAO -> {
+                if (v.over() != null && shown) tell(State.KEPT, v.over());
+                return true;
             }
-        } catch (RuntimeException unavailable) { /* Fall back to the active window. */ }
+            case OTHER -> {
+                if (shown) tell(State.AWAY, new KakaoFront.Win(true, v.pkg(), true, false, 0, 0, 0, 0));
+                return false;
+            }
+            // A window whose app could not be read (mid-change) keeps what is shown.
+            case UNSURE -> { if (shown) return true; }
+            case NONE -> { }
+        }
         return KakaoDeskCore.PKG.equals(PhoneService.frontApp());
+    }
+    private void tell(State state, KakaoFront.Win w) {
+        String what = w.pip() ? "화면 속 화면" : KakaoFront.named(w.pkg());
+        if (state == State.KEPT && "다른 앱".equals(what)) what = "다른 앱의 작은 창";
+        if (told.add(state + what)) log.record(Action.DESK, state, -1, -1, -1, "앞 창 " + what);
     }
 
     void later() { if (!closed && !main.hasCallbacks(recheck)) main.postDelayed(recheck, 100); }
