@@ -209,9 +209,17 @@ public final class Drawing {
     }
     private static boolean retry(String text) { return text.matches("(?i)(다시|다시 해\\s*줘|다시 시도|(?:다시\\s*)?그려\\s*줘|생성해\\s*줘|retry|try again)[.!?。]*"); }
     /** The app's explicit image action pins the selected renderer; losing Codex never switches a queued job to a paid API. */
+    public static boolean antigravity(JSONObject args) {
+        return args != null && WorkBook.ANTIGRAVITY.equals(args.optString("renderer"));
+    }
     public static JSONObject directArguments(String json) {
         JSONObject checked = arguments(json);
-        try { checked.put("codex", new JSONObject(json).optBoolean("codex")); return checked; }
+        try {
+            JSONObject raw = new JSONObject(json);
+            if (antigravity(raw)) checked.put("renderer", WorkBook.ANTIGRAVITY);
+            checked.put("codex", !antigravity(raw) && raw.optBoolean("codex"));
+            return checked;
+        }
         catch (Exception e) { throw new IllegalArgumentException("그림 요청 형식이 올바르지 않아요."); }
     }
     /** An explicitly selected image mode uses the ordinary chat draft, including its earlier description on a retry. */

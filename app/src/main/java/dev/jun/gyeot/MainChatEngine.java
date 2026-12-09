@@ -308,7 +308,11 @@ final class MainChatEngine implements AutoCloseable {
     /** As above; files the selected engine cannot take (a PDF on NIM) are refused before the message is kept. */
     long enqueue(String text,JSONArray files,String surface,Listener listener){return enqueue(text,files,surface,listener,"");}
     /** As above; note (a spoken hand-over's, VoiceBrief.note) goes to the model with the instructions only, never into the question. */
-    long enqueue(String text,JSONArray files,String surface,Listener listener,String note){settingsAndReconcile();if(closed)throw new IllegalStateException("대화가 닫혔어요.");ScopedModels chosen=ScopedModels.main(app);String engine=chosen.engine();if(!app.ready(engine))throw new IllegalStateException("메인 대화에서 사용할 AI를 먼저 연결해 주세요.");JSONObject selection=chosen.snapshot();String fingerprint=app.workConnectionFingerprint(engine);if(fingerprint.isBlank())throw new IllegalStateException("AI 연결을 확인해 주세요.");String refused=MainAttachments.refusedBy(engine,files);if(!refused.isEmpty())throw new IllegalArgumentException(refused);MainChatStore.Turn turn=history.enqueue(text,files,selection,fingerprint);if(note!=null&&!note.isBlank())spoken.put(turn.reply(),note);AtomicReference<Runnable> abort=new AtomicReference<>();cancellations.put(turn.reply(),abort);ANSWERING.add(turn.reply());Deltas deltas=new Deltas(turn.reply(),listener);streams.put(turn.reply(),deltas);app.changed();try{replies.execute(()->answer(turn,abort,deltas,surface));}catch(RejectedExecutionException e){history.cancel(turn.reply());spoken.remove(turn.reply());cancellations.remove(turn.reply());ANSWERING.remove(turn.reply());streams.remove(turn.reply());app.changed();throw e;}return turn.reply();}
+    long enqueue(String text,JSONArray files,String surface,Listener listener,String note){settingsAndReconcile();if(closed)throw new IllegalStateException("대화가 닫혔어요.");ScopedModels chosen=ScopedModels.main(app);String engine=chosen.engine();if(!app.ready(engine))throw new IllegalStateException("메인 대화에서 사용할 AI를 먼저 연결해 주세요.");JSONObject selection=chosen.snapshot();String fingerprint=app.workConnectionFingerprint(engine);if(fingerprint.isBlank())throw new IllegalStateException("AI 연결을 확인해 주세요.");String refused=MainAttachments.refusedBy(engine,files);
+        if(!refused.isEmpty()){
+            if(MainChatPictures.attachedEdit(engine,text,files)==null) throw new IllegalArgumentException(refused);
+            if(!MainChatPictures.enabled(app)) throw new IllegalStateException(MainChatPictures.unavailable(app,"off"));
+        }MainChatStore.Turn turn=history.enqueue(text,files,selection,fingerprint);if(note!=null&&!note.isBlank())spoken.put(turn.reply(),note);AtomicReference<Runnable> abort=new AtomicReference<>();cancellations.put(turn.reply(),abort);ANSWERING.add(turn.reply());Deltas deltas=new Deltas(turn.reply(),listener);streams.put(turn.reply(),deltas);app.changed();try{replies.execute(()->answer(turn,abort,deltas,surface));}catch(RejectedExecutionException e){history.cancel(turn.reply());spoken.remove(turn.reply());cancellations.remove(turn.reply());ANSWERING.remove(turn.reply());streams.remove(turn.reply());app.changed();throw e;}return turn.reply();}
     /**
      * A reply an app update cut goes on by itself in the same message (준: "업데이트하면서도 작업은 돌아가게해줘"; RunningWork,
      * once): the same question with what had come so far (kept first, the rest written after it) and the tool it was cut in
@@ -362,15 +366,16 @@ final class MainChatEngine implements AutoCloseable {
             if(going!=null){deltas.status(dev.jun.gyeot.core.InFlight.GOES_ON_LINE);if(!before.isBlank())deltas.text(before);}
             // What the reply took, for its foot: first-character time and tokens (core/Usage).
             JSONObject[] spent={null};
-            MainAdapters.Reply got=local?null:reply(turn,query,carry,memoryAtStart,guard,abort,deltas,surface,spent);
-            String text=local?localTaskStatus(query,history.jobs(true)):got.text();
+            JSONObject photoEdit=MainChatPictures.attachedEdit(turn.selection().optString("engine"),query,MainAttachments.of(current));
+            MainAdapters.Reply got=local||photoEdit!=null?null:reply(turn,query,carry,memoryAtStart,guard,abort,deltas,surface,spent);
+            String text=local?localTaskStatus(query,history.jobs(true)):photoEdit!=null?ChatImages.block(ChatImages.pending(photoEdit,MainChatPictures.token())):got.text();
             if(going!=null&&!before.isBlank()&&text!=null&&!text.isBlank())text=before+(before.endsWith("\n")||text.startsWith("\n")?"":"\n")+text;
             guard.run();
             if(text==null||text.isBlank())throw new IllegalStateException("모델이 빈 답변을 보냈어요.");
             // The answer is shown at once: each picture it asks for is a "그리는 중" card that paint fills in afterwards.
-            if(!local)text=MainChatCalendar.pending(context,app,pictures.pending(text));
+            if(!local && photoEdit==null)text=MainChatCalendar.pending(context,app,pictures.pending(text,turn.selection().optString("engine")));
             // What came from the web stays beside the answer, never in the text the model reads back.
-            answered=history.complete(turn,text,local?"":deltas.thought(),spent[0],local?"":MainSearch.record(got.sources(),got.suggestions(),got.unsearched()));
+            answered=history.complete(turn,text,local?"":deltas.thought(),spent[0],got==null?"":MainSearch.record(got.sources(),got.suggestions(),got.unsearched()));
             if(answered)shown=text;
         } catch(Exception e) {
             // A reply stopped on its own (its connection went away) says so, even when the abort ended its read first.
@@ -408,7 +413,24 @@ final class MainChatEngine implements AutoCloseable {
         if(d.stop.get()!=null){drawings.remove(d.token,d);return;}
         Runnable guard=()->{if(closed||d.stop.get()!=null||history.generation()!=d.generation)throw new CancellationException();};
         JSONObject made=null;String why=null;
-        try{guard.run();made=pictures.draw(d.ask,d.request,d.key,d.index,d.count,guard,d.abort);guard.run();}
+        try{
+            guard.run();
+            JSONArray sources=new JSONArray();
+            if(d.ask.optBoolean("attachedPhotos")){
+                JSONObject answer=history.message(d.reply);
+                JSONArray files=MainAttachments.of(answer==null?null:history.message(answer.optLong("reply_to")));
+                if(files.length()==0) throw new java.io.IOException("편집 원본을 다시 첨부해 주세요.");
+                for(int i=0; i<files.length(); i++){
+                    guard.run();
+                    JSONObject file=files.getJSONObject(i);
+                    if(!WorkBook.IMAGE.equals(file.optString("kind"))) throw new java.io.IOException("편집 원본을 확인해 주세요.");
+                    byte[] bytes=java.nio.file.Files.readAllBytes(app.mainAttachmentFile(file.getString("id")).toPath());
+                    sources.put(dev.jun.gyeot.core.Jsons.obj("data",java.util.Base64.getEncoder().encodeToString(bytes),"mime",file.optString("mime")));
+                }
+            }
+            made=pictures.drawMain(d.ask,sources,d.request,d.key,d.index,d.count,guard,d.abort);
+            guard.run();
+        }
         catch(Exception failed){made=null;why=d.stop.get()!=null?d.stop.get():failed instanceof CancellationException?LATE:failed.getMessage();}
         finally{drawings.remove(d.token,d);}
         settle(d,made,why);

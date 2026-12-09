@@ -1450,7 +1450,14 @@ public final class AssistantService extends Service {
         catch (Exception e) { store.error("보낼 모델 설정을 읽지 못했어요."); idle(); return ""; }
         JSONObject queuedSelection = queued ? dev.jun.gyeot.core.WorkQueue.first(existing) : null;
         final JSONObject selectionSnapshot = queuedSelection != null && queuedSelection.optJSONObject(ScopedModels.KEY) != null ? queuedSelection.optJSONObject(ScopedModels.KEY) : submitted;
-        String engine = directPicture != null ? WorkBook.CHATGPT : requested != null && store.ready(requested) ? WorkBook.engine(requested) : store.ready(selectionSnapshot.optString("engine")) ? selectionSnapshot.optString("engine") : "";
+        if (directPicture != null && pictureJson == null && PictureMaker.prefersAntigravity(store,
+                requested == null || requested.isBlank() ? selectionSnapshot.optString("engine") : requested)) {
+            put(directPicture, "renderer", WorkBook.ANTIGRAVITY);
+            put(directPicture, "codex", false);
+        }
+        boolean agyPicture = dev.jun.gyeot.core.Drawing.antigravity(directPicture);
+        if (agyPicture && !store.antigravity.connected()) { store.error(AgyPictures.LOGIN); idle(); return ""; }
+        String engine = directPicture != null ? (agyPicture ? WorkBook.ANTIGRAVITY : WorkBook.CHATGPT) : requested != null && store.ready(requested) ? WorkBook.engine(requested) : store.ready(selectionSnapshot.optString("engine")) ? selectionSnapshot.optString("engine") : "";
         String selectedModel = queuedSelection != null ? queuedSelection.optString("model") : selectionSnapshot.optJSONObject("models").optString(engine);
         String selectedEffort = queuedSelection != null ? profile(engine, selectedModel).resolve(queuedSelection.optString("effort")) : profile(engine, selectedModel).resolve(selectionSnapshot.optJSONObject("efforts").optString(engine + ":" + selectedModel));
         if (engine.isEmpty()) { store.error("작업창은 ChatGPT, Claude, Gemini, Grok, NVIDIA NIM 중 하나의 연결이 필요해요. 설정에서 연결해 주세요."); idle(); return ""; }
@@ -1465,6 +1472,10 @@ public final class AssistantService extends Service {
                 store.changeWorks(list -> {
                     JSONObject room = WorkBook.find(list, threadId);
                     dev.jun.gyeot.core.WorkQueue.add(room, text, files, engine, selectedModel, selectedEffort, selectionSnapshot, System.currentTimeMillis());
+                    if (directPicture != null) {
+                        JSONArray pending = room.optJSONArray("pendingInstructions");
+                        put(pending.optJSONObject(pending.length() - 1), "picture", directPicture);
+                    }
                     if (spokenHeard != null) { JSONArray pending = room.optJSONArray("pendingInstructions"); JSONObject entry = pending == null ? null : pending.optJSONObject(pending.length() - 1);
                         if (entry != null) { put(entry, WorkBook.VOICE, true); if (!spokenHeard.isBlank()) put(entry, WorkBook.HEARD, spokenHeard); } }
                     return null;
@@ -1532,7 +1543,7 @@ public final class AssistantService extends Service {
             store.error("복구 기록을 저장하지 못해 전송하지 않았어요."); idle(); return "";
         }
         String effort = selectedEffort;
-        boolean search = store.webSearch(engine), code = store.workCode(), draw = !mainScoped && WorkBook.CHATGPT.equals(engine) && store.workImages();
+        boolean search = store.webSearch(engine), code = store.workCode(), draw = !mainScoped && (agyPicture || WorkBook.CHATGPT.equals(engine)) && store.workImages();
         store.workOpen = id; workQueued++; holdWake(); foreground(); store.changed();
         Control control = new Control(); workRuns.put(id, control); String grokAccount = store.grok.accountId(); long nimGeneration = store.nim.generation();
         store.workProgress.begin(id, control, SystemClock.elapsedRealtime());
@@ -1854,7 +1865,7 @@ public final class AssistantService extends Service {
                 () -> control.stopped || (recovering || mainDelegated || voiceDelegated) && !expectedConnection.equals(store.workConnectionFingerprint(engine)) || WorkBook.NIM.equals(engine) && store.nim.generation() != nimGeneration).chosen();
             if (directPicture != null) {
                 if (!draw) throw new IllegalStateException("그림 그리기가 꺼져 있어요. 설정 → AI 역할에서 켜거나 입력창의 + → 이미지 옵션을 적용한 뒤 보내 주세요.");
-                onStage.accept(directPicture.optBoolean("codex") ? "Codex에서 그림 그리는 중" : "OpenAI에서 그림 그리는 중");
+                onStage.accept(dev.jun.gyeot.core.Drawing.antigravity(directPicture) ? "Antigravity에서 그림을 만드는 중" : directPicture.optBoolean("codex") ? "Codex에서 그림 그리는 중" : "OpenAI에서 그림 그리는 중");
                 JSONArray imageSources = directPicture.optBoolean("edit") ? dev.jun.gyeot.core.Drawing.editSources(turns) : dev.jun.gyeot.core.Drawing.sources(turns);
                 JSONObject picture = PictureMaker.draw(store, directPicture, imageSources, control.request, () -> {
                     if (control.stopped) throw new java.util.concurrent.CancellationException("작업을 멈췄어요.");
@@ -1862,7 +1873,7 @@ public final class AssistantService extends Service {
                 picture.put("aspect", directPicture.optString("aspect"));
                 picture.put("prompt", directPicture.optString("prompt"));
                 result = new WorkClient.Result(directPicture.optBoolean("edit") ? "그림을 고쳤어요." : "그림을 만들었어요.", new JSONArray(), new JSONArray(), "", "",
-                    new JSONArray().put(picture), "", dev.jun.gyeot.core.Drawing.OPENAI_MODEL);
+                    new JSONArray().put(picture), "", picture.optString("model", dev.jun.gyeot.core.Drawing.OPENAI_MODEL));
             } else {
                 // Only the run a schedule started counts as 예약 in the usage ledger (the room keeps the schedule's tag for good); the rest as 작업창.
                 boolean scheduled = thread.optJSONObject("schedule") != null && !run.isBlank() && run.equals(thread.optString("scheduleRun"));
@@ -1910,9 +1921,11 @@ public final class AssistantService extends Service {
                 // The phone's own video editor and web download need no connection: offered to every model on the same terms.
                 // A run going on after an update makes no picture, video or speech: one it made before the cut is not made again.
                 boolean makes = mediaAllowed && dev.jun.gyeot.core.WorkCheckpoint.makesMedia(mediaOwner);
-                MediaWorkTools media = new MediaWorkTools(makes && !draw && store.workImages() && !AssistantProfileUi.route(store).isEmpty(),
+                boolean mediaAgy = PictureMaker.prefersAntigravity(store, engine);
+                boolean imageReady = mediaAgy ? store.antigravity.connected() : !AssistantProfileUi.route(store).isEmpty();
+                MediaWorkTools media = new MediaWorkTools(makes && !draw && store.workImages() && imageReady,
                     makes && store.grok.connected(), makes && store.geminiSpeech() && store.gemini.hasKey(), makes && store.codexImages.connected(), mediaAllowed, mediaAllowed,
-                    mediaHost(id, prompt, title, model, control, onStage, madeMedia, codeOutputs, fetchedOutputs), () -> control.stopped || destroying || workRuns.get(id) != control,
+                    mediaHost(id, prompt, title, model, mediaAgy, control, onStage, madeMedia, codeOutputs, fetchedOutputs), () -> control.stopped || destroying || workRuns.get(id) != control,
                     files -> codeOutputs.set(dev.jun.gyeot.core.Jsons.copy(files)));
                 // Google Drive when the user connected it: search, read, upload, download, folders; changes only with the user's permission.
                 DriveWorkTools drive = !recovering && store.drive.forWork() ? new DriveWorkTools(store.drive, store.drive.writable(), drivePhone(id, control, madeMedia), () -> control.stopped || destroying || workRuns.get(id) != control) : null;
@@ -2048,7 +2061,7 @@ public final class AssistantService extends Service {
      * in 들퍼레/이미지, gallery entry at once so make_video can use the id); videos go through the gallery's Grok job and are
      * waited for; speech is Gemini audio saved as WAV in 들퍼레/오디오. Every step checks that the turn is still running.
      */
-    private MediaWorkTools.Host mediaHost(String id, String request, String title, String model, Control control, java.util.function.Consumer<String> onStage, java.util.Queue<JSONObject> made,
+    private MediaWorkTools.Host mediaHost(String id, String request, String title, String model, boolean agy, Control control, java.util.function.Consumer<String> onStage, java.util.Queue<JSONObject> made,
             java.util.concurrent.atomic.AtomicReference<JSONArray> codeOutputs, java.util.Map<String, JSONObject> fetchedOutputs) {
         java.util.concurrent.atomic.AtomicInteger sequence = new java.util.concurrent.atomic.AtomicInteger();
         String stamp = java.time.format.DateTimeFormatter.ofPattern("MMdd-HHmmss").format(java.time.LocalDateTime.now()), tail = id.substring(Math.max(0, id.length() - 6));
@@ -2061,7 +2074,8 @@ public final class AssistantService extends Service {
                     sources.put(obj("data", java.util.Base64.getEncoder().encodeToString(java.nio.file.Files.readAllBytes(store.attachmentFile(from).toPath())), "mime", "image/png"));
                 }
                 JSONObject args = dev.jun.gyeot.core.Drawing.directArguments(obj("prompt", checked.optString("prompt"), "aspect", checked.optString("aspect"), "edit", !from.isEmpty(), "codex", codex).toString());
-                onStage.accept(dev.jun.gyeot.core.MediaTools.stage(dev.jun.gyeot.core.MediaTools.PICTURE));
+                if (agy) put(args, "renderer", WorkBook.ANTIGRAVITY);
+                onStage.accept(agy ? "Antigravity에서 그림을 만드는 중" : dev.jun.gyeot.core.MediaTools.stage(dev.jun.gyeot.core.MediaTools.PICTURE));
                 JSONObject picture = PictureMaker.draw(store, args, sources, control.request, control::check, codex);
                 control.check();
                 byte[] bytes = java.util.Base64.getMimeDecoder().decode(picture.optString("data"));
@@ -2546,7 +2560,8 @@ public final class AssistantService extends Service {
         if (pending == null) return;
         String key = java.util.UUID.randomUUID().toString();
         store.workOutbox.put(key, pending.optJSONArray("attachments") == null ? new JSONArray() : pending.optJSONArray("attachments"));
-        sendWork(id, pending.optString("text"), pending.optString("engine"), key, null, true, null);
+        JSONObject picture = pending.optJSONObject("picture");
+        sendWork(id, pending.optString("text"), pending.optString("engine"), key, picture == null ? null : picture.toString(), true, null);
     }
     /** Files these threads with the AI, one after another behind any running turn; a thread that is busy or gone is skipped. */
     private void sortWorks(String[] ids) {
@@ -4868,10 +4883,16 @@ public final class AssistantService extends Service {
     }
     private void generateVoiceImage(LiveVoiceSession session, String id, JSONObject args) {
         long epoch = voiceEpoch; phoneJob = false;
+        boolean agy = PictureMaker.prefersAntigravity(store, new ScopedModels(store, "").engine());
         JSONObject result = appImages.submit(id, args, store.codexImages.connected() || !store.openai.connected() || store.openai.usesPlan(),
             () -> live(epoch, session) && ASSISTANT.equals(store.voiceMode) && !cancelledAppCalls.contains(id),
             (prompt, picture) -> {
                 if (!store.workImages()) throw new IllegalStateException("설정 → AI 역할에서 작업창 그림 그리기를 켜 주세요.");
+                if (agy) {
+                    if (!store.antigravity.connected()) throw new IllegalStateException(AgyPictures.LOGIN);
+                    put(picture, "renderer", WorkBook.ANTIGRAVITY);
+                    return sendWork("", prompt, WorkBook.ANTIGRAVITY, null, picture.toString());
+                }
                 if (picture.optBoolean("codex") && !store.codexImages.connected()) throw new IllegalStateException("설정 → ChatGPT에서 이미지용 Codex 계정을 연결해 주세요.");
                 if (!picture.optBoolean("codex") && !store.openai.connected()) throw new IllegalStateException("이미지를 생성할 계정을 연결해 주세요.");
                 return sendWork("", prompt, WorkBook.CHATGPT, null, picture.toString());

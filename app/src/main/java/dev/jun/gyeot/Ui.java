@@ -612,14 +612,17 @@ final class Ui {
     }
 
     /** Image controls edit the next chat message's mode; the chat composer is the only prompt editor. */
-    Sheet imageOptions(String aspect, boolean edit, java.util.function.BiConsumer<String, Boolean> apply) {
-        Sheet sheet = selectionSheet("이미지 옵션", "그릴 내용은 대화 입력창에 적어 주세요");
+    interface ImageChoice { void apply(String aspect, boolean edit, boolean antigravity); }
+    Sheet imageOptions(String aspect, boolean edit, boolean antigravity, ImageChoice apply) {
+        Sheet sheet = selectionSheet("이미지 옵션", "Antigravity는 계정에 제공되는 Nano Banana 모델을 사용해요");
+        boolean[] useAgy = {antigravity};
+        sheet.body.addView(switcher(new String[]{"GPT 이미지", "Antigravity"}, antigravity ? 1 : 0, i -> useAgy[0] = i == 1));
         RatioPicker ratios = new RatioPicker(context, this, aspect, null); sheet.body.addView(ratios);
         boolean[] editing = {edit};
         View editingSwitch = toggle("기존 이미지로 편집하기", edit, value -> editing[0] = value); editingSwitch.setPadding(dp(2), dp(18), dp(2), dp(8)); sheet.body.addView(editingSwitch);
         TextView note = label("옵션을 적용한 뒤 대화창에서 내용을 적고 보내세요.", 12, MUTED); note.setPadding(dp(2), dp(8), dp(2), 0); sheet.body.addView(note);
         sheet.primary.setText("대화창에 적용");
-        sheet.primary.setOnClickListener(v -> { String selected = ratios.aspect(); sheet.dismiss(); apply.accept(selected, editing[0]); });
+        sheet.primary.setOnClickListener(v -> { String selected = ratios.aspect(); sheet.dismiss(); apply.apply(selected, editing[0], useAgy[0]); });
         return sheet;
     }
 
