@@ -112,6 +112,18 @@ public final class VinylTone {
      * else the output mix only while it plays (the mix colours every app: not a moment longer), and not once the phone refused
      * it; else none.
      */
+    /**
+     * Why the tone is let go (target gave NONE), in the phone log's words: the log said only "유튜브 뮤직 음색 놓음 · 끔", which
+     * read as something done to YouTube Music out of nowhere (준, 2026-12-09: "19 59에 뜬금 유튜브뮤직은 머야"). Only the
+     * turntable's tone on its sound goes; what plays is untouched.
+     */
+    public static String offWhy(Want w, boolean globalRefused) {
+        if (w == null || OFF.equals(w.mode())) return "효과를 끔";
+        if (!w.chosen()) return "레코드를 고름";
+        if (!w.inUse()) return "LP 페이지를 30초 넘게 안 봄";
+        if (!w.playing()) return "유튜브 뮤직이 멈춤";
+        return globalRefused ? "폰이 효과를 거절" : "그만 씀";
+    }
     public static int target(Want w, int known, boolean globalRefused) {
         if (w == null || !w.on()) return NONE;
         if (known > 0) return known;

@@ -1580,7 +1580,7 @@ public final class VoiceControlService extends Service {
     private void tap(JSONObject tap, String words, long mine, VoiceSteps.Timing t) {
         stage(VoiceSteps.Stage.DOING, "");
         String by = tap.optBoolean("said") ? "" : DECISION;
-        boolean armedHere = armForOne();
+        long held = armForOne();
         JSONObject result = null;
         try {
             // A page still drawing (a site just opened: 2026-12-08 18:37 "개념글 들어가죠" six seconds after 특이점이 온다 갤러리 opened)
@@ -1596,7 +1596,7 @@ public final class VoiceControlService extends Service {
                 store.phoneLog("  · 음성조작 · 화면이 바뀌어 다시 읽고 ‘" + tap.optString("label") + "’ 다시 누름");
             }
         }
-        finally { if (armedHere && !store.voiceActive) main.post(() -> PhoneService.stop("음성조작의 한 번 누르기가 끝나 끔")); }
+        finally { letGoOne(held, "음성조작의 한 번 누르기가 끝나 끔"); }
         t.done = clock.getAsLong(); timed(t);
         if (mine != epoch) return;
         boolean ok = result != null && result.optBoolean("ok");
@@ -1614,17 +1614,20 @@ public final class VoiceControlService extends Service {
     private boolean pressSaid(String words, long mine, VoiceSteps.Timing t) {
         String said = VoiceWords.pressSaid(words);
         if (said.isEmpty() || !PhoneService.connected()) return false;
-        boolean armedHere = armForOne();
-        JSONObject tap;
-        try { tap = VoiceDecision.pressed(screen(words), said); }
-        finally { if (armedHere && !store.voiceActive) main.post(() -> PhoneService.stop("음성조작의 한 번 누르기가 끝나 끔")); }
-        if (tap == null) { store.phoneLog("  · 음성조작 · 화면에서 ‘" + said + "’ 버튼을 하나로 못 찾아 AI에게"); return false; }
-        dev.jun.gyeot.core.Jsons.put(tap, "request", words); dev.jun.gyeot.core.Jsons.put(tap, "said", true);
-        t.how = FAST;
-        boolean loud = playingNow();
-        if (VoiceControl.confirmFirst(tap, loud)) { ask(tap, words, "", t, loud); return true; }
-        tap(tap, words, mine, t);
-        return true;
+        // Held from the find through the press: switched off after the find, the press right after ran under the switch-off
+        // (2026-12-09 09:19 "크롬 브라우저 새 탭 열어줘.": "‘새 탭’ 못 눌렀어요 · 폰 조작이 중지되어 이전 요청을 취소했어요"; core/OneHold).
+        long held = armForOne();
+        try {
+            JSONObject tap = VoiceDecision.pressed(screen(words), said);
+            if (tap == null) { store.phoneLog("  · 음성조작 · 화면에서 ‘" + said + "’ 버튼을 하나로 못 찾아 AI에게"); return false; }
+            dev.jun.gyeot.core.Jsons.put(tap, "request", words); dev.jun.gyeot.core.Jsons.put(tap, "said", true);
+            t.how = FAST;
+            boolean loud = playingNow();
+            if (VoiceControl.confirmFirst(tap, loud)) { ask(tap, words, "", t, loud); return true; }
+            tap(tap, words, mine, t);
+            return true;
+        }
+        finally { letGoOne(held, "음성조작의 한 번 누르기가 끝나 끔"); }
     }
     /**
      * When "<name> 들어가줘/열어줘" did not match an installed app or internal screen (e.g. a web shortcut icon pinned on the home
@@ -1635,17 +1638,18 @@ public final class VoiceControlService extends Service {
         if (raw.isEmpty() || !PhoneService.connected()) return false;
         String label = raw.replaceAll("\\s*(?:바로\\s*가기|바로\\s*각이|바로\\s*각)$", "").strip();
         if (label.length() < 2) return false;
-        boolean armedHere = armForOne();
-        JSONObject tap;
-        try { tap = VoiceDecision.pressed(screen(words), label); }
-        finally { if (armedHere && !store.voiceActive) main.post(() -> PhoneService.stop("음성조작의 바로가기 누르기가 끝나 끔")); }
-        if (tap == null) return false;
-        dev.jun.gyeot.core.Jsons.put(tap, "request", words); dev.jun.gyeot.core.Jsons.put(tap, "said", true);
-        t.how = FAST;
-        boolean loud = playingNow();
-        if (VoiceControl.confirmFirst(tap, loud)) { ask(tap, words, "", t, loud); return true; }
-        tap(tap, words, mine, t);
-        return true;
+        long held = armForOne();   // through the press, as pressSaid
+        try {
+            JSONObject tap = VoiceDecision.pressed(screen(words), label);
+            if (tap == null) return false;
+            dev.jun.gyeot.core.Jsons.put(tap, "request", words); dev.jun.gyeot.core.Jsons.put(tap, "said", true);
+            t.how = FAST;
+            boolean loud = playingNow();
+            if (VoiceControl.confirmFirst(tap, loud)) { ask(tap, words, "", t, loud); return true; }
+            tap(tap, words, mine, t);
+            return true;
+        }
+        finally { letGoOne(held, "음성조작의 바로가기 누르기가 끝나 끔"); }
     }
     /**
      * The words for a failure of this mode: its own Korean words, else a network error as one ("연결이 끊겼어요"), never another
@@ -1659,12 +1663,28 @@ public final class VoiceControlService extends Service {
         if (e instanceof java.io.IOException) return "연결이 끊겼어요";
         return fallback;
     }
-    /** 폰 조작 switched on for one press when it is off (true: switched on here, to be switched off after). Not on the main thread. */
-    private boolean armForOne() {
-        if (PhoneService.gate.armed() || !PhoneService.connected()) return false;
-        java.util.concurrent.CompletableFuture<Boolean> done = new java.util.concurrent.CompletableFuture<>();
-        main.post(() -> { try { boolean was = PhoneService.gate.armed(); if (!was) PhoneService.arm(); done.complete(!was); } catch (RuntimeException off) { done.complete(false); } });
-        try { return done.get(3, java.util.concurrent.TimeUnit.SECONDS); } catch (Exception slow) { return false; }
+    /** The presses holding 폰 조작 switched on for them (core/OneHold); used on the main thread only. */
+    static final dev.jun.gyeot.core.OneHold ONE_PRESS = new dev.jun.gyeot.core.OneHold(PhoneService.gate);
+    /**
+     * 폰 조작 held for one press: switched on when it is off, one hold more when it is on for another press of this mode (what
+     * core/OneHold gives, for letGoOne after; OneHold.NONE when it is on from elsewhere or would not come on). Not on the main thread.
+     */
+    private long armForOne() {
+        if (!PhoneService.connected()) return dev.jun.gyeot.core.OneHold.NONE;
+        java.util.concurrent.CompletableFuture<Long> done = new java.util.concurrent.CompletableFuture<>();
+        main.post(() -> {
+            long held;
+            try { held = ONE_PRESS.take(PhoneService::arm); } catch (RuntimeException off) { held = dev.jun.gyeot.core.OneHold.NONE; }
+            // Given up on already (the main thread was slow): what was held here is let go at once.
+            if (!done.complete(held) && ONE_PRESS.letGo(held) && !store.voiceActive) PhoneService.stop("음성조작의 한 번 누르기가 끝나 끔");
+        });
+        try { return done.get(3, java.util.concurrent.TimeUnit.SECONDS); }
+        catch (Exception slow) { return done.complete(dev.jun.gyeot.core.OneHold.NONE) ? dev.jun.gyeot.core.OneHold.NONE : done.join(); }
+    }
+    /** A press done with 폰 조작: switched off when it was the last press holding it and it is still the one switched on here. */
+    private void letGoOne(long held, String why) {
+        if (held == dev.jun.gyeot.core.OneHold.NONE) return;
+        main.post(() -> { if (ONE_PRESS.letGo(held) && !store.voiceActive) PhoneService.stop(why); });
     }
     /** The screen in front as 폰 조작 reads it, when 폰 조작 is on; null otherwise or when it does not come in time. */
     private JSONObject screen(String words) {

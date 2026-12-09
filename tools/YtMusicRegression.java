@@ -42,7 +42,18 @@ final class YtMusicRegression {
         review();
         artist();
         window0430();
+        offWhy();
         System.out.println("YtMusicRegression: " + checked + " checks passed");
+    }
+
+    /** 준 (2026-12-09): "19 59에 뜬금 유튜브뮤직은 머야" over "LP · 유튜브 뮤직 음색 놓음 · 끔": the log now says why, in words. */
+    static void offWhy() {
+        same("효과를 끔", VinylTone.offWhy(new VinylTone.Want("off", 0.5, true, true, true), false), "the 효과 chip off");
+        same("레코드를 고름", VinylTone.offWhy(new VinylTone.Want("lp", 0.5, false, true, true), false), "레코드 chosen");
+        same("LP 페이지를 30초 넘게 안 봄", VinylTone.offWhy(new VinylTone.Want("lp", 0.5, true, false, true), false), "the page not asking (hidden)");
+        same("유튜브 뮤직이 멈춤", VinylTone.offWhy(new VinylTone.Want("tape", 0.5, true, true, false), false), "the output mix while nothing plays");
+        same("폰이 효과를 거절", VinylTone.offWhy(new VinylTone.Want("lp", 0.5, true, true, true), true), "the mix refused");
+        same("효과를 끔", VinylTone.offWhy(null, false), "nothing asked");
     }
 
     static void source() {

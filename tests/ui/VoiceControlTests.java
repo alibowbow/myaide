@@ -648,6 +648,56 @@ public class VoiceControlTests {
             app.getSharedPreferences("secret", android.content.Context.MODE_PRIVATE).edit().remove("gemini").commit();
         }
     }
+    /**
+     * 2026-12-09 09:19, Chrome in front, 폰 조작 off: "크롬 브라우저 새 탭 열어줘." found ‘새 탭’ (폰 조작 switched on for the find),
+     * then "‘새 탭’ 못 눌렀어요 · 폰 조작이 중지되어 이전 요청을 취소했어요": the find's switch-off, posted when it was done, ran under
+     * the press right after, which had seen 폰 조작 still on and held nothing. Now the find holds it through the press, and it goes
+     * off after; 폰 조작 that 준 switched on stays on.
+     */
+    @Test public void aButtonFoundIsPressedWithPhoneControlHeldBetween() throws Exception {
+        Application app = RuntimeEnvironment.getApplication(); AppStore store = ((GyeotApp) app).store();
+        List<FakeEar> ears = new ArrayList<>();
+        VoiceControlService service = startMode(app, store, ears);
+        PhoneService phone = Robolectric.buildService(PhoneService.class).create().get();
+        phoneService(phone);
+        PhoneService.gate.stop();
+        try {
+            for (boolean onBefore : new boolean[]{false, true}) {
+                android.view.accessibility.AccessibilityNodeInfo newTab = chromeNode("android.widget.ImageButton", null, "새 탭", new Rect(860, 90, 960, 190), true, false);
+                android.view.accessibility.AccessibilityNodeInfo root = chromeNode("android.widget.FrameLayout", null, null, new Rect(0, 0, 1080, 2340), false, false);
+                for (android.view.accessibility.AccessibilityNodeInfo kid : new android.view.accessibility.AccessibilityNodeInfo[]{
+                        chromeNode("android.widget.EditText", "google.com", null, new Rect(40, 90, 840, 190), true, true), newTab,
+                        chromeNode("android.widget.ImageButton", null, "옵션 더보기", new Rect(980, 90, 1060, 190), true, false),
+                        chromeNode("android.view.View", "Google", null, new Rect(0, 400, 1080, 900), false, false)})
+                    ((org.robolectric.shadows.ShadowAccessibilityNodeInfo) shadowOf(root)).addChild(kid);
+                android.view.accessibility.AccessibilityNodeInfo.class.getMethod("setSealed", boolean.class).invoke(root, true);
+                ((org.robolectric.shadows.ShadowAccessibilityService) shadowOf(phone)).setRootInActiveWindow(root);
+                if (onBefore) { PhoneService.gate.arm(); idle(); }
+                // The press waits for the screen after it (PhoneService's delayed reads): the main clock goes on as the phone's would.
+                VoiceControlService.lastTiming = null;
+                ReflectionHelpers.callInstanceMethod(service, "heard", ReflectionHelpers.ClassParameter.from(String.class, "크롬 브라우저 새 탭 열어줘."));
+                for (int i = 0; i < 200 && VoiceControlService.lastTiming == null; i++) { Thread.sleep(10); shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(50)); }
+                for (int i = 0; i < 10; i++) { Thread.sleep(10); shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(50)); }
+                String log = store.phoneLogText();
+                assertTrue("‘새 탭’ was pressed (" + (onBefore ? "폰 조작 on" : "off") + ") · " + log,
+                    ((org.robolectric.shadows.ShadowAccessibilityNodeInfo) shadowOf(newTab)).getPerformedActions().contains(android.view.accessibility.AccessibilityNodeInfo.ACTION_CLICK));
+                assertFalse("not cancelled under the press · " + log, log.contains("‘새 탭’ 못 눌렀어요") || store.status.contains("못 눌렀어요"));
+                assertTrue("said as done: " + store.status, store.status.contains("‘새 탭’ 눌렀어요"));
+                assertEquals("no press holds 폰 조작 now", 0, VoiceControlService.ONE_PRESS.holds());
+                if (onBefore) assertTrue("준's own 폰 조작 stays on", PhoneService.gate.armed());
+                else assertFalse("switched on for the press, off after it", PhoneService.gate.armed());
+                PhoneService.gate.stop(); idle();
+            }
+        } finally { PhoneService.gate.stop(); service.onDestroy(); phoneService(null); }
+    }
+    private static android.view.accessibility.AccessibilityNodeInfo chromeNode(String cls, String text, String desc, Rect box, boolean clickable, boolean editable) {
+        android.view.accessibility.AccessibilityNodeInfo n = android.view.accessibility.AccessibilityNodeInfo.obtain();
+        n.setPackageName("com.android.chrome"); n.setClassName(cls); n.setBoundsInScreen(box); n.setVisibleToUser(true); n.setEnabled(true);
+        n.setClickable(clickable); n.setEditable(editable);
+        if (text != null) n.setText(text);
+        if (desc != null) n.setContentDescription(desc);
+        return n;
+    }
     @Test public void aKeyIsNeverAskedAbout() throws Exception {
         Application app = RuntimeEnvironment.getApplication(); AppStore store = ((GyeotApp) app).store();
         List<FakeEar> ears = new ArrayList<>(); List<String> keys = java.util.Collections.synchronizedList(new ArrayList<>());

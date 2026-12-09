@@ -647,6 +647,66 @@ final class VoiceControlRegression {
         // The question a call asked over music: its yes places it (VoiceControl's question stays as it was).
         check(VoiceControl.confirmQuestion(call).startsWith("엄마에게 전화 걸까요?"), "the question");
     }
+    /**
+     * 2026-12-09 09:19 (폰 조작 off, Chrome in front): "크롬 브라우저 새 탭 열어줘." found ‘새 탭’ with 폰 조작 switched on for the
+     * find, which then posted its switch-off; the press right after saw it still on and held nothing; the switch-off ran under
+     * the press: "‘새 탭’ 못 눌렀어요 · 폰 조작이 중지되어 이전 요청을 취소했어요." Each press now holds (core/OneHold): only the last
+     * to let go switches off, and only what was switched on here.
+     */
+    private static void hold0919() {
+        dev.jun.gyeot.core.PhoneGate gate = new dev.jun.gyeot.core.PhoneGate();
+        dev.jun.gyeot.core.OneHold hold = new dev.jun.gyeot.core.OneHold(gate);
+        long none = dev.jun.gyeot.core.OneHold.NONE;
+        // The find holds, the press holds (no second switch-on), the find lets go first: the press's ticket still stands.
+        long find = hold.take(gate::arm);
+        check(find != none && gate.armed() && hold.holds() == 1, "the find switches 폰 조작 on");
+        long generation = gate.generation();
+        long press = hold.take(gate::arm);
+        check(press == find && hold.holds() == 2 && gate.generation() == generation, "the press holds the same, nothing switched again");
+        long ticket = gate.ticket();
+        check(!hold.letGo(find), "the find lets go: not the last, nothing switched off");
+        gate.check(ticket);   // (before: "폰 조작이 중지되어 이전 요청을 취소했어요" here)
+        check(hold.letGo(press) && hold.holds() == 0, "the press, the last: switched off after it");
+        gate.stop();
+        // In the order the press now runs (inside the find): the press lets go first, the find last.
+        long a = hold.take(gate::arm), b = hold.take(gate::arm);
+        check(!hold.letGo(b) && hold.letGo(a), "the last to let go switches off, whichever");
+        gate.stop();
+        // A switch-off that did run before the press's hold: the press switches 폰 조작 on again and its ticket stands.
+        long early = hold.take(gate::arm);
+        check(hold.letGo(early), "alone, its let go switches off");
+        gate.stop();
+        long late = hold.take(gate::arm);
+        check(late != none && late != early && gate.armed(), "on again for the press");
+        long t2 = gate.ticket(); gate.check(t2);
+        check(!hold.letGo(early), "an old hold counts for nothing");
+        check(hold.letGo(late), "the press's own let go switches off");
+        gate.stop();
+        // 폰 조작 on from elsewhere (준's switch, the voice assistant): nothing held, never switched off here.
+        gate.arm();
+        long theirs = hold.take(gate::arm);
+        check(theirs == none && hold.holds() == 0, "on from elsewhere: no hold");
+        check(!hold.letGo(theirs) && gate.armed(), "and its let go switches nothing off");
+        gate.stop();
+        // Switched off and on again elsewhere while held: the hold's let go leaves it on.
+        long mine = hold.take(gate::arm);
+        gate.stop(); gate.arm();
+        check(!hold.letGo(mine) && gate.armed(), "on again elsewhere: left on");
+        gate.stop();
+        // Switched off elsewhere while held, then a new press: the old hold's let go does not end the new press's.
+        long old = hold.take(gate::arm);
+        gate.stop();
+        long fresh = hold.take(gate::arm);
+        check(fresh != old && hold.holds() == 1, "a new hold after the stop");
+        check(!hold.letGo(old) && hold.holds() == 1 && gate.armed(), "the old hold's let go leaves the new press's");
+        check(hold.letGo(fresh), "the new press's switches off");
+        gate.stop();
+        // An arm that does not switch on (locked phone: it throws; or it leaves the gate off): nothing held.
+        try { hold.take(() -> { throw new IllegalStateException("잠금 화면"); }); check(false, "the arm's refusal goes up"); }
+        catch (IllegalStateException locked) { check(hold.holds() == 0 && !gate.armed(), "a refused arm holds nothing"); }
+        check(hold.take(() -> {}) == none && hold.holds() == 0, "an arm that leaves it off holds nothing");
+    }
+
     private static void check(boolean condition, String why) { if (!condition) throw new AssertionError(why); checked++; }
     private static void same(Object want, Object got, String why) { check(java.util.Objects.equals(want, got), why + ": want <" + want + "> got <" + got + ">"); }
 
@@ -674,7 +734,7 @@ final class VoiceControlRegression {
         drive1202();
         review1202();
         drive1203();
-        drive1204(); neon1204(); brief1204(); ask1204(); record0129(); reach1204(); dial1205(); day1205(); quiet1205(); front1205(); noise1205(); reroute1205(); lp1206(); chart1206(); web1206(); hints1206(); scribe1626(); selfControl1207(); record1208(); talk1909(); width1909(); room1930(); record1932(); width2139(); log2139(); record0233(); screen1209();
+        drive1204(); neon1204(); brief1204(); ask1204(); record0129(); reach1204(); dial1205(); day1205(); quiet1205(); front1205(); noise1205(); reroute1205(); lp1206(); chart1206(); web1206(); hints1206(); scribe1626(); selfControl1207(); record1208(); talk1909(); width1909(); room1930(); record1932(); width2139(); log2139(); record0233(); screen1209(); hold0919();
         System.out.println("Voice control regression checks passed: " + checked);
     }
 
