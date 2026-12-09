@@ -3209,7 +3209,7 @@ public final class MainActivity extends Activity {
         bar.addView(composerSend, new LinearLayout.LayoutParams(ui.dp(48), ui.dp(48)));
         box.addView(bar, new LinearLayout.LayoutParams(-1, -2));
         outer.addView(box, new LinearLayout.LayoutParams(-1, -2));
-        // Under the field, small and quiet: the repository this 작업창 works in (while GitHub is connected, refreshRepo) and
+        // Under the field, small and quiet: this 작업창's repository choice (refreshRepo) and
         // the model that answers the next message.
         composerRepoRow = ui.row(); composerRepoRow.setGravity(android.view.Gravity.CENTER_VERTICAL); composerRepoRow.setPadding(ui.dp(4), ui.dp(2), 0, 0);
         composerRepo = ui.text("", 13, 500, TEXT); composerRepo.setSingleLine(true); composerRepo.setEllipsize(TextUtils.TruncateAt.END);
@@ -3255,13 +3255,10 @@ public final class MainActivity extends Activity {
             composerEngines.addView(modelText(parts, "모델과 생각 깊이 바꾸기, 지금 " + modelChip(engine), () -> modelPopover(composerEngines.getChildAt(composerEngines.getChildCount() - 1))));
         }
     }
-    /**
-     * The repository chip on the line under the field: "▢ name ⌄", or "▢ ⌄" while none is chosen (its tooltip and spoken name
-     * say 저장소 없음). Shown while GitHub is connected and used by 작업창 (설정 → 커넥터 → GitHub); a tap opens the picker.
-     */
+    /** The room's local selection stays visible even when the GitHub connection is off. */
     private void refreshRepo() {
         if (composerRepoRow == null) return;
-        boolean shown = store.githubConnected() && store.settings.getBoolean("githubCoding", true) && !store.scopedModelsUnavailable;
+        boolean shown = !store.scopedModelsUnavailable;
         String repo = "";
         if (shown) { try { repo = workModels().repo(); } catch (Exception e) { shown = false; } }
         String fingerprint = shown + "\u0000" + repo + "\u0000" + workId + "\u0000" + composerOneRow;
@@ -3269,12 +3266,10 @@ public final class MainActivity extends Activity {
         lastRepo = fingerprint;
         composerRepo.setVisibility(shown ? View.VISIBLE : View.GONE);
         if (!shown) return;
-        // Small, on the line under the field: the repository icon alone while none is chosen, else the icon and the
-        // repository's name (its owner left out), cut short past a few words.
         composerRepo.setMaxWidth(ui.dp(composerOneRow ? 220 : 150));
-        String name = repo.substring(repo.indexOf('/') + 1);
+        String name = repo.isEmpty() ? "저장소 없음" : repo.substring(repo.indexOf('/') + 1);
         android.text.SpannableStringBuilder label = new android.text.SpannableStringBuilder(name);
-        if (!name.isEmpty()) label.setSpan(new android.text.style.StyleSpan(android.graphics.Typeface.BOLD), 0, label.length(), 0);
+        if (!repo.isEmpty()) label.setSpan(new android.text.style.StyleSpan(android.graphics.Typeface.BOLD), 0, label.length(), 0);
         composerRepo.setText(label);
         android.graphics.drawable.Drawable icon = getDrawable(R.drawable.ic_repo).mutate(); icon.setTint(MUTED); icon.setBounds(0, 0, ui.dp(16), ui.dp(16));
         android.graphics.drawable.Drawable chevron = getDrawable(R.drawable.ic_chevron_down).mutate(); chevron.setTint(MUTED); chevron.setBounds(0, 0, ui.dp(14), ui.dp(14));
@@ -3290,10 +3285,10 @@ public final class MainActivity extends Activity {
         ScopedModels selection = workModels(); String current;
         try { current = selection.repo(); } catch (Exception e) { store.error(e.getMessage()); return; }
         boolean fresh = workId.isEmpty();
-        new GitHubRepoPicker(this, ui, store, "GitHub 저장소", fresh ? "새 작업창이 일할 저장소예요 · 기본 저장소는 그대로예요" : "이 작업창은 다음 메시지부터 이 저장소에서 일해요", current, () -> openSettings("github"), repo -> {
+        new GitHubRepoPicker(this, ui, store, "GitHub 저장소", fresh ? "새 작업의 저장소를 선택해요" : "다음 메시지부터 적용해요", current, () -> openSettings("github"), repo -> {
             try { selection.repo(repo); } catch (Exception e) { store.error(e.getMessage()); return; }
             lastRepo = ""; updateComposer();
-            store.status(repo.isEmpty() ? "저장소 없이 일해요 · 대화에서 저장소를 말해 주세요" : (fresh ? "새 작업창은 " : "이 작업창은 다음 메시지부터 ") + repo + "에서 일해요");
+            store.status(repo.isEmpty() ? "저장소 없이 작업해요" : (fresh ? "새 작업창은 " : "이 작업창은 다음 메시지부터 ") + repo + "에서 일해요");
         }).show();
     }
     /** "Sonnet 5.5  보통 ⌄": the model in the text color, the depth quieter, a small chevron; no icon, no box (as in Claude's and ChatGPT's apps). */
@@ -3788,11 +3783,9 @@ public final class MainActivity extends Activity {
     private void composerOptions() {
         Ui.Sheet sheet = ui.selectionSheet("만들기와 첨부", "내용은 대화 입력창에 적어 주세요");
         sheet.body.addView(ui.listRow(R.drawable.ic_team, Ui.INDIGO, "에이전트 팀", "위임 방식 " + teamUi().word() + " · 역할별 모델", ui.chevron(), () -> { sheet.dismiss(); teamUi().show(null); }));
-        // The repository this 작업창 works in; also the way in before GitHub is connected, when the chip over the field is hidden.
         String repo = "";
         try { repo = workModels().repo(); } catch (Exception ignored) {}
-        LinearLayout github = ui.listRow(R.drawable.ic_repo, Ui.INDIGO, "GitHub 저장소", !store.githubConnected() ? "연결 안 됨 · 연결하면 저장소를 골라요"
-            : !store.settings.getBoolean("githubCoding", true) ? "꺼져 있어요 · 작업창에서 GitHub를 쓰지 않아요" : repo.isEmpty() ? "저장소 없음" : repo, ui.chevron(), () -> { sheet.dismiss(); pickRepo(); });
+        LinearLayout github = ui.listRow(R.drawable.ic_repo, Ui.INDIGO, "GitHub 저장소", repo.isEmpty() ? "저장소 없음" : repo, ui.chevron(), () -> { sheet.dismiss(); pickRepo(); });
         TextView state = ((Ui.ListRow) github).parts.subtitle(); state.setSingleLine(false); state.setMaxLines(2);
         sheet.body.addView(github);
         sheet.body.addView(ui.listRow(R.drawable.ic_add, Ui.GRAY, "사진·파일 첨부", "사진과 문서를 대화에 첨부", ui.chevron(), () -> { sheet.dismiss(); pickFiles(); }));
@@ -5014,13 +5007,14 @@ public final class MainActivity extends Activity {
     }
     /**
      * 기본 저장소 from the same list as 작업창's chip (GitHubRepoPicker): where new 작업창, the main chat, schedules and voice
-     * work start. A 작업창 not sent yet follows the new default; rooms keep their own. Saved schedules refuse to run until saved again.
+     * work start. A draft explicitly set to no repository keeps that choice; rooms keep their own.
      */
     private void pickDefaultRepo() {
         new GitHubRepoPicker(this, ui, store, "기본 저장소", "새 작업창·메인 대화·예약 작업이 이 저장소로 시작해요 · 작업창에서 따로 고른 저장소는 그대로예요", store.githubRepo(), null, repo -> {
+            if (repo.equalsIgnoreCase(store.githubRepo())) return;
             if (!store.settings.edit().putString("githubRepo", repo).commit()) { store.error("기본 저장소를 저장하지 못했어요."); return; }
             try { ScopedModels.draftFollowsDefault(store); } catch (Exception e) { store.error(e.getMessage()); }
-            store.status(repo.isEmpty() ? "기본 저장소를 비웠어요 · 작업창에서 저장소를 골라 주세요"
+            store.status(repo.isEmpty() ? "기본 저장소를 비웠어요"
                 : "기본 저장소를 " + repo + "(으)로 정했어요" + (store.schedules().length() > 0 ? " · 예약 작업은 한 번 열어 다시 저장해 주세요" : ""));
             store.changed(); if (tab == 2) showTab(2);
         }).show();

@@ -15,12 +15,8 @@ import java.util.function.Consumer;
 import static dev.jun.gyeot.Ui.*;
 
 /**
- * The GitHub repository picker, as in Claude Code: a sheet with 저장소 검색 and a refresh button on top, the chosen
- * repository first with a check, the user's other repositories (most recently pushed first, read with GitHubRepoList),
- * an owner/name typed that GitHub did not list, and 저장소 없음 last. It opens at once with the list read last and
- * refreshes behind it. The caller decides what a choice changes (a 작업창 room, or the default for new rooms).
- * Without a token, or with 작업창·메인 대화에서 GitHub 쓰기 off, it says so instead, reads nothing, and offers
- * 설정 → 커넥터 → GitHub when the caller gave the way there.
+ * A repository picker shared by 작업창 and settings. The local no-repository choice stays above search and the
+ * scrolling list, including when GitHub is unavailable. Connected pickers start with the last list read.
  */
 final class GitHubRepoPicker {
     private final Activity activity;
@@ -31,6 +27,7 @@ final class GitHubRepoPicker {
     private final Runnable settings;
     private final Consumer<String> choose;
     private final Ui.Sheet sheet;
+    private final LinearLayout searchBar;
     private final EditText search;
     private List<GitHubRepos.Repo> repos = List.of();
     private boolean loading;
@@ -46,12 +43,13 @@ final class GitHubRepoPicker {
         this.activity = activity; this.ui = ui; this.store = store; this.chosen = chosen == null ? "" : chosen; this.settings = settings; this.choose = choose;
         sheet = ui.selectionSheet(title, subtitle); sheet.primary.setVisibility(View.GONE);
         sheet.primary.setText("GitHub 설정 열기"); sheet.primary.setOnClickListener(v -> openSettings());
-        LinearLayout top = ui.row();
+        sheet.controls.addView(row("", "", this.chosen.isEmpty()));
+        searchBar = ui.row();
         search = ui.searchField(ui.input("저장소 검색…", 1, 200)); search.setTextSize(15); search.setContentDescription("저장소 이름 검색");
-        top.addView(search, new LinearLayout.LayoutParams(0, -2, 1));
+        searchBar.addView(search, new LinearLayout.LayoutParams(0, -2, 1));
         ImageView refresh = ui.quietIcon(R.drawable.ic_refresh, "저장소 목록 새로 불러오기", this::refresh);
-        LinearLayout.LayoutParams rp = new LinearLayout.LayoutParams(ui.dp(48), ui.dp(48)); rp.leftMargin = ui.dp(4); top.addView(refresh, rp);
-        LinearLayout.LayoutParams tp = new LinearLayout.LayoutParams(-1, -2); tp.topMargin = ui.dp(10); sheet.controls.addView(top, tp);
+        LinearLayout.LayoutParams rp = new LinearLayout.LayoutParams(ui.dp(48), ui.dp(48)); rp.leftMargin = ui.dp(4); searchBar.addView(refresh, rp);
+        LinearLayout.LayoutParams tp = new LinearLayout.LayoutParams(-1, -2); tp.topMargin = ui.dp(4); sheet.controls.addView(searchBar, tp);
         search.addTextChangedListener(new TextWatcher() {
             @Override public void beforeTextChanged(CharSequence s, int start, int count, int after) {}
             @Override public void onTextChanged(CharSequence s, int start, int before, int count) {}
@@ -87,14 +85,11 @@ final class GitHubRepoPicker {
         });
     }
 
-    /**
-     * The list for what is typed: the chosen one first, then the others; a typed owner/name; 저장소 없음 last. Without a
-     * token or with GitHub 쓰기 off (also when a read ends after the token was removed), only why, and the way to 설정.
-     */
+    /** Refresh only the searchable repository list and its connection state. */
     private void fill() {
         sheet.body.removeAllViews();
         String off = blocked();
-        sheet.controls.setVisibility(off.isEmpty() ? View.VISIBLE : View.GONE);
+        searchBar.setVisibility(off.isEmpty() ? View.VISIBLE : View.GONE);
         sheet.primary.setVisibility(off.isEmpty() || settings == null ? View.GONE : View.VISIBLE);
         if (!off.isEmpty()) { TextView why = ui.label(off, 13, MUTED); why.setPadding(ui.dp(6), ui.dp(4), ui.dp(6), ui.dp(8)); sheet.body.addView(why); return; }
         String query = search.getText().toString();
@@ -108,7 +103,6 @@ final class GitHubRepoPicker {
         for (GitHubRepos.Repo repo : shown) ui.addRow(list, row(repo.name(), notes(repo), repo.name().equalsIgnoreCase(chosen)), false);
         String typed = GitHubRepos.typed(repos, query);
         if (!typed.isEmpty() && !typed.equalsIgnoreCase(chosen)) ui.addRow(list, row(typed, "목록에 없는 저장소 · 토큰이 볼 수 있어야 해요", false), false);
-        if (query.isBlank()) ui.addRow(list, row("", "대화에서 저장소를 말하면 그곳에서 일해요", chosen.isEmpty()), false);
         if (list.getChildCount() > 0) { LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2); lp.topMargin = ui.dp(4); sheet.body.addView(list, lp); }
         String state = loading ? (repos.isEmpty() ? "저장소 목록을 불러오는 중이에요…" : "목록을 새로 불러오는 중이에요…")
             : shown.isEmpty() && typed.isEmpty() && !query.isBlank() ? "‘" + query.strip() + "’에 맞는 저장소가 없어요. owner/저장소 형식으로 적으면 그대로 쓸 수 있어요."
@@ -131,8 +125,12 @@ final class GitHubRepoPicker {
         ImageView check = new ImageView(activity); check.setImageResource(R.drawable.ic_check); check.setImageTintList(ColorStateList.valueOf(ACCENT));
         check.setVisibility(on ? View.VISIBLE : View.INVISIBLE); check.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
         LinearLayout trailing = ui.row(); trailing.addView(check, new LinearLayout.LayoutParams(ui.dp(22), ui.dp(22)));
-        String title = name.isEmpty() ? "저장소 없음" : name;
-        LinearLayout row = ui.listRow(0, 0, title, note, trailing, () -> { sheet.dismiss(); if (!name.equalsIgnoreCase(chosen)) choose.accept(name); });
+        String title = name.isEmpty() ? "저장소 없이" : name;
+        LinearLayout row = ui.listRow(0, 0, title, note, trailing, () -> {
+            sheet.dismiss();
+            // An empty inherited default and explicitly opting out look alike until the default changes.
+            if (name.isEmpty() || !name.equalsIgnoreCase(chosen)) choose.accept(name);
+        });
         TextView words = ((Ui.ListRow) row).parts.title();
         int slash = name.indexOf('/');
         if (slash > 0) {

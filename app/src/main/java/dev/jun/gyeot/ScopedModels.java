@@ -450,6 +450,8 @@ final class ScopedModels {
             // Only this room's selection is copied (AppStore.workSelection): the composer reads it on every redraw.
             JSONObject selection = store.workSelection(room);
             if (selection == null) throw new IllegalStateException("이 작업의 모델 설정을 찾지 못했어요.");
+            // Freeze a legacy room's inherited repository in the outgoing turn, just as for a new room.
+            if (!selection.has(REPO)) put(selection, REPO, store.githubRepo());
             return selection;
         }
     }
@@ -481,10 +483,11 @@ final class ScopedModels {
         if (value != null && !value.isBlank() && repo.isEmpty()) throw new IllegalArgumentException("owner/저장소 형식으로 골라 주세요.");
         change(s -> put(s, REPO, repo));
     }
-    /** 기본 저장소 changed in 설정: a 작업창 not sent yet follows it again instead of an earlier pick. */
+    /** A changed default replaces a draft's named repo. An explicit no-repository choice stays local to Work. */
     static void draftFollowsDefault(AppStore store) {
         synchronized (store) {
             JSONObject draft = saved(store, DRAFT);
+            if ("".equals(draft.opt(REPO))) return;
             if (draft.remove(REPO) != null && !store.settings.edit().putString(DRAFT, draft.toString()).commit()) throw new IllegalStateException("모델 설정을 저장하지 못했어요.");
         }
     }
