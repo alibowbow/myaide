@@ -693,8 +693,6 @@ public final class AssistantService extends Service {
                 main.post(() -> {
                     if (!live(epoch, self[0])) return;
                     String said = GeminiProtocol.cleanCaption(text);
-                    // 02:41:51 "음성 조작 모드로 바꿔줘" heard and not answered: the mode's words are the app's, answered or not.
-                    if (toControl(said)) return;
                     store.phoneLog("  · 들린 말 · 대답 안 함 · ‘" + (said.length() > 20 ? said.substring(0, 20) + "…" : said) + "’");
                     if (!captionsOn) { store.interim = ""; store.changed(); }
                 });
@@ -3006,17 +3004,10 @@ public final class AssistantService extends Service {
             }
         }, 1500);
     }
-    /**
-     * 음성조작 모드로, said in the talk (준, 2026-12-09 02:41 in GPT-Live: "음성 저장 모드로 바꿔줘" was handed to the hands to be
-     * checked over the music, "음성 조작 모드로 바꿔줘" was not answered at all, and the talk went on): read on the phone
-     * (VoiceControl.command), the call ended and the mode started as the edge handle starts it. Over a song or a video only said
-     * as an order ("…바꿔 줘"), so a line of it is not taken. Main thread.
-     */
+    /** Called on the main thread for the user's completed words in the active conversation. */
     private boolean toControl(String words) {
         if (!ASSISTANT.equals(store.voiceMode) || words == null || words.isBlank()) return false;
-        if (dev.jun.gyeot.core.VoiceControl.command(words) != dev.jun.gyeot.core.VoiceControl.Command.TO_CONTROL) return false;
-        dev.jun.gyeot.core.VoiceAddress.Scene scene = mediaScene;
-        if (scene != null && scene.media() && !dev.jun.gyeot.core.VoiceWords.ordered(words)) return false;
+        if (dev.jun.gyeot.core.VoiceControl.command(words, mediaScene.media(), true) != dev.jun.gyeot.core.VoiceControl.Command.TO_CONTROL) return false;
         store.interim = "";
         store.phoneLog("● 음성조작 모드로 바꿔요");
         stopVoice("음성조작 모드로 바꿨어요"); idle();
@@ -3034,9 +3025,7 @@ public final class AssistantService extends Service {
         if (!captioned.isEmpty()) captionCorrects(input, GeminiProtocol.cleanCaption(heard.toString()), captioned);
         // 음성조작 모드로 (준: "음성조작 모드상태에서 음성대화모드로 전환해달라고 말하면 그때 켜지는 걸로", and back): read on the phone at
         // once, never left to the voice to answer; the call ends and 음성조작 모드 starts as the edge handle starts it.
-        if (ASSISTANT.equals(store.voiceMode) && dev.jun.gyeot.core.VoiceControl.command(text) == dev.jun.gyeot.core.VoiceControl.Command.TO_CONTROL) {
-            if (toControl(text)) { heard.setLength(0); return; }
-        }
+        if (toControl(text)) { heard.setLength(0); return; }
         // 음성 모델·목소리·생각 깊이·폰 조작 디시전 said in the talk (core/TalkSpoken): changed here, before the voice answers.
         if (ASSISTANT.equals(store.voiceMode) && !text.isBlank()) talkChange(text);
         if (ASSISTANT.equals(store.voiceMode) && !text.isBlank()) {

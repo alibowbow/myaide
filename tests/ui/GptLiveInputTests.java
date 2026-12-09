@@ -290,7 +290,6 @@ public class GptLiveInputTests {
     @Test public void theModesWordsAndAPlainOrderOverMusicAreTheAppsAtOnce() {
         scene = new VoiceAddress.Scene(true, "YouTube Music"); looksOverSound = true;
         userDone("음, 음성 저장 모드로 바꿔줘");
-        handOff("d1", "음성 저장 모드로 바꿔줘");
         idle();
         assertEquals(List.of("음, 음성 저장 모드로 바꿔줘"), switched);
         assertFalse("not handed to the hands: " + store.phoneLogText(), store.phoneLogText().contains("음성 저장 모드로 바꿔줘"));
@@ -311,6 +310,16 @@ public class GptLiveInputTests {
         assertEquals(List.of(LYRIC), overSound);
         assertTrue(store.phoneLogText(), store.phoneLogText().contains("소리 나는 중이라 확인 · YouTube Music · 날짜 알림 정리해 줘"));
         assertTrue("no word for it from the app: " + toVoice(), toVoice().stream().noneMatch(v -> v.startsWith("d3:")));
+    }
+    @Test public void switchBackUsesOnlyCompletedUserAudioEvenWhenMusicPlays() {
+        scene = new VoiceAddress.Scene(true, "YouTube Music");
+        voiceSays("음성 조작 모드로 바꾸자"); voiceDone();
+        handOff("d1", "음성 조작 모드로 바꾸자");
+        userSays("음성 조작 모드"); userDone("음성 조작 모드로 바꾸지 마");
+        userSays("음성 조작 모드");
+        assertTrue(switched.isEmpty());
+        userSays("로 바꾸자"); userDone("");
+        assertEquals(List.of("음성 조작 모드로 바꾸자"), switched);
     }
     /** Over music a play nothing marks as said to the assistant may be the song's line: checked by the hands, never done at once. */
     @Test public void wordsStillToBeCheckedAreNeverDoneAtOnce() {

@@ -319,7 +319,13 @@ final class GptLiveSession implements LiveVoiceSession {
                 VoiceLatency.Call measured = latency; if (measured != null) measured.input();
                 tell(turns.partial(e.text()));
             }
-            case USER_TEXT -> { quietUntil = 0; tell(turns.said(e.text())); }
+            case USER_TEXT -> {
+                quietUntil = 0;
+                LiveHeard.Told told = turns.said(e.text());
+                // Only the final user transcript can end the call, including a final assembled from deltas.
+                String words = told.commit() != null ? told.commit() : told.held() != null ? told.held() : told.shown();
+                if (words == null || !listener.modeSwitch(words)) tell(told);
+            }
             case ANSWER_PARTIAL -> {
                 if (turns.hushed()) { turns.answered(e.text()); return; }
                 tell(turns.answered(e.text()));
@@ -368,9 +374,6 @@ final class GptLiveSession implements LiveVoiceSession {
         if (stopped || id == null || id.isBlank()) return;
         LiveHeard.Taken taken = turns.handedOff(request);
         String heard = taken.words();
-        // 음성조작 모드로 (2026-12-09 02:41: "음성 저장 모드로 바꿔줘" went to the hands to be checked over the music, and the talk
-        // went on): read on the phone first, never left to the hands.
-        if (listener.modeSwitch(heard.isEmpty() ? request : heard)) return;
         VoiceAddress.Scene scene = handsDead ? VoiceAddress.Scene.QUIET : listener.scene();
         if (!scene.media()) strict = false;
         else if (!strict && (VoiceAddress.complaint(heard) || VoiceAddress.complaint(request))) {

@@ -479,6 +479,16 @@ final class VoiceControlRegression {
             same(VoiceControl.Command.TO_VOICE, VoiceControl.command(w, false), "the mode's word: " + w);
         }
         check(VoiceControl.switchSaid("음성 대화 모드", false) && !VoiceControl.switchSaid("음성 대화 모드", true), "a name alone: only with nothing playing");
+        for (String w : new String[]{"음성 대화 모드로 바꿔. 네, 그리고.", "음성 대화 모드로 바꾸자.", "음성 대화로 바꾸자.",
+                "음성조작 모드에서 음성 대화로", "음성 대화로 바꿔줄래?", "음성 대화 모드."}) {
+            String heard = VoiceWords.withoutPrompts(VoiceControl.clean(w));
+            same("command:TO_VOICE", VoiceWords.local(heard, true, true, true, List.of(), (n, e) -> "", List.of(), false, true).kind(), w);
+        }
+        for (String w : new String[]{"음성조작 모드.", "음성 조작 모드로 바꾸자", "음성 대화 모드에서 음성 조작 모드로 전환해 줘"})
+            same(VoiceControl.Command.TO_CONTROL, VoiceControl.command(w, true, true), w);
+        for (String w : new String[]{"음성 대화로 바꾸지 마", "음성 조작 모드로 바꾸자고 했어", "‘음성 대화 모드’", "음성 대화 모드?",
+                "음성 대화 모드로 바꿔. 네, 그리고 지도 열어", "다음은 음성 대화 모드", "음성 조작 모드가 뭐야?"})
+            same(VoiceControl.Command.NONE, VoiceControl.command(w, true, true), w);
         for (String w : new String[]{"우리 실시간 대화를 시작해 볼까요 오늘의 첫 곡", "음성 대화 꺼 줘", "음성대화 모드 어떻게 켜?", "음성조작 모드로 바꿔", "와치리스트 들어가죠", "다음 곡", ""}) {
             check(!VoiceControl.switchSaid(w, false), "no switch: " + w);
             check(VoiceControl.command(w, false) != VoiceControl.Command.TO_VOICE, "not the switch command: " + w);

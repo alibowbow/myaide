@@ -70,7 +70,7 @@ final class GeminiSession implements dev.jun.gyeot.core.LiveVoiceSession {
         default boolean quick(String words, java.util.function.Consumer<JSONObject> done) { return false; }
         /**
          * The talk's words asking for 음성조작 모드 ("음성조작 모드로 바꿔 줘"): read on the phone, the talk ended and the mode
-         * started, as Gemini Live's words are (AssistantService.commitHeard). True: switched, the hand-off is not for the hands.
+         * started, as Gemini Live's words are (AssistantService.commitHeard). True when the final user transcript switched the mode.
          * Main thread.
          */
         default boolean modeSwitch(String words) { return false; }

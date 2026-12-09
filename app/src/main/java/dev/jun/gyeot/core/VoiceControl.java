@@ -28,11 +28,18 @@ public final class VoiceControl {
     /** What the words ask of the mode: nothing (they go on), voice conversation, back to voice control, or the end. */
     public enum Command { NONE, TO_VOICE, TO_CONTROL, STOP }
 
-    private static final Pattern CHANGE = Pattern.compile("바꿔|바꾸|바꿀|전환|켜|변경|돌려|돌아가|시작|가자|하자|해줘|해주세요|해봐|으로$|로$|모드$|열어");
-    // Heard wrong too (2026-12-09 02:38–02:41): "음성 대하모드로 가자" (대화), "음성 저장 모드로 바꿔줘" (조작): only with 모드, so
-    // "음성 저장해 줘" (a recording) is not the mode.
-    private static final Pattern VOICE_TALK = Pattern.compile("음성대화|보이스대화|목소리대화|음성으로대화|대화모드|음성모드|라이브대화|실시간대화|음성(?:대하|대와|대아)모드");
-    private static final Pattern CONTROL = Pattern.compile("음성조작|음성으로조작|조작모드|명령모드|음성명령모드|음성(?:저장|조장|조각|좌작|자작)모드");
+    // Accept the recognizer's near matches for 조작/대화 only as part of a mode name.
+    private static final String TALK_NAME = "(?:(?:음성대화|보이스대화|목소리대화|음성으로대화|라이브대화|실시간대화)(?:모드)?|대화모드|음성모드|음성(?:대하|대와|대아)모드)";
+    private static final String CONTROL_NAME = "(?:(?:음성조작|음성으로조작)(?:모드)?|조작모드|(?:음성)?명령모드|음성(?:저장|조장|조각|좌작|자작)모드)";
+    private static final Pattern VOICE_TALK = Pattern.compile(TALK_NAME), CONTROL = Pattern.compile(CONTROL_NAME);
+    private static final String POLITE = "(?:줘(?:요)?|주세요|줄래(?:요)?|봐(?:요)?|요)?";
+    private static final String SWITCH_VERB = "(?:바꿔|돌려|돌아가|넘어가|켜|열어|가|해)" + POLITE
+        + "|(?:전환|변경|시작|복귀)(?:해" + POLITE + "|하자|하죠|합시다)?"
+        + "|바꾸(?:자|죠)|돌아가자|넘어가자|가자|하자|켜자";
+    private static final Pattern SWITCH_REQUEST = Pattern.compile("(?:음|어|응|이제|다시)?(?:(?:" + TALK_NAME + "|" + CONTROL_NAME + ")에서)?"
+        + "(" + TALK_NAME + "|" + CONTROL_NAME + ")((?:으로|로|을|를)?)(?:좀)?(" + SWITCH_VERB + ")?");
+    // Dictation can append a separate hesitation after a complete command.
+    private static final Pattern TRAILING_FILLER = Pattern.compile("[.!。！,，]\\s*(?:네|예|응)\\s*[,，]?\\s*(?:그리고)?[.!。！]*$");
     private static final Pattern OFF = Pattern.compile("꺼|끄|끈|종료|그만|끝|멈춰|멈추|중지|해제|닫아");
     /** The whole utterance only one of these: the mode ends (a lyric "이제 그만 울어요" is more than this). */
     private static final Pattern BARE_STOP = Pattern.compile("^(?:이제|됐어|자|그냥)?(?:그만|그만해|그만해줘|그만해요|그만할게|그만하자|종료|종료해|종료해줘|끝|끝내|끝내줘|끝내자|끝났어)(?:요)?$");
@@ -53,45 +60,38 @@ public final class VoiceControl {
     /** A question about the modes ("음성조작 모드 어떻게 켜?", "켜는 법 알려 줘") switches nothing. */
     private static final Pattern QUESTION = Pattern.compile("어떻게|방법|는법|하는법|뭐야|뭔데|뭐지|뭐예요|알려|설명|왜|언제|어디|무슨|되나|될까|할까|나요|까요");
 
-    /**
-     * What the words ask of the mode itself (switching or ending), read on the phone at once. Turning voice conversation off
-     * ("음성 대화 꺼 줘") is the end, never voice conversation on; a question about a mode switches nothing; a mode named with
-     * no verb switches nothing either, but "음성조작 모드" alone (said in voice conversation) comes back here.
-     */
     public static Command command(String words) { return command(words, false); }
-    /**
-     * busy: road guidance or music runs now. Then a bare 종료·끝 that names no mode is not the mode's end (it goes on, to be read
-     * with what runs). Words about the mode's model ("음성 조작 모델 변경 메뉴 띄워줘") switch nothing: 변경 is the model's there.
-     */
-    public static Command command(String words, boolean busy) {
+    public static Command command(String words, boolean busy) { return command(words, busy, false); }
+
+    /** A complete destination or command. Over background audio a bare name needs a trusted input. */
+    public static Command command(String words, boolean busy, boolean allowBareName) {
         String raw = words == null ? "" : words.strip();
         String t = flat(raw);
         if (t.isEmpty()) return Command.NONE;
-        boolean control = CONTROL.matcher(t).find(), voice = VOICE_TALK.matcher(t).find(), off = OFF.matcher(t).find();
-        boolean question = QUESTION.matcher(t).find() || raw.endsWith("?") || raw.endsWith("？");
         if (BARE_STOP.matcher(t).matches()) return busy && BARE_END.matcher(t).matches() ? Command.NONE : Command.STOP;
-        if (question) return Command.NONE;
-        if ((t.contains("모델") || SpokenModels.asked(raw)) && !off) return Command.NONE;
-        if ((control || voice) && off) return Command.STOP;
-        if (!control && voice && CHANGE.matcher(t).find()) return switchSaid(raw, busy) ? Command.TO_VOICE : Command.NONE;
-        if (control && (CHANGE.matcher(t).find() || t.length() <= 8)) return Command.TO_CONTROL;
+        if (QUESTION.matcher(t).find() || (raw.endsWith("?") || raw.endsWith("？")) && !t.matches(".*줄래(?:요)?$")) return Command.NONE;
+        if (VOICE_TALK.matcher(t).find() || CONTROL.matcher(t).find()) {
+            if (OFF.matcher(t).find() && !t.contains("지마") && !t.contains("지말") && !t.contains("하지않")) return Command.STOP;
+            // Keep quotes and internal sentence punctuation out of the grammar. A mention, another command or a
+            // negation after a plausible prefix must not be taken as a completed switch.
+            String request = TRAILING_FILLER.matcher(raw).replaceFirst("").replaceAll("[.!?。！？…~]+$", "")
+                .replaceFirst("^(음|어|응)\\s*[,，]\\s*", "$1").replaceAll("\\s+", "");
+            java.util.regex.Matcher match = SWITCH_REQUEST.matcher(request);
+            if (match.matches()) {
+                String name = match.group(1), particle = match.group(2);
+                boolean control = CONTROL.matcher(name).matches();
+                if (match.group(3) == null && !particle.endsWith("로")) {
+                    if (!particle.isEmpty() || !request.endsWith(name) || !control && !name.endsWith("모드")) return Command.NONE;
+                    boolean canonical = name.equals("음성대화모드") || name.equals("음성조작모드");
+                    if (busy && !(allowBareName && canonical)) return Command.NONE;
+                }
+                return control ? Command.TO_CONTROL : Command.TO_VOICE;
+            }
+        }
         return Command.NONE;
     }
 
-    /**
-     * Whether words that name voice conversation with a changing verb are 준 asking for it, so the mode may be left (준:
-     * "음성조작에서 갑자기 음성대화로 넘어가지 않게해줘"): short (a lyric or a radio host's "우리 실시간 대화를 시작해 볼까요" is more
-     * than that), and while music or guidance runs said as an order ("…로 바꿔 줘", "…모드 켜"), never a name alone ("음성 대화
-     * 모드"). A model's or 디시전's "switch" on any other words is nothing (Kind.SWITCH is taken only through this).
-     */
-    public static boolean switchSaid(String words, boolean busy) {
-        String t = flat(words);
-        if (t.isEmpty() || t.length() > SWITCH_LONGEST || !VOICE_TALK.matcher(t).find() || CONTROL.matcher(t).find()) return false;
-        if (OFF.matcher(t).find() || QUESTION.matcher(t).find() || !CHANGE.matcher(t).find()) return false;
-        return !busy || VoiceWords.ordered(words);
-    }
-    /** The longest words (letters, no spaces) taken as asking for voice conversation ("실시간대화모드로전환해주세요" is 14). */
-    static final int SWITCH_LONGEST = 18;
+    public static boolean switchSaid(String words, boolean busy) { return command(words, busy) == Command.TO_VOICE; }
 
     /**
      * A finished job's line in the bubble (준: "너무 말이 많아", "필요없는 말을 자꾸 해서 귀가 아퍼": "TradingView 일 끝났어! 눌러 봐요."

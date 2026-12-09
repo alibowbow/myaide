@@ -739,9 +739,13 @@ public final class VoiceWords {
     }
     public static Local local(String words, boolean navVoice, boolean playing, boolean navigating, List<SavedPlaces.Saved> places,
                               BiFunction<String, Boolean, String> app, List<String> recent, boolean lpVisible) {
+        return local(words, navVoice, playing, navigating, places, app, recent, lpVisible, false);
+    }
+    public static Local local(String words, boolean navVoice, boolean playing, boolean navigating, List<SavedPlaces.Saved> places,
+                              BiFunction<String, Boolean, String> app, List<String> recent, boolean lpVisible, boolean allowBareMode) {
         if (words == null || words.isBlank()) return Local.NONE;
         if (modelMenu(words)) return new Local("menu", null, "");
-        VoiceControl.Command command = VoiceControl.command(words, playing || navigating);
+        VoiceControl.Command command = VoiceControl.command(words, navVoice || playing || navigating, allowBareMode);
         if (command != VoiceControl.Command.NONE) return new Local("command:" + command.name(), null, "");
         if (SpokenModels.asked(words)) return new Local("model", null, "");
         // While the navigation voice was speaking, only an order ("…종료해 줘"); its own "안내를 종료(합니다)" cut short is the model's.
