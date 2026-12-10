@@ -140,8 +140,9 @@ android {
         // 0.4.827: 폴드 대화창 선택, 직접 영역 판독, 내용에 맞춘 톡 폰유즈 패널.
         // 0.4.840: 디시전 평가에 Mind2Web 웹 단계 40개(5지선다), 작업에 맞는 외부 지수(AIMultiple 브라우저 50작업·분류), 덜 맞힌 모델은 안 재 본 모델 뒤, 브라우저는 늘 작업별 자동.
         // 0.4.841: 작업창에서 대화 중에 고른 GitHub 저장소를 Antigravity가 앎(첫 차례의 '저장소 없음' 지시를 계속 따르던 것: 저장소·바꾸기 허용이 바뀌면 새 대화로)
-        versionCode 866
-        versionName '0.4.841'
+        // 0.4.842: 디시전이 근거로 고름 — AIMultiple 원본(HF 순위 파일, 브라우저 50작업)을 이 폰 시험과 한 계산(기대·하한)으로, 하한 60% 넘으면 시험 전에도 씀(Decider V1.3 무료), 자동 유료 호출 켜면 작업당 $0.02 기본, 디시전 화면은 설정 첫 화면 AI 활용에 (0.4.841은 galileo 몫)
+        versionCode 867
+        versionName '0.4.842'
     }
     // The APK the phone installs is built from this type and re-signed with the pinned key (tools/build.py): never debuggable,
     // so a computer with USB debugging cannot run-as the app's files, attach a debugger to its keys or feed GeckoView a config

@@ -123,6 +123,55 @@ public final class DecisionTaskTypes {
         return EXTERNAL.getOrDefault(type, List.of(DECISION_INDEX));
     }
 
+    /**
+     * How many of this phone's trials a published score counts as, for a task (DecisionEvidence): its weight as a prior.
+     *
+     * <ul>
+     *   <li>aim_browser, for the browser's two tasks: 25. AIMultiple ran 50 real web tasks once each, in a runtime that asks
+     *       what DecisionBrowser asks (the page as text and numbered controls, pick an operation and a target); half of them
+     *       because its sites are English practice sites and one run each, where the browser here works on 준's sites.
+     *   <li>aim_classification, for news, finance and extraction: 10 (thousands of questions, but other labels than ours).
+     *   <li>Artificial Analysis's indices: 3 for any task. The decision index is a calibration-weighted score over document
+     *       decisions, judgement, knowledge, reasoning, invariance and tool calling (read as an accuracy: asSuccess), not a
+     *       success rate of the task here.
+     * </ul>
+     *
+     * So this phone's own measure outweighs a published one after about as many trials (25 web steps for the browser).
+     */
+    public static double priorTrials(String index, String type) {
+        if (index == null || index.isEmpty()) return 0;
+        return switch (index) {
+            case "aim_browser" -> type.startsWith("browser_") ? 25 : 0;
+            case "aim_classification" -> 10;
+            default -> 3;
+        };
+    }
+
+    /**
+     * A published score as a success rate (0..1). AIMultiple's are rates already (tasks completed, questions right). Artificial
+     * Analysis's decision index is not: each answer scores 50 × (1 + c − (p − c)²), c 1 when right, p the probability given to the
+     * chosen answer, so a model right half the time with honest confidence scores 62.5, not 50. Read back as the accuracy that
+     * scores so when its confidence is honest (p = the accuracy): 62.5 → .5, 68 → .6, 74.5 → .7, 82 → .8; 50 or less → 0.
+     * Artificial Analysis's other indices (cyber, finance, multilingual) are percentages of questions right, read as they are.
+     */
+    public static double asSuccess(String index, double score) {
+        double v = Math.max(0, Math.min(100, score));
+        if (!DECISION_INDEX.equals(index)) return v / 100d;
+        if (v <= 50) return 0;
+        double lo = 0, hi = 1;
+        for (int i = 0; i < 40; i++) {
+            double a = (lo + hi) / 2;
+            if (decisionScore(a) < v) lo = a;
+            else hi = a;
+        }
+        return (lo + hi) / 2;
+    }
+
+    /** The decision index a model right a share a of the time earns with honest confidence (p = a). */
+    static double decisionScore(double a) {
+        return 50 * (a * (2 - (1 - a) * (1 - a)) + (1 - a) * (1 - a * a));
+    }
+
     /** The kind of a task type: listed, or the defaults for a new one (named as it was given). */
     public static Kind of(String type) {
         Kind k = KNOWN.get(type);

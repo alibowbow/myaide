@@ -1494,7 +1494,11 @@ public class VoiceControlTests {
             VoiceControlService.judge(store, dev.jun.gyeot.core.DecisionChoice.OPENROUTER);
             assertEquals("OpenRouter 디시전 judges", dev.jun.gyeot.core.DecisionChoice.OPENROUTER, VoiceControlService.judging(store));
             VoiceControlService.openrouterDecisionKey = s -> "sk-or-v1-test";
-            OpenRouterModels.poster = (key, request) -> { keys.add(key); asked.add(request); return new OpenRouterModels.Read(status[0], answer[0]); };
+            // Only this test's words are its requests: another test's store may still be evaluating in its own background thread
+            // through the same static poster (seen once, 12 requests of it in one run of several classes).
+            OpenRouterModels.poster = (key, request) -> {
+                if (!request.toString().contains("강남역")) return new OpenRouterModels.Read(503, new org.json.JSONObject());
+                keys.add(key); asked.add(request); return new OpenRouterModels.Read(status[0], answer[0]); };
             VoiceControlService.decisions = (key, cancel) -> body -> { others.add("gemini"); throw new IllegalStateException("not Gemini"); };
             VoiceControlService.gptDecisions = (key, cancel) -> body -> { others.add("gpt"); throw new IllegalStateException("not GPT"); };
             VoiceControlService.liquidDecisions = (key, cancel) -> body -> { others.add("liquid"); throw new IllegalStateException("not Liquid"); };

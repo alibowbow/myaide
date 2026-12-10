@@ -677,6 +677,80 @@ public class DecisionAcceptanceTests {
         assertTrue(stage, Set.of(DecisionEvaluationQueue.EVALUATED, DecisionEvaluationQueue.VERIFIED, DecisionEvaluationQueue.CANDIDATE).contains(stage));
     }
 
+    /** OpenRouter's list of 2026-12-10 (its 47 decision models, read without a key: tools/fixtures/openrouter/decisions_20261210.json). */
+    private void realList() throws Exception {
+        java.nio.file.Path p = java.nio.file.Path.of("../tools/fixtures/openrouter/decisions_20261210.json");
+        if (!java.nio.file.Files.exists(p)) p = java.nio.file.Path.of("tools/fixtures/openrouter/decisions_20261210.json");
+        var list = new JSONObject(java.nio.file.Files.readString(p));
+        store.openrouterModels.kept = OpenRouterCatalog.synced(store.openrouterModels.kept,
+                OpenRouterCatalog.page(list, "").models(), System.currentTimeMillis());
+        store.intelligence.discover();
+    }
+
+    /** The router the scenario reads (a new one after labels are written, as the app's next start reads them). */
+    private DecisionIntelligence router;
+
+    private String now(String task) {
+        var s = router.standing(task);
+        return s.now() == null ? "" : s.now().endpoint().id();
+    }
+
+    /**
+     * 준 (2026-12-10, "제대로된 체계를 구성한게 맞어? 뜬구름 잡는 소리만 하는데"): the app's own router over OpenRouter's real
+     * list and AIMultiple's real results (assets/decision-bench/external.tsv), with the settings as they ship. Before, no model
+     * this phone had not tested was used (평가 전 자동 배정 off), so with no tests run the browser had no OpenRouter model at all;
+     * and 자동 유료 호출 on did nothing without a typed cap. Now: free and on the evidence, Decider V1.3 (37 of 50 there, free);
+     * paid allowed, Drex Max (43 of 50, $0.06 a million tokens) under a default cap of two cents a task; a model that does badly
+     * here drops out by itself; a voice command, with no published result that speaks for it, still waits for this phone's trials.
+     */
+    @Test
+    public void theRealListRoutesOnTheEvidence() throws Exception {
+        store.settings.edit().putBoolean("decisionAllowUntested", false).putBoolean(DecisionIntelligence.PAID, false)
+                .remove(DecisionIntelligence.TASK).commit();
+        realList();
+        router = store.intelligence;
+        var report = new StringBuilder();
+        java.util.function.Consumer<String> say = title -> {
+            report.append("\n").append(title);
+            for (String t : List.of("browser_action", "browser_navigation", "phone_ui_action", "voice_intent", "news_classification"))
+                report.append("\n  ").append(t).append(" → ").append(router.standingLine(router.standing(t)));
+        };
+        say.accept("기본 설정 (OpenRouter 키만, 자동 유료 호출 꺼짐, 평가 전 자동 배정 꺼짐)");
+        assertEquals("free, on AIMultiple's 37 of 50", "perplexity/pplx-decider-v1.3:free", now("browser_action"));
+        var web = router.standing("browser_action");
+        assertTrue(web.now().reason(), web.now().reason().contains("외부 지수 74 (AIMultiple 브라우저 50작업)") && web.now().reason().contains("기대 72%"));
+        assertNotNull("the paid model that is better on the evidence is named", web.best());
+        assertEquals("nace-ai/drex-max", web.best().endpoint().id());
+        assertTrue(router.standingLine(web), router.standingLine(web).contains("근거로는 Drex Max") && router.standingLine(web).contains("유료라서 안 씀"));
+        assertEquals("no published result for a voice command, nothing tested here: no OpenRouter model", "", now("voice_intent"));
+
+        app.getSharedPreferences("secret", 0).edit().putString(SecretStore.LIQUID, "iv:sealed").commit();
+        router.discover();
+        say.accept("Liquid 키도 있음 (유료라 꺼짐)");
+        assertEquals("a paid direct key is not used while paid calls are off", "", now("voice_intent"));
+
+        store.settings.edit().putBoolean(DecisionIntelligence.PAID, true).commit();
+        say.accept("자동 유료 호출 켬 (작업당 $0.02, 따로 안 정함)");
+        assertEquals("the cap when none was typed", .02, router.taskCap(), 1e-12);
+        assertEquals("AIMultiple's first, 43 of 50", "nace-ai/drex-max", now("browser_action"));
+        assertNull("nothing better is kept out now", router.standing("browser_action").best());
+        assertEquals("a voice command: the direct Liquid key, d1.3-ultra (decision index 76)", LiquidDecisions.MODEL, now("voice_intent"));
+        assertEquals("reading the news: d1.3-ultra, first on AIMultiple's classification", LiquidDecisions.MODEL, now("news_classification"));
+
+        // Drex Max does badly here (8 of 40 web steps): it drops out of the untested routes, and the next on the evidence takes it.
+        var labels = labels();
+        String drex = "openrouter/nace-ai/drex-max";
+        label(labels, drex, "browser_action", 8, true, .9, 900);
+        label(labels, drex, "browser_action", 32, false, .9, 900);
+        keep(labels);
+        router = new DecisionIntelligence(store, app);
+        router.discover();
+        say.accept("Drex Max가 이 폰 웹 단계 40개 중 8개만 맞힘");
+        assertNotEquals("measured badly here", "nace-ai/drex-max", now("browser_action"));
+        assertEquals("the next on the evidence (40 of 50)", "liquid/d1.2-ultra", now("browser_action"));
+        System.out.println("REAL_LIST" + report);
+    }
+
     /**
      * 실제 연결: OpenRouter's public model list as it is today (no key goes with it, nothing is charged), read through the app's
      * own sync. Every decision model it lists lands in the one pool beside the direct adapters, all of them in the queue at once.

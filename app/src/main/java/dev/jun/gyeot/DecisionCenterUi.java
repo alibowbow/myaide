@@ -61,7 +61,14 @@ final class DecisionCenterUi {
         String phoneLine = DecisionChoice.shown(Decisions.chosen(store), phone) + (phone.openrouter() ? " · " + models.pickName() : "") + (phone.why().isEmpty() ? "" : " · " + phone.why());
         LinearLayout phoneRow = twoLines(ui.listRow(R.drawable.ic_phone, Ui.TEAL, "폰 조작 · 퍼레 반응", phoneLine, ui.chevron(), null));
         phoneRow.setOnClickListener(v -> phoneMenu(phoneRow)); Ui.pressable(phoneRow, true);
-        ui.addRow(where, phoneRow, false);
+        ui.addRow(where, phoneRow, true);
+        // The AI browser's steps (준, 2026-12-10: the switch was only in the browser's own model sheet, off, and nothing said so):
+        // on, the task router picks routine clicks and scrolls before the browser's AI; what it picks now, and why, is the line.
+        DecisionIntelligence.Standing web = store.intelligence.standing("browser_action");
+        String webLine = store.browserDecisions() ? "작업별 자동 · " + store.intelligence.standingLine(web) : "꺼짐 · 브라우저 AI가 모든 단계를 판단";
+        LinearLayout browserRow = twoLines(ui.listRow(R.drawable.ic_globe, Ui.BLUE, "브라우저 디시전", webLine, ui.chevron(), null));
+        browserRow.setOnClickListener(v -> browserMenu(browserRow, web)); Ui.pressable(browserRow, true);
+        ui.addRow(where, browserRow, false);
         page.addView(where);
 
         // ── OpenRouter 디시전 ──
@@ -97,19 +104,24 @@ final class DecisionCenterUi {
             if(!on && DecisionRegistry.FREE_ONLY.equals(models.mode()))models.choose(DecisionRegistry.AUTO,null);
             store.settings.edit().putBoolean(DecisionIntelligence.FREE,on).apply();redraw.run();
         }),true);
-        ui.addRow(routing,ui.switchRow("평가 전 자동 배정","꺼두면 기초 평가와 해당 작업 평가를 통과한 OpenRouter 모델만 자동 배정",
+        ui.addRow(routing,ui.switchRow("평가 전 자동 배정","꺼두면 이 폰 평가를 통과했거나 외부 결과로 하한 60%가 넘는 OpenRouter 모델만",
             store.settings.getBoolean("decisionAllowUntested",false),on->{store.settings.edit().putBoolean("decisionAllowUntested",on).apply();redraw.run();}),true);
-        ui.addRow(routing,ui.switchRow("자동 유료 호출","설정한 작업 한도 안에서만 사용",
+        ui.addRow(routing,ui.switchRow("자동 유료 호출","작업 하나에 $"+money(store.intelligence.taskCap())+"까지 · 비용 한도에서 바꿔요",
             store.settings.getBoolean(DecisionIntelligence.PAID,false),on->{store.settings.edit().putBoolean(DecisionIntelligence.PAID,on).apply();redraw.run();}),true);
         ui.addRow(routing,ui.listRow(0,0,"비용 한도","작업 · 일 · 월 · 자동 평가 (USD)",ui.chevron(),this::budgetDialog),true);
         var ranked=store.intelligence.preview(TASKS[rankTask]);
         java.util.LinkedHashSet<String> best=new java.util.LinkedHashSet<>();
-        for(var r:ranked) if(best.size()<3)best.add(r.model().canonicalId());
-        var rank=twoLines(ui.listRow(0,0,"작업별 순위 · "+TASK_NAMES[rankTask],best.isEmpty()?"현재 조건을 충족하는 모델 없음":String.join(" › ",best),ui.chevron(),null));
+        for(var r:ranked) if(best.size()<3)best.add(store.intelligence.name(r));
+        DecisionIntelligence.Standing chosen=store.intelligence.standing(TASKS[rankTask]);
+        // What is used now (and the next two), then the reason of the first: its expected success and what it rests on; and when a
+        // paid model is better on the evidence, that it is, and that only paid calls being off keep it out.
+        String rankLine=best.isEmpty()?"현재 조건을 충족하는 모델 없음":String.join(" › ",best)+" · "+ranked.get(0).reason()
+            +(chosen.best()==null?"":" · 근거로는 "+store.intelligence.name(chosen.best())+"("+chosen.best().reason().replaceAll(" · 작업별 측정 대기$","")+") · 유료라서 안 씀");
+        var rank=twoLines(ui.listRow(0,0,"작업별 순위 · "+TASK_NAMES[rankTask],rankLine,ui.chevron(),null));
         // Every task's first choice at once (준: "음성 명령 최적 모델 · 폰유즈 · 브라우저유즈 · 금융 · 보안 · 정보 분류 · 검증"): worked out
         // when the menu opens, not on every redraw; picking one shows its whole order in the row.
-        rank.setOnClickListener(v->{Ui.Menu menu=ui.menu("작업별 최적 모델"); for(int i=0;i<TASKS.length;i++){int j=i;var top=store.intelligence.preview(TASKS[i]);
-            menu.choice(TASK_NAMES[i]+" · "+(top.isEmpty()?"후보 없음":top.get(0).model().canonicalId()),i==rankTask,()->{rankTask=j;redraw.run();});}menu.show(rank);});
+        rank.setOnClickListener(v->{Ui.Menu menu=ui.menu("작업별 최적 모델","지금 쓰는 모델 · 근거로 더 나은 유료 모델"); for(int i=0;i<TASKS.length;i++){int j=i;var top=store.intelligence.standing(TASKS[i]);
+            menu.choice(TASK_NAMES[i]+" · "+(top.now()==null?"후보 없음":store.intelligence.name(top.now()))+(top.best()==null?"":" (근거 1순위 "+store.intelligence.name(top.best())+" · 유료)"),i==rankTask,()->{rankTask=j;redraw.run();});}menu.show(rank);});
         ui.addRow(routing,rank,true);
         ui.addRow(routing,twoLines(ui.listRow(0,0,"평가 대기 "+store.intelligence.pending()+"개",stagesLine(store.intelligence.stages()),null,models::evaluateNow)),false);
         page.addView(routing);
@@ -141,7 +153,7 @@ final class DecisionCenterUi {
         if (shown.isEmpty()) ui.addRow(list, ui.listRow(0, 0, filter == 0 ? "모델이 없어요" : "이 보기에 맞는 모델이 없어요",
             store.openrouter.connected() ? "OpenRouter 목록을 새로 받으면 나와요" : "OpenRouter 키를 넣으면 OpenRouter의 디시전 모델이 나와요", null, null), false);
         page.addView(list);
-        page.addView(ui.footer("외부 지수는 OpenRouter가 알리는 Artificial Analysis의 지수와 AIMultiple의 브라우저 50작업·분류 결과예요(이 앱이 잰 값이 아님: 작업별 순위는 이 폰이 잰 결과가 먼저이고, 같거나 아직 없을 때만 그 작업에 맞는 지수, 없으면 decision index로 가려요). 테스트는 이 폰에서 화면 10개로 잰 결과, 횟수·시간은 실제로 쓴 판단만 세요. 평가의 웹 단계 40개는 Mind2Web(OSU NLP Group, CC BY 4.0)의 학습용 단계를 5지선다로 바꾼 것이에요."));
+        page.addView(ui.footer("기대·하한은 그 작업에서 아는 것을 모두 합친 성공률이에요. 외부 결과는 이 폰의 시험 몇 번으로 셉니다: AIMultiple 브라우저 50작업(실제 웹 작업 성공률)은 브라우저에 25번, AIMultiple 분류는 10번, OpenRouter가 알리는 Artificial Analysis 지수는 3번(디시전 지수는 확신까지 매긴 점수라 정답률로 되돌려서). 이 폰의 시험·실사용 결과가 그보다 많아지면 그쪽이 정해요. 이 폰에서 아직 시험하지 않은 OpenRouter 모델은 하한이 60% 넘을 때만 쓰고, 보안 판단은 늘 이 폰 시험을 통과해야 해요. 유료 모델은 '자동 유료 호출'을 켰을 때만. 웹 단계 평가 40개는 Mind2Web(OSU NLP Group, CC BY 4.0)의 학습용 단계예요."));
 
         // ── 최근 판단 ──
         page.addView(ui.sectionHeader("최근 판단"));
@@ -353,6 +365,22 @@ final class DecisionCenterUi {
         card.choice("디시전 쓰지 않기 · AI가 판단", DecisionModels.NONE.equals(inEffect), () -> { VoiceControlService.judge(store, DecisionModels.NONE); redraw.run(); });
         card.show(anchor);
     }
+    /** Dollars with no trailing zeros: 0.02 → "0.02", 0.005 → "0.005", 1 → "1". */
+    static String money(double usd) {
+        return java.math.BigDecimal.valueOf(usd).setScale(4, java.math.RoundingMode.HALF_UP).stripTrailingZeros().toPlainString();
+    }
+
+    /** The AI browser's decision steps: on or off, and the paid route's switch when the evidence's best is a paid model. */
+    private void browserMenu(android.view.View anchor, DecisionIntelligence.Standing web) {
+        Ui.Menu card = ui.menu("브라우저 디시전", "켜면 클릭·스크롤 같은 단계를 디시전 모델이 먼저 판단해요 · 브라우저 AI가 계획하고 확인해요");
+        card.choice("켜기 · 작업별 자동", store.browserDecisions(), () -> { store.settings.edit().putBoolean("browserDecisions", true).apply(); redraw.run(); });
+        card.choice("끄기 · 브라우저 AI만", !store.browserDecisions(), () -> { store.settings.edit().putBoolean("browserDecisions", false).apply(); redraw.run(); });
+        if (web.best() != null && !store.settings.getBoolean(DecisionIntelligence.PAID, false))
+            card.choice("자동 유료 호출 켜기 · " + store.intelligence.name(web.best()) + " · 작업당 $" + money(store.intelligence.taskCap()) + "까지", false,
+                () -> { store.settings.edit().putBoolean(DecisionIntelligence.PAID, true).apply(); redraw.run(); });
+        card.show(anchor);
+    }
+
     private void phoneMenu(LinearLayout anchor) {
         Ui.Menu card = ui.menu("폰 조작 디시전", "음성 대화·퍼레·음성조작의 폰 작업, 매크로 고치기, 퍼레 반응이 같이 써요");
         String chosen = Decisions.chosen(store);

@@ -32,9 +32,11 @@ public final class AdaptiveDecisionRouter {
             Measure evidence = model.taskSpecificScores().get(task.taskType());
             if ((strict || "high".equals(task.riskLevel()))
                     && (evidence == null || !evidence.verified())) continue;
-            // Unmeasured is what no trial says yet (the score of none: one half), so a model measured poorly for the task (1 in 10
-            // web steps) comes after one not yet measured, and a well measured one before it.
-            double quality = (evidence == null ? new Measure(0, 0, 0, 0) : evidence).score();
+            // The expected step success from all that is known (DecisionEvidence): the published score for the task as so many
+            // pseudo-trials, then this phone's trials and real outcomes. Unknown is one half, so a model measured poorly for the
+            // task (1 in 10 web steps) comes after one not yet measured, and a well published or measured one before it.
+            DecisionEvidence known = DecisionEvidence.of(model, task.taskType());
+            double quality = known.mean();
             if (task.minimumReliability() > 0
                     && model.taskSpecificReliability().getOrDefault(task.taskType(), -1d)
                             < task.minimumReliability()) continue;
@@ -77,9 +79,15 @@ public final class AdaptiveDecisionRouter {
                                                 + trim(model.externalIndices().get(index))
                                                 + " ("
                                                 + DecisionTaskTypes.INDEX_NAMES.getOrDefault(index, index)
-                                                + ") · 작업별 측정 대기"
+                                                + ") · "
+                                                + known.said()
+                                                + " · 작업별 측정 대기"
                                         : "작업별 측정 대기"
-                                : "자체 평가 "
+                                : known.said()
+                                        + (known.priorTrials() > 0
+                                                ? " (외부 " + trim(known.published()) + " 반영)"
+                                                : "")
+                                        + " · 자체 평가 "
                                         + evidence.correct()
                                         + "/"
                                         + evidence.total()
@@ -138,6 +146,24 @@ public final class AdaptiveDecisionRouter {
         List<Route> out = new ArrayList<>();
         for (var paths : groups) out.addAll(paths);
         return out;
+    }
+
+    /** The lower bound (DecisionEvidence.lower) an untested OpenRouter model needs for a task to be routed to on evidence. */
+    public static final double ADMIT_LOWER = .6;
+    /** How much evidence (published pseudo-trials and this phone's trials) that bound must rest on. */
+    public static final double ADMIT_WEIGHT = 10;
+
+    /**
+     * Whether what is known of a model is enough to route a task to it before this phone's own trials have passed it: never for
+     * a high-risk task (that still needs this phone's verified trials), and otherwise when the evidence for the task weighs at
+     * least ADMIT_WEIGHT trials and says, nine times in ten, at least ADMIT_LOWER. AIMultiple's 50 browser tasks count 25, so
+     * a model that finished 37 of them (74%) is in for the browser (bound .61) and one that finished 36 (72%) is not (.59);
+     * the phone's own trials then move the bound either way, and a model that does badly here drops out by itself.
+     */
+    public static boolean admittedOnEvidence(ModelIntelligenceProfile model, String taskType) {
+        if (DecisionTaskTypes.HIGH.equals(DecisionTaskTypes.of(taskType).risk())) return false;
+        DecisionEvidence known = DecisionEvidence.of(model, taskType);
+        return known.weight() >= ADMIT_WEIGHT && known.lower() >= ADMIT_LOWER;
     }
 
     /**

@@ -180,11 +180,23 @@ final class DecisionIntelligence {
                 || DecisionRegistry.FREE_ONLY.equals(store.openrouterModels.mode());
     }
 
+    /**
+     * A task's cap when 자동 유료 호출 is on and no cap was set: two cents, about 40 browser steps of the dearest decision model
+     * AIMultiple ranks first (Drex Max, $0.06 for a million input tokens; its 50 tasks cost $0.05 there). It was 0 before, so
+     * turning the switch on did nothing until a cap was also typed.
+     */
+    static final double DEFAULT_TASK_USD = .02;
+
     private double budget(String choice) {
         if (freeOnly()
                 || DecisionChoice.AUTO.equals(choice) && !store.settings.getBoolean(PAID, false))
             return 0;
-        return limit(TASK, DecisionChoice.AUTO.equals(choice) ? 0 : Double.POSITIVE_INFINITY);
+        return limit(TASK, DecisionChoice.AUTO.equals(choice) ? DEFAULT_TASK_USD : Double.POSITIVE_INFINITY);
+    }
+
+    /** The cap a task of 자동 유료 호출 has now (the set one, or DEFAULT_TASK_USD). */
+    double taskCap() {
+        return limit(TASK, DEFAULT_TASK_USD);
     }
 
     boolean hasFreeGemini() {
@@ -453,8 +465,46 @@ final class DecisionIntelligence {
             ranked.removeIf(
                     route ->
                             route.endpoint().provider().equals(OR)
-                                    && !admitted(route.model(), task.taskType()));
+                                    && !admitted(route.model(), task.taskType())
+                                    && !AdaptiveDecisionRouter.admittedOnEvidence(route.model(), task.taskType()));
         return ranked;
+    }
+
+    /**
+     * What the task router uses for a task now, and the model it would use on the evidence if paid calls were allowed (the cap
+     * DEFAULT_TASK_USD): the same router, the same admission. best is null when they are the same model or nothing is known.
+     */
+    record Standing(AdaptiveDecisionRouter.Route now, AdaptiveDecisionRouter.Route best) {
+    }
+
+    /** A route's model as people know it: the direct adapter's name, or OpenRouter's name without its company ("Drex Max"). */
+    String name(AdaptiveDecisionRouter.Route r) {
+        if (r == null) return "";
+        var e = r.endpoint();
+        if (!e.provider().equals(OR)) return DecisionChoice.label(e.provider());
+        var m = store.openrouterModels.kept.byId(e.id());
+        String n = m == null || m.name().isBlank() ? e.id() : m.name();
+        int colon = n.indexOf(": ");
+        return colon > 0 ? n.substring(colon + 2) : n;
+    }
+
+    /** "브라우저 동작 · 지금 Decider V1.3 · 근거로는 Drex Max (유료라서 안 씀)" — what Standing says, in a line. */
+    String standingLine(Standing s) {
+        String now = s.now() == null ? "후보 없음" : name(s.now()) + " · " + s.now().reason();
+        return s.best() == null ? now : now + " · 근거로는 " + name(s.best()) + "(" + s.best().reason().replaceAll(" · 작업별 측정 대기$", "") + ") · 유료라서 안 씀";
+    }
+
+    Standing standing(String taskType) {
+        var now = preview(taskType);
+        var paid =
+                freeOnly()
+                        ? List.<AdaptiveDecisionRouter.Route>of()
+                        : routes(typicalTask(taskType, Math.max(limit(TASK, DEFAULT_TASK_USD), DEFAULT_TASK_USD)), DecisionChoice.AUTO);
+        var first = now.isEmpty() ? null : now.get(0);
+        var best = paid.isEmpty() ? null : paid.get(0);
+        if (best == null || first != null && first.model().canonicalId().equals(best.model().canonicalId())
+                || best.endpoint().free()) best = null;
+        return new Standing(first, best);
     }
 
     private static boolean admitted(ModelIntelligenceProfile m, String task) {

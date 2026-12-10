@@ -2022,8 +2022,6 @@ public final class MainActivity extends Activity {
             case "wake" -> "quick";
             case "github", "drive", "gmail", "calendar" -> "connectors";
             case "memories" -> "memory";
-            // 디시전 (every decision model, OpenRouter 디시전, this phone's own numbers): under 음성 대화 · 조작, where its judges are chosen.
-            case DecisionCenterUi.PAGE -> "voice";
             default -> "";
         };
     }
@@ -4602,6 +4600,9 @@ public final class MainActivity extends Activity {
         // 휴대폰 캘린더 is a connector too: its page is under 커넥터 (it was a row of its own here, and a quiet link there).
         if (PhoneCalendar.on(store)) linked.add("캘린더");
         settingsRow(use, "connectors", "커넥터", linked.isEmpty() ? "연결 안 됨 · GitHub·Drive·캘린더·MCP 등" : linked.size() + "개 연결됨 · " + String.join(", ", linked), null);
+        // 디시전 (준, 2026-12-10: "디시전화면이란건 숨겨놨는지 못 찾겠어": it was a page under 음성 대화 · 조작): what decides the
+        // phone's, the voice's and the AI browser's steps, and on what evidence. Here with the AI's other uses.
+        settingsRow(use, DecisionCenterUi.PAGE, "디시전", "작업별 모델 · 브라우저 " + (store.browserDecisions() ? "켜짐" : "꺼짐"), null);
         LinearLayout usageRow = ui.listRow(R.drawable.ic_history, Ui.TEAL, "사용량 · 남은 한도", UsageUi.ABOUT, ui.chevron(), () -> openSettings("usage"));
         ui.addRow(use, usageRow, true);
         // The last seven days are summed off the main thread, then shown in the row.
@@ -4684,6 +4685,7 @@ public final class MainActivity extends Activity {
             case "antigravity" -> new int[]{R.drawable.ic_sparkle, Ui.PURPLE};
             case "ai" -> new int[]{R.drawable.ic_tune, Ui.INDIGO};
             case "connectors" -> new int[]{R.drawable.ic_plug, Ui.TEAL};
+            case DecisionCenterUi.PAGE -> new int[]{R.drawable.ic_layers, Ui.ORANGE};
             case "github" -> new int[]{R.drawable.ic_repo, Ui.INDIGO};
             case "drive" -> new int[]{R.drawable.ic_folder, Ui.BLUE};
             case "gmail" -> new int[]{R.drawable.ic_send, Ui.RED};
