@@ -122,6 +122,26 @@ public final class HomeActivity extends Activity {
             if (!"true".equals(accepted)) lpIssue("홈 화면에서 LP 플레이어를 찾지 못했어요.");
         });
     }
+    /**
+     * 녹화·녹음's 카메라 and 무음카메라 (준, 2026-12-10: "녹화하기 녹음하기 바로가기 카메라모양 아이콘에 내 휴대폰 앱 카메라와 무음카메라도
+     * 팝업아이콘으로 뜨게 추가해줘"): "phone" opens the phone's own camera app (its still-photo camera, as 퍼레's camera does),
+     * "silent" this app's 무음카메라.
+     */
+    private void camera(String which) {
+        Intent open = "silent".equals(which) ? new Intent(this, SilentCameraActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK) : phoneCamera(this);
+        if (open == null) { Toast.makeText(this, "카메라 앱을 찾지 못했어요.", Toast.LENGTH_SHORT).show(); return; }
+        try { startActivity(open); }
+        catch (RuntimeException none) { Toast.makeText(this, "silent".equals(which) ? "무음카메라를 열지 못했어요." : "카메라 앱을 열지 못했어요.", Toast.LENGTH_SHORT).show(); }
+    }
+    /** The phone's own camera app: the still-photo camera the phone names, else the app that takes photos for others; null when none. */
+    static Intent phoneCamera(android.content.Context c) {
+        android.content.pm.PackageManager pm = c.getPackageManager();
+        Intent still = new Intent(android.provider.MediaStore.INTENT_ACTION_STILL_IMAGE_CAMERA).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+        if (still.resolveActivity(pm) != null) return still;
+        android.content.pm.ResolveInfo taker = pm.resolveActivity(new Intent(android.provider.MediaStore.ACTION_IMAGE_CAPTURE), 0);
+        Intent app = taker == null || taker.activityInfo == null ? null : pm.getLaunchIntentForPackage(taker.activityInfo.packageName);
+        return app == null ? null : app.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+    }
     private void lpIssue(String message) {
         ((GyeotApp) getApplication()).store().phoneLog("  · 음성조작 · " + message);
         Toast.makeText(this, message, Toast.LENGTH_SHORT).show();
@@ -921,6 +941,8 @@ public final class HomeActivity extends Activity {
                 case "open" -> b.open(a.optString(0, ""));
                 // The 녹화·녹음 shortcut's satellite: 녹화하기, 녹음하기 and their 정지 (RecordControl, the one controller).
                 case "record" -> { String what = a.optString(0, ""); main.post(() -> RecordControl.act(HomeActivity.this, what)); }
+                // Its 카메라 (the phone's own camera app) and 무음카메라 (SilentCameraActivity): 준, "내 휴대폰 앱 카메라와 무음카메라도".
+                case "camera" -> { String which = a.optString(0, ""); main.post(() -> camera(which)); }
                 // 에이전트 바로가기's satellite: a preset run (AgentRunner, off the main thread), and 편집 (the presets' sheet here).
                 case "agent" -> { String id = a.optString(0, ""); try { io.execute(() -> agent(id)); } catch (RuntimeException closing) { /* the home screen is going */ } }
                 case "agentEdit" -> { try { io.execute(() -> { List<dev.jun.gyeot.core.AgentPresets.Preset> list = AgentRunner.presets(HomeActivity.this); main.post(() -> editAgents(list)); }); } catch (RuntimeException closing) { /* going */ } }

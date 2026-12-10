@@ -98,6 +98,7 @@
         <intent><action android:name="android.intent.action.SENDTO" /><data android:scheme="smsto" /></intent>
         <intent><action android:name="android.intent.action.DIAL" /></intent>
         <intent><action android:name="android.media.action.STILL_IMAGE_CAMERA" /></intent>
+        <intent><action android:name="android.media.action.IMAGE_CAPTURE" /></intent>
         <intent><action android:name="android.media.action.VIDEO_CAMERA" /></intent>
         <intent><action android:name="android.intent.action.INSERT" /><data android:mimeType="vnd.android.cursor.dir/event" /></intent>
         <intent><action android:name="android.intent.action.VIEW" /><data android:scheme="https" /></intent>
@@ -167,6 +168,10 @@
         <activity android:name=".ProjectActivity" android:exported="false" android:windowSoftInputMode="adjustResize" android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden" />
         <!-- 메타 레이더: the theme radar's screen (its own web page, assets/radar/radar.html, with the app's data served to it). -->
         <activity android:name=".MetaRadarActivity" android:exported="false" android:windowSoftInputMode="adjustResize" android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden" />
+        <!-- 무음카메라: the home screen's 녹화·녹음 satellite; a camera that plays no shutter sound, photos into DCIM/Camera. Turned or
+             folded it stays (the camera opens again for the new screen). -->
+        <activity android:name=".SilentCameraActivity" android:exported="false" android:theme="@style/AppTheme" android:taskAffinity="dev.jun.gyeot.silentcamera"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden" />
         <activity android:name=".BuddyGuideActivity" android:exported="false" android:windowSoftInputMode="adjustResize" android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden" />
         <activity android:name=".BoardActivity" android:exported="false" android:windowSoftInputMode="adjustResize" />
         <!-- finishOnTaskLaunch: kept behind the home screen for the left page's quick return, closed when the app is opened from its icon. -->

@@ -1196,7 +1196,8 @@ el("shorts").addEventListener("click", e => {
 });
 /*
   The satellites. 녹화·녹음's: 녹화하기 (화면 녹화: the start sheet, then Android's consent once) and 녹음하기; while one is on its
-  icon turns into 정지 for it (B.record). 에이전트's: the presets the user set (증시 뉴스 …, the app's launcher.agents), each a tap
+  icon turns into 정지 for it (B.record). Then 카메라 (the phone's own camera app) and 무음카메라 (the app's camera with no shutter
+  sound; B.camera: 준, 2026-12-10 "녹화하기 녹음하기 바로가기 카메라모양 아이콘에 내 휴대폰 앱 카메라와 무음카메라도 팝업아이콘으로 뜨게"). 에이전트's: the presets the user set (증시 뉴스 …, the app's launcher.agents), each a tap
   that opens its sheet (B.agent: its last result, nothing searched until its 찾기; then its line under the search while it runs), and 편집 last (B.agentEdit:
   the presets' sheet). A tap on one folds the satellite at once and asks the app.
 */
@@ -1204,6 +1205,8 @@ const SAT_ICON = {
   screen: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="6.5" y="2.6" width="11" height="18.8" rx="2.8"/><circle cx="12" cy="12" r="3" fill="#ef3a50" stroke="none"/></svg>',
   audio: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="2.8" width="6" height="11.4" rx="3" fill="#ef3a50" stroke="none"/><path d="M5.6 11a6.4 6.4 0 0 0 12.8 0M12 17.6v3.6"/></svg>',
   stop: '<svg viewBox="0 0 24 24"><rect x="7" y="7" width="10" height="10" rx="2.2" fill="currentColor"/></svg>',
+  camera: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M4.5 7.5h2.8l1.6-2.3h6.2l1.6 2.3h2.8a1.5 1.5 0 0 1 1.5 1.5v9a1.5 1.5 0 0 1-1.5 1.5h-15A1.5 1.5 0 0 1 3 18V9a1.5 1.5 0 0 1 1.5-1.5z"/><circle cx="12" cy="13.2" r="3.4" stroke="#2f7cf6"/></svg>',
+  silent: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"><path d="M3.4 9h2.5l1.4-2.1h5.6l1.4 2.1h2.5a1.4 1.4 0 0 1 1.4 1.4v8.4a1.4 1.4 0 0 1-1.4 1.4H3.4A1.4 1.4 0 0 1 2 18.8v-8.4A1.4 1.4 0 0 1 3.4 9z"/><circle cx="10.1" cy="14.5" r="2.9"/><path d="M15.4 2.9h1.7l2.3-1.8v6.2l-2.3-1.8h-1.7z" fill="#ef3a50" stroke="none"/><path d="M20.9 2.9l2.3 2.3M23.2 2.9l-2.3 2.3" stroke="#ef3a50" stroke-width="1.7"/></svg>',
   chart: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3.5 4v16.5H20.5"/><path d="M7 15.5l3.6-4.2 3 2.6L19 7.6" stroke="#13a35a"/><path d="M15.4 7.4H19v3.6" stroke="#13a35a"/></svg>',
   news: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 4.5h11.5v14a2 2 0 0 0 2 2H6.5A2.5 2.5 0 0 1 4 18V5.5a1 1 0 0 1 1-1z"/><path d="M16.5 9h2.5v9.5a2 2 0 0 1-2 2"/><path d="M7.5 8.5h5.5M7.5 12h5.5M7.5 15.5h3.5"/></svg>',
   spark: '<svg viewBox="0 0 24 24"><path d="M12 3.6c.6 4.2 3.4 7 7.6 7.6-4.2.6-7 3.4-7.6 7.6-.6-4.2-3.4-7-7.6-7.6 4.2-.6 7-3.4 7.6-7.6z" fill="#13a35a"/></svg>',
@@ -1217,7 +1220,8 @@ function satItems() {
   const s = REC.screen, a = REC.audio;
   return [
     s === "saving" ? {act: "", label: "저장 중", icon: SAT_ICON.screen} : s ? {act: "screenStop", label: "녹화 정지", icon: SAT_ICON.stop, stop: true} : {act: "screen", label: "녹화하기", icon: SAT_ICON.screen},
-    a ? {act: "audioStop", label: "녹음 정지", icon: SAT_ICON.stop, stop: true} : {act: "audio", label: "녹음하기", icon: SAT_ICON.audio}];
+    a ? {act: "audioStop", label: "녹음 정지", icon: SAT_ICON.stop, stop: true} : {act: "audio", label: "녹음하기", icon: SAT_ICON.audio},
+    {act: "camera", label: "카메라", icon: SAT_ICON.camera}, {act: "silent", label: "무음카메라", icon: SAT_ICON.silent}];
 }
 const satOpen = () => el("sat").classList.contains("on");
 let satAt = null, satFor = "";
@@ -1286,6 +1290,7 @@ function fireSat(b) {
   closeSat(true);
   if (!B || !act) return;
   if (of === "agent") { if (act === "edit") B.agentEdit(); else if (id) B.agent(id); }
+  else if (act === "camera" || act === "silent") B.camera(act === "camera" ? "phone" : "silent");
   else B.record(act);
 }
 el("sat").addEventListener("click", e => fireSat(e.target.closest(".sat-b")));
