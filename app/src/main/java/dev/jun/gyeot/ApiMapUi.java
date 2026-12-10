@@ -228,7 +228,7 @@ final class ApiMapUi {
         out.add(use("controlVoice", ApiMap.SPEECH, "음성조작이 하는 말", sulafat ? "Gemini 4 Live · Sulafat (저장한 녹음 먼저)" : "휴대폰 음성", sulafat ? "휴대폰 음성" : "",
             sulafat ? List.of(WorkBook.GEMINI, ApiMap.DEVICE) : List.of(ApiMap.DEVICE), ""));
         // ── 받아쓰기 ──
-        out.add(ear("sttControl", "음성조작 받아쓰기", store.settings.getString(VoiceControlService.STT, VoiceControl.STT_GEMINI)));
+        out.add(controlEars());
         out.add(ear("ear", "퍼레 귀", BuddyTalk.ear(store)));
         out.add(ear("dictation", "받아쓰기 모드", store.dictationEngine()));
         boolean gemini = store.secrets.hasWorkKey();
@@ -321,6 +321,31 @@ final class ApiMapUi {
             : use("buddyVoice", ApiMap.SPEECH, "퍼레 목소리", "휴대폰 음성", "", List.of(ApiMap.DEVICE), store.typecast.connected() ? "타입캐스트 목소리를 고르면 타입캐스트로" : "타입캐스트를 연결하면 타입캐스트로");
     }
     /** A recognizer chosen for a place (VoiceControl.STTS id), with the API it goes to. */
+    /**
+     * 음성조작 받아쓰기: Gemini Transcribe Live 1, the rest its backups in their order (준: "기본을 제미나이로 하고 나머지는
+     * 백업요원으로 하자"); the one that hears now first (a backup when Gemini cannot), the others as taking over.
+     */
+    private ApiMap.Use controlEars() {
+        List<String> order = VoiceControl.order(store.settings.getString(VoiceControlService.STT, ""), store.settings.getString(VoiceControlService.STT_FIRST, ""));
+        String now = VoiceControl.next(order, this::sttUsable, java.util.Set.of());
+        if (now.isEmpty()) now = order.get(0);
+        List<String> rest = new java.util.ArrayList<>(order); rest.remove(now);
+        List<String> apis = new java.util.ArrayList<>(List.of(sttApi(now)));
+        for (String id : rest) { String a = sttApi(id); if (!apis.contains(a)) apis.add(a); }
+        List<String> backs = new java.util.ArrayList<>(rest); backs.remove(VoiceControl.STT_GEMINI);
+        String note = (!now.equals(order.get(0)) && VoiceControl.STT_GEMINI.equals(order.get(0)) ? "Gemini 키 없음 · " : "") + "백업 " + VoiceControl.backupLine(backs);
+        return use("sttControl", ApiMap.EARS, "음성조작 받아쓰기", VoiceControl.sttLabel(now) + " · " + VoiceControl.sttWay(now), "", apis, note);
+    }
+    private boolean sttUsable(String id) {
+        return switch (id) {
+            case VoiceControl.STT_GEMINI -> store.secrets.hasWorkKey();
+            case VoiceControl.STT_WHISPER -> store.groq.connected();
+            case VoiceControl.STT_SCRIBE -> store.elevenlabs.connected();
+            case VoiceControl.STT_GPT -> OpenAiVoices.usable(store);
+            case VoiceControl.STT_PHONE -> SpeechInput.available(activity);
+            default -> false;
+        };
+    }
     private ApiMap.Use ear(String id, String name, String chosen) {
         return use(id, ApiMap.EARS, name, VoiceControl.sttLabel(chosen), "", List.of(sttApi(chosen)), "");
     }
@@ -370,8 +395,7 @@ final class ApiMapUi {
                 try { scope = ScopedModels.voiceControl(store); } catch (RuntimeException e) { store.error(e.getMessage()); return; }
                 VoiceControlUi.popover(activity, ui, store, scope, () -> open.accept("voice", "음성조작 모드"), redraw).show(anchor);
             }
-            case "sttControl" -> sttMenu(anchor, "음성조작 받아쓰기", VoiceControl.STTS, store.settings.getString(VoiceControlService.STT, VoiceControl.STT_GEMINI),
-                id -> store.settings.edit().putString(VoiceControlService.STT, id).apply());
+            case "sttControl" -> controlEarsMenu(anchor);
             case "ear" -> {
                 Ui.Menu menu = ui.menu("퍼레 귀", "퍼레 음성 대화의 받아쓰기");
                 for (ModelPopover.Pick p : BrainPicker.ears(activity, ui, store, redraw)) menu.choice(p.label() + (p.detail().isBlank() ? "" : " · " + p.detail()), p.on(), p.action());
@@ -418,6 +442,33 @@ final class ApiMapUi {
             };
             menu.choice(VoiceControl.sttLabel(id) + " · " + need, id.equals(chosen), () -> {
                 save.accept(id); store.changed();
+                if (VoiceControl.STT_SCRIBE.equals(id) && !store.elevenlabs.connected()) ElevenLabsUi.keySheet(activity, ui, store);
+                else if (VoiceControl.STT_GPT.equals(id) && !OpenAiVoices.usable(store)) OpenAiApiUi.keySheet(activity, ui, store);
+                redraw.run();
+            });
+        }
+        menu.show(anchor);
+    }
+    /**
+     * 음성조작 받아쓰기's menu: Gemini (기본, checked), then the backups in their order, each as it is said or after the
+     * utterance; a backup tapped hears first when Gemini cannot (one with no key yet: its key sheet).
+     */
+    private void controlEarsMenu(View anchor) {
+        String first = store.settings.getString(VoiceControlService.STT_FIRST, "");
+        Ui.Menu menu = ui.menu("음성조작 받아쓰기", "기본은 Gemini · 안 되면 백업이 위에서부터 대신 들어요");
+        menu.choice(VoiceControl.sttLabel(VoiceControl.STT_GEMINI) + " · 실시간 · " + (store.secrets.hasWorkKey() ? "기본" : "Gemini 키 필요"), true, () -> {
+            if (!store.secrets.hasWorkKey()) open.accept("key", "");
+        });
+        int n = 1;
+        for (String id : VoiceControl.backups(first)) {
+            String need = switch (id) {
+                case VoiceControl.STT_WHISPER -> store.groq.connected() ? "무료" : "Groq 필요";
+                case VoiceControl.STT_SCRIBE -> store.elevenlabs.connected() ? "내 키" : "키 넣기";
+                case VoiceControl.STT_GPT -> OpenAiVoices.usable(store) ? "API 키" : "키 넣기";
+                default -> "기기 안";
+            };
+            menu.choice("백업 " + n++ + " · " + VoiceControl.sttLabel(id) + " · " + VoiceControl.sttWay(id) + " · " + need, false, () -> {
+                store.settings.edit().putString(VoiceControlService.STT_FIRST, id).apply(); store.changed();
                 if (VoiceControl.STT_SCRIBE.equals(id) && !store.elevenlabs.connected()) ElevenLabsUi.keySheet(activity, ui, store);
                 else if (VoiceControl.STT_GPT.equals(id) && !OpenAiVoices.usable(store)) OpenAiApiUi.keySheet(activity, ui, store);
                 redraw.run();

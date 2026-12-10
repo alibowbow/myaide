@@ -16,6 +16,7 @@ import android.provider.Settings;
 import android.view.WindowManager;
 import dev.jun.gyeot.core.DecisionPhone;
 import dev.jun.gyeot.core.GeminiProtocol;
+import dev.jun.gyeot.core.LiveTranscribe;
 import dev.jun.gyeot.core.MicShare;
 import dev.jun.gyeot.core.OwnerReach;
 import dev.jun.gyeot.core.OwnerVoice;
@@ -288,9 +289,10 @@ public final class VoiceControlService extends Service {
         } catch (RuntimeException unwatched) {}
         dev.jun.gyeot.core.BuddyJobs.listen(jobs);
         drive = new DriveWatch(this, main, false, (before, now) -> {}, speaking -> { navSpeaking = speaking; if (!speaking) navSpokeAt = SystemClock.uptimeMillis(); });
-        String chosen = store.settings.getString(STT, VoiceControl.STT_GEMINI);
-        String used = VoiceControl.stt(chosen, this::usable);
-        String note = VoiceControl.sttNote(chosen, used);
+        // Gemini first, the rest its backups (준: "기본을 제미나이로 하고 나머지는 백업요원으로 하자").
+        List<String> order = sttOrder();
+        String used = VoiceControl.next(order, this::usable, sttDowns);
+        String note = VoiceControl.sttNote(order.get(0), used);
         // Which recognizer hears, in the start line (2026-12-06 16:32: the log could not say whether Scribe or Gemini heard).
         store.phoneLog("● 음성조작 모드 · " + modelLabel() + (used.isEmpty() ? "" : " · 받아쓰기 " + VoiceControl.sttShort(used)));
         // A voice-only model saved as the judge (2026-12-07 02:1x: gpt-live-1.1, and every command "답하지 못했어요"): it is no
@@ -315,9 +317,11 @@ public final class VoiceControlService extends Service {
     private void hear(String used, long mine) {
         try {
             hearing = switch (used) {
-                case VoiceControl.STT_WHISPER, VoiceControl.STT_SCRIBE, VoiceControl.STT_GPT -> new WhisperHearing(used);
+                case VoiceControl.STT_WHISPER -> new WhisperHearing(used);
+                // Scribe and GPT as they are said (StreamEar), per utterance once their stream could not be used this run.
+                case VoiceControl.STT_SCRIBE, VoiceControl.STT_GPT -> StreamEar.enabled && !perUtterance.contains(used) ? new LiveHearing(used, "") : new WhisperHearing(used);
                 case VoiceControl.STT_PHONE -> new PhoneHearing();
-                default -> new GeminiHearing(store.secrets.workKey());
+                default -> new LiveHearing(VoiceControl.STT_GEMINI, store.secrets.workKey());
             };
             hearing.start();
             // The phone's own recognizer hands over words, not sound: who said them cannot be checked (said once).
@@ -334,7 +338,9 @@ public final class VoiceControlService extends Service {
             if (!running) return;
             long mine = epoch;
             Hearing h = hearing; hearing = null; if (h != null) h.close();
-            String next = VoiceControl.stt(VoiceControl.STT_WHISPER, id -> !VoiceControl.STT_GEMINI.equals(id) && usable(id));
+            sttDowns.add(VoiceControl.STT_GEMINI);
+            String next = VoiceControl.next(sttOrder(), VoiceControlService.this::usable, sttDowns);
+            store.phoneLog("  · 음성조작 · " + VoiceControl.liveDown(reason, next));
             show(VoiceControl.liveDown(reason, next), "");
             if (next.isEmpty()) { recognizerUnavailable(mine, "받아쓰기 끊김"); return; }
             hear(next, mine);
@@ -345,18 +351,17 @@ public final class VoiceControlService extends Service {
      * recognizer that can run hears from now (Gemini first, as when nothing was chosen), the bubble and the phone log say why
      * once; with none the mode ends.
      */
-    private long scribeDownAt = -1;
     private void scribeDown(String line) { sttDown(VoiceControl.STT_SCRIBE, line); }
     /** The same for a per-utterance recognizer of an API key (Scribe, GPT Transcribe: OpenAI refused the key, the model or the money). */
     private void sttDown(String down, String line) {
         main.post(() -> {
             if (!running) return;
             long mine = epoch;
-            // Two words in flight refused together (2026-12-06 16:29:43, said twice): the first one moves the run on.
-            if (scribeDownAt == mine) return;
-            scribeDownAt = mine;
+            // Two words in flight refused together (2026-12-06 16:29:43, said twice): the first one moves the run on (each
+            // recognizer once: the next backup refused too moves it on again).
+            if (!sttDowns.add(down)) return;
             Hearing h = hearing; hearing = null; if (h != null) h.close();
-            String next = VoiceControl.stt(VoiceControl.STT_GEMINI, id -> !down.equals(id) && usable(id));
+            String next = VoiceControl.next(sttOrder(), VoiceControlService.this::usable, sttDowns);
             String said = VoiceControl.sttDown(down, line, next);
             store.phoneLog("  · 음성조작 · " + said);
             show(said, "");
@@ -415,8 +420,17 @@ public final class VoiceControlService extends Service {
      * microphone's thread: it only reads a flag; GroqWork.warm does its work on its own thread.
      */
     private void warm() { if (warmGroq) GroqWork.warm(); }
-    /** The recognizer this mode uses (설정 → 음성조작 모드). */
+    /**
+     * The recognizer heard first when set (tests; before 준 made Gemini the one and the rest its backups, 2026-12-10, 설정 chose
+     * it: AppStore moved such a choice to STT_FIRST once). Unset: Gemini Transcribe Live 1.
+     */
     static final String STT = "voiceControlStt";
+    /** The backup heard first when Gemini cannot (설정 → 음성조작 모드 → 받아쓰기 백업, API 맵); unset: Scribe → GPT → Whisper → 휴대폰. */
+    static final String STT_FIRST = "voiceControlSttFirst";
+    /** The order heard in (core/VoiceControl.order): Gemini, then the backups. */
+    List<String> sttOrder() { return VoiceControl.order(store.settings.getString(STT, ""), store.settings.getString(STT_FIRST, "")); }
+    /** Recognizers that failed for good this run (refused, or their tries ran out): passed over for the rest of it. */
+    private final java.util.Set<String> sttDowns = java.util.concurrent.ConcurrentHashMap.newKeySet();
     private boolean usable(String id) {
         return switch (id) {
             case VoiceControl.STT_GEMINI -> store.secrets.hasWorkKey();
@@ -2365,33 +2379,36 @@ public final class VoiceControlService extends Service {
         return false;
     }
     /** The microphone of the hearing now (null for the phone recognizer). */
-    private Mic mic() { Hearing h = hearing; return h instanceof GeminiHearing g ? g.mic : h instanceof WhisperHearing w ? w.mic : null; }
+    private Mic mic() { Hearing h = hearing; return h instanceof LiveHearing g ? g.mic : h instanceof WhisperHearing w ? w.mic : null; }
     /** The microphone's restarts this run (tests read it). */
     int micRestarts() { Mic m = mic(); return m == null ? 0 : m.restarts(); }
     /** Whether the mode's microphone captures now (tests read it). */
     boolean capturing() { Mic m = mic(); return m != null && m.capturing(); }
 
     /**
-     * Gemini Transcribe Live 1: the microphone through the voice gate (core/SpeechGate: only voice goes, the key is paid), one
-     * Live transcription connection opened at the first voice and kept, its server-side activity detection ending each
-     * utterance; the stream pauses (audioStreamEnd) in silence. As the gate closes the words are taken as whole when Gemini says
-     * the turn is complete, or a moment after the last word that came after the close (VoiceSteps.atClose, flushAfter; before,
-     * 900 ms after the gate closed and 700 ms after each late word, whatever Gemini said): never just after the close, when only
-     * the first part of a sentence with a breath in it may be in.
+     * As it is said: Gemini Transcribe Live 1 (the default), ElevenLabs Scribe Realtime or GPT Realtime Whisper (StreamEar,
+     * core/LiveTranscribe; 준: "저기 선택메뉴들 모두 라이브로 바꿔줘"). The microphone through the voice gate (core/SpeechGate: only
+     * voice goes, so silence is never sent nor billed), one connection opened at the first voice and kept while it is used (each
+     * server or the app closes an idle one; the next voice opens it again, its audio held meanwhile); the end of each utterance
+     * is the app's (audioStreamEnd: Gemini's pause, a commit for Scribe and GPT). As the gate closes the words are taken as
+     * whole when the server says the turn is complete, or a moment after the last word that came after the close
+     * (VoiceSteps.atClose, flushAfter; before, 900 ms after the gate closed and 700 ms after each late word, whatever Gemini
+     * said): never just after the close, when only the first part of a sentence with a breath in it may be in. Scribe and GPT:
+     * longer for their final words (STREAM_WAIT_MS), and their words so far when none came.
      */
-    private final class GeminiHearing implements Hearing {
-        private final String key;
+    private final class LiveHearing implements Hearing {
+        private final String which, key;
         private final Mic mic = new Mic(this::frame, this::hushed);
         private final SpeechGate gate = SpeechGate.voice(100, VoiceSteps.HANG_MS);
         private final StringBuilder words = new StringBuilder();
-        /** The words still coming in the open utterance (Gemini's interim transcription): the latest, and all together. */
+        /** The words still coming in the open utterance (interim transcription): the latest, and all together. */
         private String interimLast = "";
         private final StringBuilder interimAll = new StringBuilder();
         /** The microphone's frame (ms), as the gate counts it. */
         private static final int FRAME_MS = 100;
         /** The connection's tries and the audio held while it opens (core/VoiceControl.LiveLink). */
         private final VoiceControl.LiveLink link = new VoiceControl.LiveLink();
-        private GeminiSession session;
+        private Stream session;
         private boolean ready, closed, withoutLanguage;
         /** The open utterance's times, and the closed one's waiting for its words. */
         private VoiceSteps.Timing timing, closing;
@@ -2399,9 +2416,13 @@ public final class VoiceControlService extends Service {
         /** The open utterance's audio (for 내 목소리만 듣기), and the check of the closed one waiting for its words. */
         private final Voiced voiced = new Voiced();
         private java.util.concurrent.Future<VoiceCheck> checking;
-        /** The closed utterance's sound, for Whisper beside it (compare). */
+        /** The closed utterance's sound, for Whisper beside it (compare) and for a stream that ended before its words. */
         private byte[] closingSound;
-        GeminiHearing(String key) { this.key = key; }
+        /** Scribe or GPT could not be used: what to do once the open utterance has ended (its sound heard another way first). */
+        private Runnable down;
+        private String downTo = "";
+        LiveHearing(String which, String key) { this.which = which; this.key = key; }
+        private boolean stream() { return !VoiceControl.STT_GEMINI.equals(which); }
         @Override public void start() throws Exception { mic.start(); }
         private synchronized void frame(byte[] pcm) {
             if (closed) return;
@@ -2413,7 +2434,7 @@ public final class VoiceControlService extends Service {
                 if (closing != null) { timing = closing; timing.closed = -1; closing = null; if (checking != null) checking.cancel(false); checking = null; }
                 else { timing = began(); voiced.reset(); }
                 // A new utterance with no connection: nothing of before is held, and a socket only when the tries allow one.
-                if (session == null) { link.forget(); if (link.mayConnect(SystemClock.uptimeMillis())) connect(); }
+                if (session == null && down == null) { link.forget(); if (link.mayConnect(SystemClock.uptimeMillis())) connect(); }
             }
             for (byte[] f : step.send()) {
                 if (ready && session != null) session.send(GeminiProtocol.audio(f));
@@ -2435,34 +2456,58 @@ public final class VoiceControlService extends Service {
             if (checking != null) checking.cancel(false);
             byte[] sound = voiced.bytes();
             checking = ownerCheck(sound); closingSound = sound;
+            // The stream could not be used: this utterance heard per utterance, then the next way of hearing.
+            if (down != null) { handOff(); return; }
             if (ready && session != null) session.send(GeminiProtocol.audioStreamEnd());
             stage(VoiceSteps.Stage.TRANSCRIBING, "");
-            main.removeCallbacks(flush); main.postDelayed(flush, VoiceSteps.atClose());
+            main.removeCallbacks(flush); main.postDelayed(flush, stream() ? STREAM_WAIT_MS : VoiceSteps.atClose());
         }
         private void connect() {
-            GeminiProtocol.Options options = new GeminiProtocol.Options();
-            if (withoutLanguage) options.speechLanguage = "";
-            GeminiSession[] self = new GeminiSession[1];
-            self[0] = new GeminiSession(key, GeminiProtocol.DICTATION, options, new GeminiSession.Listener() {
+            Stream[] self = new Stream[1];
+            GeminiSession.Listener listener = new GeminiSession.Listener() {
                 @Override public void ready() { sessionReady(self[0]); }
                 @Override public void transcript(String text, boolean interim) { said(self[0], text, interim); }
                 @Override public void utteranceComplete() { complete(self[0]); }
                 @Override public void goAway() { dropped(self[0], null); }
                 @Override public void failed(String reason, boolean retryable) { dropped(self[0], reason, retryable); }
-            });
+            };
+            if (stream()) {
+                StreamEar ear = new StreamEar(VoiceControl.STT_SCRIBE.equals(which) ? LiveTranscribe.Kind.SCRIBE : LiveTranscribe.Kind.GPT,
+                    () -> streamKey(which), VoiceControlService.this::sttHints, listener);
+                self[0] = new Stream() {
+                    public void connect() { ear.connect(); }
+                    public boolean send(org.json.JSONObject m) { return ear.send(m); }
+                    public void close() { ear.close(); }
+                    public boolean established() { return ear.established; }
+                    public boolean refused() { return ear.refused(); }
+                    public boolean broken() { return ear.broken(); }
+                };
+            } else {
+                GeminiProtocol.Options options = new GeminiProtocol.Options();
+                if (withoutLanguage) options.speechLanguage = "";
+                GeminiSession live = new GeminiSession(key, GeminiProtocol.DICTATION, options, listener);
+                self[0] = new Stream() {
+                    public void connect() { live.connect(); }
+                    public boolean send(org.json.JSONObject m) { return live.send(m); }
+                    public void close() { live.close(); }
+                    public boolean established() { return live.established; }
+                    public boolean refused() { return false; }
+                    public boolean broken() { return false; }
+                };
+            }
             session = self[0]; ready = false;
             session.connect();
         }
-        private synchronized void sessionReady(GeminiSession s) {
+        private synchronized void sessionReady(Stream s) {
             if (closed || s != session) return;
             ready = true; link.opened();
             for (byte[] f : link.take()) s.send(GeminiProtocol.audio(f));
             if (!gate.open()) s.send(GeminiProtocol.audioStreamEnd());
         }
-        private synchronized void said(GeminiSession s, String text, boolean interim) {
+        private synchronized void said(Stream s, String text, boolean interim) {
             if (closed || s != session || text == null || text.isBlank()) return;
             String clean = GeminiProtocol.cleanCaption(text);
-            // The words still coming, kept both as the latest and all together (whether Gemini sends the part so far or each
+            // The words still coming, kept both as the latest and all together (whether the server sends the part so far or each
             // new piece): VoiceSteps.quickEnd reads them as the gate waits.
             if (interim) { interimLast = clean; if (interimAll.length() > 0) interimAll.append(' '); interimAll.append(clean); if (gate.open()) hearing(); return; }
             interimLast = ""; interimAll.setLength(0);
@@ -2471,48 +2516,138 @@ public final class VoiceControlService extends Service {
             if (gate.open()) hearing();
             else { main.removeCallbacks(flush); main.postDelayed(flush, VoiceSteps.flushAfter(false, true)); }
         }
-        /** Gemini says the turn is complete: its words are whole now (with the gate closed). */
-        private synchronized void complete(GeminiSession s) {
+        /** The server says the turn is complete: its words are whole now (with the gate closed). */
+        private synchronized void complete(Stream s) {
             // Only with words already in (a turn complete that came before its last words waits for them, as before).
             if (closed || s != session || gate.open() || words.length() == 0) return;
             main.removeCallbacks(flush); main.post(flush);
         }
         /**
-         * A connection that ended (its time is up, or the network): what was held for it is dropped (never sent later), a
-         * failure backs off, the next voice opens a new one when the tries allow; after they run out (or the key or its quota
-         * refused) another recognizer hears, said once.
+         * A connection that ended (its time is up, the app closed an idle one, or the network): what was held for it is dropped
+         * (never sent later), a failure backs off, the next voice opens a new one when the tries allow; after they run out (or
+         * the key or its quota refused) another way hears, said once. Scribe and GPT: a refusal of the key or its credits is
+         * another recognizer (sttDown), a refused shape or tries run out the same one per utterance (streamDown); the
+         * utterance said meanwhile is heard per utterance first.
          */
-        private synchronized void dropped(GeminiSession s, String reason) { dropped(s, reason, true); }
-        private synchronized void dropped(GeminiSession s, String reason, boolean retryable) {
+        private synchronized void dropped(Stream s, String reason) { dropped(s, reason, true); }
+        private synchronized void dropped(Stream s, String reason, boolean retryable) {
             if (s != session) return;
-            boolean established = s.established;
+            boolean established = s.established();
             session = null; ready = false; s.close();
-            if (reason != null && !established && GeminiProtocol.transcribeRefused(reason)) {
+            if (!stream() && reason != null && !established && GeminiProtocol.transcribeRefused(reason)) {
                 // This key cannot open Transcribe Live 1 yet: 3.5 Transcribe Live at once, the utterance's audio kept.
                 store.phoneLog("  · 음성조작 받아쓰기 · " + GeminiProtocol.transcribeMoved(reason));
-                if (!closed) main.post(() -> { synchronized (GeminiHearing.this) { if (!closed && session == null) connect(); } });
+                if (!closed) main.post(() -> { synchronized (LiveHearing.this) { if (!closed && session == null) connect(); } });
                 return;
             }
-            if (reason != null && !established && !withoutLanguage && GeminiProtocol.languageRefused(reason)) {
+            if (!stream() && reason != null && !established && !withoutLanguage && GeminiProtocol.languageRefused(reason)) {
                 // Asked again without the language at once, the utterance's audio kept.
                 withoutLanguage = true;
-                if (!closed) main.post(() -> { synchronized (GeminiHearing.this) { if (!closed && session == null) connect(); } });
+                if (!closed) main.post(() -> { synchronized (LiveHearing.this) { if (!closed && session == null) connect(); } });
                 return;
             }
-            if (reason != null) store.phoneLog("  · 음성조작 받아쓰기 연결 끊김 · " + GeminiProtocol.explain(reason));
-            if (link.ended(SystemClock.uptimeMillis(), reason != null, established, retryable)) { liveDown(reason == null ? "" : GeminiProtocol.explain(reason)); return; }
-            if (gate.open() && !closed && link.mayConnect(SystemClock.uptimeMillis())) main.post(() -> { synchronized (GeminiHearing.this) { if (!closed && session == null) { link.forget(); connect(); } } });
+            if (reason != null) store.phoneLog("  · 음성조작 받아쓰기 연결 끊김 · " + (stream() ? reason : GeminiProtocol.explain(reason)));
+            if (stream() && (s.refused() || s.broken())) { goDown(s.refused() ? "next" : "batch", reason == null ? "" : reason); return; }
+            if (link.ended(SystemClock.uptimeMillis(), reason != null, established, retryable)) {
+                if (stream()) goDown("batch", reason == null ? "" : reason);
+                else liveDown(reason == null ? "" : GeminiProtocol.explain(reason));
+                return;
+            }
+            // Dropped after an utterance ended and before any of its words: that one heard per utterance (Scribe or GPT by
+            // itself, Gemini's by the first backup that writes one: 준, "나머지는 백업요원으로").
+            if (closing != null && words.length() == 0 && interimLast.isBlank()) {
+                main.removeCallbacks(flush);
+                perOnce(stream() ? which : VoiceControl.batchBackup(sttOrder(), VoiceControlService.this::usable, sttDowns, which));
+            }
+            if (gate.open() && !closed && link.mayConnect(SystemClock.uptimeMillis())) main.post(() -> { synchronized (LiveHearing.this) { if (!closed && session == null) { link.forget(); connect(); } } });
+        }
+        /**
+         * Scribe or GPT cannot stream (to: "next" another recognizer, "batch" the same one per utterance): an utterance being
+         * said is heard per utterance when it ends, one waiting for its words at once, then the hearing moves on.
+         */
+        private void goDown(String to, String reason) {
+            String w = reason;
+            down = () -> { if ("next".equals(to)) sttDown(which, w); else streamDown(which, w); };
+            downTo = to;
+            link.forget();
+            if (gate.open()) return;
+            if (closing != null && words.length() == 0 && interimLast.isBlank()) { main.removeCallbacks(flush); handOff(); return; }
+            // Words already in for the closed utterance: taken now, before the hearing moves on.
+            if (closing != null) { main.removeCallbacks(flush); main.post(flush); }
+            Runnable d = down; down = null; d.run();
+        }
+        /** The closed utterance with no words yet, heard per utterance (the key refused: by Whisper when Groq is there); then on. */
+        private void handOff() {
+            Runnable d = down; down = null;
+            perOnce("next".equals(downTo) ? VoiceControl.batchBackup(sttOrder(), VoiceControlService.this::usable, sttDowns, which) : which);
+            if (d != null) d.run();
+        }
+        /** The closed utterance's sound heard once by this recognizer per utterance (none: "" or too short, nothing heard). */
+        private void perOnce(String once) {
+            VoiceSteps.Timing t = closing; closing = null;
+            java.util.concurrent.Future<VoiceCheck> check = checking; checking = null;
+            byte[] sound = closingSound; closingSound = null;
+            if (sound != null && sound.length >= 16000 * 2 * 4 / 10 && !once.isEmpty() && t != null) {
+                stage(VoiceSteps.Stage.TRANSCRIBING, "");
+                store.phoneLog("  · 음성조작 · 이 말은 " + VoiceControl.sttShort(once) + "로 다시 받아씀 (말이 끝난 뒤)");
+                WhisperHearing per = new WhisperHearing(once, true);
+                try { work.execute(() -> per.transcribe(sound, t, check)); } catch (java.util.concurrent.RejectedExecutionException ended) {}
+            } else { if (check != null) check.cancel(false); rest(); }
         }
         private void flush() {
             String text; VoiceSteps.Timing t; java.util.concurrent.Future<VoiceCheck> check; byte[] sound;
-            synchronized (this) { if (closed || gate.open()) return; text = words.toString().strip(); words.setLength(0); t = closing; closing = null; check = checking; checking = null; sound = closingSound; closingSound = null; }
+            synchronized (this) {
+                if (closed || gate.open()) return;
+                // Said while its connection still opens (the voice held for it): its words are waited for a while longer.
+                if (words.length() == 0 && session != null && !ready && closing != null && clock.getAsLong() - closing.closed < OPEN_WAIT_MS) {
+                    main.postDelayed(flush, 300); return;
+                }
+                text = words.toString().strip();
+                // Scribe and GPT: their words so far when the final ones did not come in time (their partial is the whole so far).
+                if (text.isEmpty() && stream()) text = interimLast.strip();
+                words.setLength(0); interimLast = ""; interimAll.setLength(0);
+                t = closing; closing = null; check = checking; checking = null; sound = closingSound; closingSound = null;
+            }
             if (text.isEmpty()) { if (check != null) check.cancel(false); rest(); } else heard(text, t, check);
-            compare(text, sound);
+            if (!stream()) compare(text, sound);
         }
         @Override public synchronized void close() {
             closed = true; main.removeCallbacks(flush); mic.close(); link.forget();
             if (session != null) session.close(); session = null;
         }
+    }
+    /** One streaming connection of LiveHearing: Gemini's session or StreamEar's socket. */
+    private interface Stream {
+        void connect(); boolean send(org.json.JSONObject m); void close();
+        boolean established();
+        /** The key or its credits were refused (Scribe, GPT). */
+        boolean refused();
+        /** The request's shape was refused (Scribe, GPT). */
+        boolean broken();
+    }
+    /** An utterance said while its connection opened is waited for this long after it ended (the held voice goes once it opens). */
+    static final long OPEN_WAIT_MS = 6_000;
+    /** A lost utterance written by a backup is still done this long after it ended (later: dropped, as a tunnel's is). */
+    static final long ONCE_FRESH_MS = 12_000;
+    /** How long Scribe's and GPT's final words are waited for after an utterance ends (their words so far after that). */
+    static final long STREAM_WAIT_MS = 2_500;
+    /** Scribe's or GPT's key, read where its socket opens (tests: no AndroidKeyStore to open a saved one). */
+    static volatile java.util.function.BiFunction<AppStore, String, String> streamKeys =
+        (store, which) -> VoiceControl.STT_SCRIBE.equals(which) ? store.elevenlabs.key() : OpenAiVoices.key(store);
+    private String streamKey(String which) { return streamKeys.apply(store, which); }
+    /** Scribe's or GPT's stream could not be used: the same recognizer per utterance for the rest of this run, said once. */
+    private final java.util.Set<String> perUtterance = java.util.concurrent.ConcurrentHashMap.newKeySet();
+    private void streamDown(String which, String reason) {
+        main.post(() -> {
+            if (!running) return;
+            long mine = epoch;
+            perUtterance.add(which);
+            Hearing h = hearing; hearing = null; if (h != null) h.close();
+            String line = LiveTranscribe.perUtterance(VoiceControl.STT_SCRIBE.equals(which) ? LiveTranscribe.Kind.SCRIBE : LiveTranscribe.Kind.GPT, reason);
+            store.phoneLog("  · 음성조작 · " + line);
+            show(line, "");
+            hear(which, mine);
+        });
     }
 
     /** 받아쓰기 비교 (core/VoiceControl.Compare): Whisper beside Gemini, its own thread, never acted on. */
@@ -2552,7 +2687,19 @@ public final class VoiceControlService extends Service {
      */
     private final class WhisperHearing implements Hearing {
         private final String which;
-        WhisperHearing(String which) { this.which = which; }
+        /** Only one utterance another hearing lost, written after it was said: dropped when the words come too late. */
+        private final boolean once;
+        WhisperHearing(String which) { this(which, false); }
+        WhisperHearing(String which, boolean once) { this.which = which; this.once = once; }
+        /** The words of one utterance, unless they are of one heard for another hearing and came too late (never done long after). */
+        private void take(String text, VoiceSteps.Timing t, java.util.concurrent.Future<VoiceCheck> check) {
+            if (once && t != null && t.closed >= 0 && clock.getAsLong() - t.closed > ONCE_FRESH_MS) {
+                store.phoneLog("  · 음성조작 · 백업이 " + (clock.getAsLong() - t.closed) / 1000 + "초 늦게 받아써서 넘김 · " + text);
+                if (check != null) check.cancel(false);
+                rest(); return;
+            }
+            heard(text, t, check);
+        }
         private final Mic mic = new Mic(this::frame, this::hushed);
         private final SpeechGate gate = SpeechGate.voice(100, VoiceSteps.HANG_MS);
         private ByteArrayOutputStream utterance = new ByteArrayOutputStream();
@@ -2590,7 +2737,7 @@ public final class VoiceControlService extends Service {
                 if (text == null) { failed(VoiceControl.WHISPER_DOWN, ""); return; }
                 if (closed) return;
                 if (text.isBlank()) { rest(); return; }
-                heard(text.replace('\n', ' ').strip(), t, check);
+                take(text.replace('\n', ' ').strip(), t, check);
             } catch (Exception failed) { if (!closed) failed("받아쓰지 못했어요 · " + friendly(failed, "연결을 확인해 주세요"), ""); }
         }
         /** The utterance by Scribe: its words heard as any recognizer's; a refusal said (for good: another recognizer from now). */
@@ -2602,7 +2749,7 @@ public final class VoiceControlService extends Service {
                 String text = store.elevenlabs.transcribe(wav, cancel);
                 if (closed) return;
                 if (text.isEmpty()) { rest(); return; }
-                heard(text, t, check);
+                take(text, t, check);
             } catch (dev.jun.gyeot.core.Scribe.Refused no) {
                 if (closed) return;
                 if (no.kind.lasting()) scribeDown(no.getMessage());
@@ -2616,7 +2763,7 @@ public final class VoiceControlService extends Service {
                 String text = OpenAiVoices.transcribe(store, wav(audio), sttHints(), cancel);
                 if (closed) return;
                 if (text.isEmpty()) { rest(); return; }
-                heard(text, t, check);
+                take(text, t, check);
             } catch (dev.jun.gyeot.core.OpenAiVoice.Refused no) {
                 if (closed) return;
                 if (no.kind.lasting()) sttDown(VoiceControl.STT_GPT, no.getMessage());

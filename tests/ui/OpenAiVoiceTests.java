@@ -142,12 +142,12 @@ public class OpenAiVoiceTests {
         assertTrue(VoiceCredentials.assistantMissing(store, RealtimeVoice.Kind.GPT).contains("OpenAI API에서 키를 넣거나"));
         apiKeyed();
 
-        // 음성조작: GPT Transcribe among the recognizers, its key row under it.
-        store.settings.edit().putString(VoiceControlService.STT, VoiceControl.STT_GPT).commit();
+        // 음성조작: GPT Transcribe among Gemini's backups (first), as it is said, its key row under it.
+        store.settings.edit().putString(VoiceControlService.STT_FIRST, VoiceControl.STT_GPT).commit();
         decor = page("control");
-        View chosen = text(decor, "GPT Transcribe · OpenAI API 키"); assertNotNull("GPT Transcribe chosen", chosen);
+        View chosen = text(decor, "GPT Transcribe · 실시간 · OpenAI API 키"); assertNotNull("GPT Transcribe the first backup", chosen);
         View key = find(decor, x -> x instanceof TextView t && x.isShown() && t.getText().toString().equals("OpenAI API 키")); assertNotNull("its key row", key);
-        assertNotNull("what it is told", text(decor, "앞 화면 앱·차트 봉·자주 가는 곳을 키워드로"));
+        assertNotNull("what it is told", text(decor, "앞 화면 앱·차트 봉·자주 가는 곳을 힌트로"));
         showRow(decor, key); settle(shown);
         shot(decor, "openai_voice_control" + suffix);
 
@@ -284,6 +284,8 @@ public class OpenAiVoiceTests {
         BrowserModelTests.groq(store);
         apiKeyed();
         store.settings.edit().putString(VoiceControlService.STT, VoiceControl.STT_GPT).commit();
+        // GPT Transcribe per utterance (the way it hears when its stream cannot be used; LiveTranscribeTests has the stream).
+        StreamEar.enabled = false;
         List<Sent> sent = Collections.synchronizedList(new ArrayList<>());
         List<OpenAiVoices.Reply> replies = Collections.synchronizedList(new ArrayList<>(List.of(
             new OpenAiVoices.Reply(200, "{\"text\":\"다음 곡\",\"languages\":[{\"code\":\"ko\"}]}"),
@@ -337,6 +339,6 @@ public class OpenAiVoiceTests {
             say(next, 15);
             assertTrue("Whisper heard the next one: " + store.phoneLogText(), waitFor(store, "음성조작 들림 · 소리 줄여"));
             assertEquals("GPT Transcribe not asked again this run", 4, sent.size());
-        } finally { service.onDestroy(); }
+        } finally { service.onDestroy(); StreamEar.enabled = true; }
     }
 }

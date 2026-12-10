@@ -210,6 +210,14 @@ final class AppStore {
             settings.edit().putBoolean("transcribeLive1", true)
                 .remove(VoiceControlService.STT).remove(BuddyTalk.EAR).remove(DICTATION_ENGINE).apply();
         }
+        // 음성조작 받아쓰기 is Gemini, the rest its backups (준, 2026-12-10: "기본을 제미나이로 하고 나머지는 백업요원으로 하자"): a
+        // recognizer chosen before becomes the first backup, once.
+        if (!settings.getBoolean("sttBackups", false)) {
+            String was = settings.getString(VoiceControlService.STT, "");
+            SharedPreferences.Editor e = settings.edit().putBoolean("sttBackups", true).remove(VoiceControlService.STT);
+            if (dev.jun.gyeot.core.VoiceControl.BACKUPS.contains(was)) e.putString(VoiceControlService.STT_FIRST, was);
+            e.apply();
+        }
         openai = new OpenAiAccount(context, secrets, settings, this::changed);
         openaiApi = new OpenAiAccount(context, secrets, settings, this::changed, true);
         // A ChatGPT connection made with an API key before ChatGPT and OpenAI API were two AIs: its key (and the model and levels

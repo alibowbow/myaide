@@ -550,9 +550,11 @@ public final class VoiceControl {
     // ── speech to text ────────────────────────────────────────────────────────────────
 
     /**
-     * Gemini Transcribe Live 1 (streaming, the default), Groq Whisper (free, per utterance), ElevenLabs Scribe (the user's key,
-     * per utterance: core/Scribe; 준: "일레븐랩스 스크라이브를 추가하자"), GPT Transcribe (the OpenAI API key, per utterance:
-     * core/OpenAiVoice; 준: "이런걸 해당기능에서 선택할 수는 없어?", "Api"), the phone's own recognizer. In this order the next one
+     * Gemini Transcribe Live 1 (streaming, the default), Groq Whisper (free, per utterance: Groq has no streaming), ElevenLabs
+     * Scribe (the user's key: core/Scribe; 준: "일레븐랩스 스크라이브를 추가하자"), GPT Transcribe (the OpenAI API key:
+     * core/OpenAiVoice; 준: "이런걸 해당기능에서 선택할 수는 없어?", "Api"), the phone's own recognizer. 음성조작 hears Scribe and
+     * GPT as they are said too (core/LiveTranscribe: Scribe Realtime, GPT Realtime Whisper; 준: "저기 선택메뉴들 모두 라이브로
+     * 바꿔줘"), per utterance only when that stream cannot be used. In this order the next one
      * that can run hears when the chosen one cannot (stt). The settings row lists them in this order too.
      */
     public static final String STT_GEMINI = "gemini", STT_WHISPER = "whisper", STT_SCRIBE = "scribe", STT_GPT = "gpt", STT_PHONE = "phone";
@@ -560,8 +562,55 @@ public final class VoiceControl {
     public static String sttLabel(String id) {
         return switch (id == null ? "" : id) { case STT_WHISPER -> "Groq Whisper"; case STT_SCRIBE -> "ElevenLabs Scribe"; case STT_GPT -> "GPT Transcribe"; case STT_PHONE -> "휴대폰 인식기"; default -> GeminiProtocol.transcribeLabel(); };
     }
+    /**
+     * How 음성조작 hears with it: as it is said (실시간: Gemini, Scribe and GPT stream, the phone's recognizer writes as it goes),
+     * or after the utterance ends (말 끝나고: Groq Whisper, which has no streaming; and Scribe or GPT when their stream could
+     * not be used that run).
+     */
+    public static String sttWay(String id) { return STT_WHISPER.equals(id) ? "말 끝나고" : "실시간"; }
     public static String sttShort(String id) {
         return switch (id == null ? "" : id) { case STT_WHISPER -> "Whisper"; case STT_SCRIBE -> "Scribe"; case STT_GPT -> "GPT"; case STT_PHONE -> "휴대폰"; default -> "Gemini"; };
+    }
+    /**
+     * 음성조작 hears with Gemini Transcribe Live 1, and the others are its backups (준: "기본을 제미나이로 하고 나머지는 백업요원으로
+     * 하자"): when Gemini cannot (no key, its connection keeps failing, the key or quota refused) the first backup that can run
+     * hears, as it is said too (Scribe Realtime, GPT Realtime Whisper), then Groq Whisper (free, after the utterance), then the
+     * phone's recognizer. 준 may put one backup first (설정 → 음성조작 모드 → 받아쓰기 백업, API 맵); a backup on a paid key
+     * hears only when its key is in (put in for this by 준).
+     */
+    public static final List<String> BACKUPS = List.of(STT_SCRIBE, STT_GPT, STT_WHISPER, STT_PHONE);
+    /** The order 음성조작 hears in: primary (Gemini unless set: tests, older versions), then the backups, first one first. */
+    public static List<String> order(String primary, String firstBackup) {
+        List<String> out = new java.util.ArrayList<>();
+        out.add(STTS.contains(primary) ? primary : STT_GEMINI);
+        if (!out.contains(STT_GEMINI)) out.add(STT_GEMINI);
+        if (BACKUPS.contains(firstBackup) && !out.contains(firstBackup)) out.add(firstBackup);
+        for (String b : BACKUPS) if (!out.contains(b)) out.add(b);
+        return out;
+    }
+    /** The backups in their order (order without the primary): what the settings row and the API map say. */
+    public static List<String> backups(String firstBackup) {
+        List<String> out = new java.util.ArrayList<>(order(STT_GEMINI, firstBackup)); out.remove(STT_GEMINI); return out;
+    }
+    /** The first in order that can run and has not failed this run; "" none. */
+    public static String next(List<String> order, Predicate<String> usable, java.util.Set<String> down) {
+        for (String id : order) if (!down.contains(id) && usable.test(id)) return id;
+        return "";
+    }
+    /**
+     * A backup that writes one utterance after it was said (Scribe, GPT Transcribe, Whisper per utterance), for an utterance
+     * the hearing one lost (its connection dropped before any word of it); "" none.
+     */
+    public static String batchBackup(List<String> order, Predicate<String> usable, java.util.Set<String> down, String not) {
+        for (String id : order)
+            if ((STT_SCRIBE.equals(id) || STT_GPT.equals(id) || STT_WHISPER.equals(id)) && !id.equals(not) && !down.contains(id) && usable.test(id)) return id;
+        return "";
+    }
+    /** "Scribe → GPT → Whisper → 휴대폰". */
+    public static String backupLine(List<String> backups) {
+        StringBuilder b = new StringBuilder();
+        for (String id : backups) { if (b.length() > 0) b.append(" → "); b.append(sttShort(id)); }
+        return b.toString();
     }
     /** The recognizer used: the chosen one when it can run (its key, its sign-in), else the next in STTS that can; "" none. */
     public static String stt(String chosen, Predicate<String> usable) {

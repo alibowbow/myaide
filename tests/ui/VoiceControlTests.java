@@ -242,7 +242,11 @@ public class VoiceControlTests {
         assertNotNull("the model line (ModelLine)", line);
         assertTrue("it names the model: " + ((TextView) line).getText(), ((TextView) line).getText().length() > 0);
         assertTrue("one line", ((TextView) line).getMaxLines() == 1 || ((TextView) line).getLineCount() <= 1);
-        assertNotNull("the speech-to-text row", PopupMenuTests.find(root, v -> v.isShown() && v.getContentDescription() != null && v.getContentDescription().toString().startsWith("받아쓰기, Gemini Transcribe Live 1")));
+        // 받아쓰기: Gemini, the rest its backups (준: "기본을 제미나이로 하고 나머지는 백업요원으로 하자"); the row picks the first backup.
+        assertNotNull("the backups row", PopupMenuTests.find(root, v -> v.isShown() && v.getContentDescription() != null && v.getContentDescription().toString().startsWith("받아쓰기 백업, ElevenLabs Scribe · 실시간")));
+        assertNotNull("Gemini the one that hears", PopupMenuTests.find(root, v -> v instanceof TextView t && v.isShown()
+            && (t.getText().toString().equals("Gemini Transcribe Live 1 · 실시간") || t.getText().toString().equals("Gemini 키가 없어 백업이 들어요"))));
+        assertNull("no key asked for by default", PopupMenuTests.find(root, v -> v instanceof TextView t && v.isShown() && t.getText().toString().equals("ElevenLabs 키 넣기")));
         PopupMenuTests.shotScreen(a, "voice_control_settings");
         line.performClick(); idle();
         PopupWindow menu = BrowserModelTests.latest();

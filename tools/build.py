@@ -932,6 +932,12 @@ if __name__ == '__main__':
     scribe.mkdir(parents=True, exist_ok=True)
     javac(['-encoding', 'UTF-8', '-d', scribe, '-cp', os.pathsep.join(map(str, jars)), '-sourcepath', ROOT / 'app/src/main/java', ROOT / 'tools/ScribeRegression.java'])
     run(['java', '-ea', '-Dstdout.encoding=UTF-8', '-cp', os.pathsep.join(map(str, (scribe, *jars))), 'dev.jun.gyeot.core.ScribeRegression'])
+    # 음성조작 받아쓰기 as it is said (core/LiveTranscribe): ElevenLabs Scribe Realtime's and GPT Realtime Whisper's URLs, the
+    # messages sent (chunks, commits, the session update and its plainer tiers), the servers' messages read, refusals told apart.
+    live_transcribe = BUILD / 'live-transcribe-checks'
+    live_transcribe.mkdir(parents=True, exist_ok=True)
+    javac(['-encoding', 'UTF-8', '-d', live_transcribe, '-cp', os.pathsep.join(map(str, jars)), '-sourcepath', ROOT / 'app/src/main/java', ROOT / 'tools/LiveTranscribeRegression.java'])
+    run(['java', '-ea', '-Dstdout.encoding=UTF-8', '-cp', os.pathsep.join(map(str, (live_transcribe, *jars))), 'dev.jun.gyeot.core.LiveTranscribeRegression'])
     # OpenAI's voice models on the API key (core/OpenAiVoice): GPT 실시간 음성's model and link, GPT Realtime Translate's session,
     # audio and events, GPT Transcribe's multipart request (languages[], keywords[]) and refusals, and its place among 음성조작's
     # recognizers.

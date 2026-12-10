@@ -112,7 +112,7 @@ public class ScribeTests {
 
         // 음성조작 모드 with Scribe chosen: the key's own row right there.
         RuntimeEnvironment.getApplication().getSharedPreferences("secret", 0).edit().remove(SecretStore.ELEVENLABS).commit();
-        ((GyeotApp) RuntimeEnvironment.getApplication()).store().settings.edit().putString(VoiceControlService.STT, VoiceControl.STT_SCRIBE).commit();
+        ((GyeotApp) RuntimeEnvironment.getApplication()).store().settings.edit().putString(VoiceControlService.STT_FIRST, VoiceControl.STT_SCRIBE).commit();
         a = Robolectric.buildActivity(MainActivity.class, new Intent().putExtra(MainActivity.SETTINGS_PAGE, "control")).setup().get();
         settle(a); decor = a.getWindow().getDecorView();
         View row = text(decor, "ElevenLabs 키 넣기"); assertNotNull("the key row under 받아쓰기", row);
@@ -121,7 +121,7 @@ public class ScribeTests {
         click(row);
         View s2 = sheetView(ShadowDialog.getLatestDialog());
         assertNotNull("the same key sheet", text(s2, "ElevenLabs API 키"));
-        ((GyeotApp) RuntimeEnvironment.getApplication()).store().settings.edit().remove(VoiceControlService.STT).commit();
+        ((GyeotApp) RuntimeEnvironment.getApplication()).store().settings.edit().remove(VoiceControlService.STT_FIRST).commit();
     }
     /** A subscription as ElevenLabs answers it: 1,234 of 30,000 used, filled again on 2026-12-31 (KST). */
     static final String CREDITS = "{\"tier\":\"starter\",\"character_count\":1234,\"character_limit\":30000,\"next_character_count_reset_unix\":"
@@ -206,6 +206,8 @@ public class ScribeTests {
         BrowserModelTests.groq(store);
         keyed();
         store.settings.edit().putString(VoiceControlService.STT, VoiceControl.STT_SCRIBE).commit();
+        // Scribe per utterance (the way it hears when its stream cannot be used; LiveTranscribeTests has the stream).
+        StreamEar.enabled = false;
         List<Sent> sent = Collections.synchronizedList(new ArrayList<>());
         List<ElevenLabsAccount.Reply> replies = Collections.synchronizedList(new ArrayList<>(List.of(
             new ElevenLabsAccount.Reply(200, "{\"language_code\":\"kor\",\"language_probability\":0.99,\"text\":\"다음 곡\",\"words\":[]}"),
@@ -260,7 +262,7 @@ public class ScribeTests {
             assertTrue("Whisper heard the next one: " + store.phoneLogText(), waitFor(store, "음성조작 들림 · 소리 줄여"));
             assertEquals("Scribe not asked again this run", 4, sent.size());
             assertTrue("it went to Groq's transcriptions", groq.stream().anyMatch(u -> u.contains("transcriptions")));
-        } finally { service.onDestroy(); store.settings.edit().remove(VoiceControlService.STT).commit(); }
+        } finally { service.onDestroy(); StreamEar.enabled = true; store.settings.edit().remove(VoiceControlService.STT).commit(); }
     }
     /**
      * 받아쓰기 힌트와 비교 (준: "왜 최신모델이 받아쓰기를 항상틀려?", "위스퍼로 가자", 2026-12-06: in front of TradingView Gemini wrote

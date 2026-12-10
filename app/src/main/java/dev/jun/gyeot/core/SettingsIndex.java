@@ -67,7 +67,7 @@ public final class SettingsIndex {
         // 음성조작 모드 on one page; 통역 · 받아쓰기 apart ("통역과 받아쓰기 등은 따로"). The old names find them still.
         page("voice", "음성 대화 · 조작", "음성 비서", "목소리와 대화, 음성조작 모드, 음성, 목소리, 보이스, 말투, 음성 모델, 음성 엔진, GPT 음성 연결, GPT 실시간 모델, GPT Realtime, GPT-Live, Grok 음성, Grok Voice, 음성 API, 음성 구독, 라이브, Live, Extended Thinking, 생각 깊이, 검색, 검색 담당, 자막, 정밀 자막, 에코, 인사, 자동 종료, 작게 말해도, 목소리 크기, 볼륨, 음량, 소리 크기, 작게 들림, GPT 음성, GPT 실시간, gpt-realtime, 리얼타임, mini, 미니, GPT-Live, OpenAI API 키, "
             + "폰 조작 디시전, 디시전, Gemini 디시전, GPT 디시전, Gemini 디시전으로 빠르게 조작, 빠르게 조작, 폰유즈, "
-            + "음성 조작, 음성 명령, 말로 조작, 운전, 가장자리 버튼, 엣지, 말풍선, 모델, 받아쓰기, 음성 인식, Transcribe, Whisper, Scribe, 스크라이브, ElevenLabs, 일레븐랩스, 잡음, 내 목소리, 목소리 등록, 화자, 화자 인식, 목소리 인식, 목소리 모델, 다른 사람 목소리, 옆 사람, GPT Transcribe, gpt-transcribe, GPT 받아쓰기, 질문 목소리, 말하는 목소리, Sulafat, Gemini 4 Live, 휴대폰 음성, 음성 합성, 전화, 카톡"),
+            + "음성 조작, 음성 명령, 말로 조작, 운전, 가장자리 버튼, 엣지, 말풍선, 모델, 받아쓰기, 음성 인식, Transcribe, Whisper, Scribe, 스크라이브, ElevenLabs, 일레븐랩스, 잡음, 내 목소리, 목소리 등록, 화자, 화자 인식, 목소리 인식, 목소리 모델, 다른 사람 목소리, 옆 사람, GPT Transcribe, gpt-transcribe, GPT 받아쓰기, 받아쓰기 백업, 백업 받아쓰기, 실시간 받아쓰기, Realtime Whisper, Scribe Realtime, 질문 목소리, 말하는 목소리, Sulafat, Gemini 4 Live, 휴대폰 음성, 음성 합성, 전화, 카톡"),
         page("interpret", "통역 · 받아쓰기", "음성 비서", "통역, 번역, 언어, 통역 언어, 통역 엔진, GPT 통역, Realtime Translate, 리얼타임 번역, Live Translate, 라이브 번역, 받아쓰기, 받아쓰기 모델, 녹음 받아쓰기, 회의 받아쓰기, 음성 인식, Transcribe, Whisper, 위스퍼, Scribe, 스크라이브, GPT Transcribe"),
         // 다른 앱 쓰는 동안 (the small floating button) is a section of this page now: its words find the page.
         page("quick", "바로 부르기", "음성 비서", "빅스비, Bixby, 가장자리 버튼, 엣지, 홈 버튼, 디지털 어시스턴트, 기본 앱, 알림창 타일, 바로 대화, 앱 열면 바로 대화, 아이콘, 작업 표시줄, 태스크바, 하단 바, 화면 나누기, 분할 화면, 멀티태스킹, "
@@ -111,7 +111,9 @@ public final class SettingsIndex {
         // 내 목소리면 바로 걸고 보내기 (core/OwnerReach): shown while 내 목소리만 듣기 is on.
         setting("voice", "내 목소리일 때 전화·카톡", "음성 대화 · 조작 › 내 목소리만 듣기"),
         setting("voice", "할 일 고르는 AI", "음성 대화 · 조작 › 모델·받아쓰기·목소리"),
+        // 받아쓰기는 Gemini, 나머지는 백업 (준: "기본을 제미나이로 하고 나머지는 백업요원으로 하자"): the row picks the first backup.
         setting("voice", "받아쓰기", "음성 대화 · 조작 › 모델·받아쓰기·목소리"),
+        setting("voice", "받아쓰기 백업", "음성 대화 · 조작 › 모델·받아쓰기·목소리"),
         setting("voice", "말하는 목소리", "음성 대화 · 조작 › 모델·받아쓰기·목소리"),
         setting("ai", "두뇌", "AI 역할 › 음성 비서의 두뇌"),
         setting("ai", "작업창에서 코드 실행", "AI 역할 › 작업 기능"),
