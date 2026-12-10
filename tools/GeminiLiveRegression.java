@@ -154,6 +154,12 @@ public final class GeminiLiveRegression {
         check(GeminiProtocol.transcribeRefused("429 RESOURCE_EXHAUSTED: You exceeded your current quota for gemini-transcribe-live-1, limit: 0") && GeminiProtocol.transcribeModel().equals(GeminiProtocol.TRANSCRIBE_35), "a free-tier limit of the new model → 3.5 too");
         GeminiProtocol.transcribeAgain();
 
+        // 녹음 파일 받아쓰기 (준: "녹음파일 받아쓰기는 트랜스크라이브1으로"): Gemini Transcribe 1 first, 3.5 Transcribe next, then Flash-Lite.
+        check(GeminiAudio.MODELS[0].equals("gemini-transcribe-1") && GeminiAudio.MODELS[1].equals("gemini-3.5-transcribe") && GeminiAudio.MODELS[2].equals(GeminiWork.FLASH_LITE[0]),
+            "recordings: " + String.join(", ", GeminiAudio.MODELS));
+        check(GeminiQuota.label("gemini-transcribe-1").equals("Gemini Transcribe 1") && GeminiQuota.label("gemini-3.5-transcribe").equals("Gemini 3.5 Transcribe"), "both said by name");
+        check(GeminiSearch.tryNext(404, "models/gemini-transcribe-1 is not found for API version v1beta") && GeminiSearch.tryNext(429, "RESOURCE_EXHAUSTED"), "a key that cannot open it, or its limit, goes on to 3.5");
+
         // The same calls: promises with no call ("켜 드릴게요", "알려 드릴게요") and an English greeting answered in English.
         String told = GeminiProtocol.instructions(GeminiProtocol.ASSISTANT, options("gemini-4-live", "MEDIUM"));
         check(told.contains(GeminiProtocol.DO_NOT_PROMISE) && told.contains("Speak Korean, also when the user greets you in English"), "every assistant call: no promise without the call, Korean");

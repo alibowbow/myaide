@@ -103,7 +103,11 @@ public final class GeminiProtocol {
     public static void transcribeAgain() { transcribeModel = TRANSCRIBE; }
     /** The language this app speaks and listens in (its UI, instructions and on-device dictation are Korean). */
     public static final String KOREAN = "ko-KR";
-    public static final String FILE_TRANSCRIBE = "gemini-3.5-transcribe";
+    /**
+     * 녹음 파일 받아쓰기 (GeminiAudio): Gemini Transcribe 1 (2026-12-10, the batch model that takes 3.5 Transcribe's place: up
+     * to 8 hours, speakers told apart; 준: "녹음파일 받아쓰기는 트랜스크라이브1으로"), then 3.5 Transcribe when it is refused.
+     */
+    public static final String FILE_TRANSCRIBE = "gemini-transcribe-1", FILE_TRANSCRIBE_35 = "gemini-3.5-transcribe";
     public static final String ASSISTANT = "assistant", INTERPRETER = "interpreter", DICTATION = "dictation", WORKER = "worker";
     /** A voice that only reads aloud what it is sent (판서's narration): no tools, no memory, no microphone. */
     public static final String NARRATOR = "narrator";

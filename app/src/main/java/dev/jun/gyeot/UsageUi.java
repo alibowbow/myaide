@@ -502,7 +502,7 @@ final class UsageUi {
     static String[] geminiModels(AppStore store) {
         String[] listed = store.gemini.gemma(), gemma = listed == null ? dev.jun.gyeot.core.GeminiLight.GEMMA : listed;
         java.util.List<String> shown = new java.util.ArrayList<>(java.util.List.of(gemma).subList(0, Math.min(2, gemma.length)));
-        shown.add(dev.jun.gyeot.core.GeminiWork.FLASH_LITE[0]); shown.add(dev.jun.gyeot.core.GeminiWork.FLASH_LITE[1]); shown.add(dev.jun.gyeot.core.GeminiProtocol.FILE_TRANSCRIBE);
+        shown.add(dev.jun.gyeot.core.GeminiWork.FLASH_LITE[0]); shown.add(dev.jun.gyeot.core.GeminiWork.FLASH_LITE[1]); shown.add(dev.jun.gyeot.core.GeminiProtocol.FILE_TRANSCRIBE); shown.add(dev.jun.gyeot.core.GeminiProtocol.FILE_TRANSCRIBE_35);
         return shown.toArray(new String[0]);
     }
     /** Groq's: 잡일 (GPT OSS), 퍼레's brain (the newest Qwen the key lists), web search and Whisper, then the models chosen elsewhere. */
@@ -580,7 +580,7 @@ final class UsageUi {
     private String job(String model) {
         if (GroqWork.CHORES.equals(model)) return GroqWork.CHORES.equals(BuddyTalk.quickModel(store)) ? "잡일 · 퍼레" : "잡일";
         if (GroqWork.SEARCH.equals(model)) return "웹 검색";
-        if (GroqWork.WHISPER.equals(model) || dev.jun.gyeot.core.GeminiProtocol.FILE_TRANSCRIBE.equals(model)) return "받아쓰기";
+        if (GroqWork.WHISPER.equals(model) || dev.jun.gyeot.core.GeminiProtocol.FILE_TRANSCRIBE.equals(model) || dev.jun.gyeot.core.GeminiProtocol.FILE_TRANSCRIBE_35.equals(model)) return "받아쓰기";
         if (model.equals(BuddyTalk.quickModel(store))) return "퍼레 대화";
         if (model.startsWith("gemma-4-")) return "잡일 예비";
         if (java.util.List.of(dev.jun.gyeot.core.GeminiWork.FLASH_LITE).contains(model)) return "검색 · 요약";
