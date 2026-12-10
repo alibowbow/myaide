@@ -203,6 +203,13 @@ final class AppStore {
             if (saved.isEmpty() || GeminiProtocol.EXTENDED.equals(saved) || GeminiProtocol.LIVE.equals(saved)) edit.putString("liveModel", GeminiProtocol.LIVE_4);
             edit.apply();
         }
+        // Gemini Transcribe Live 1 (2026-12-10) is every speech-to-text's default: 음성조작, 퍼레 음성 대화 and 받아쓰기 move back to
+        // it once, whatever was picked before (준: "음성조작 퍼레 음성대화 받아쓰기 등 기본을 다 1 라이브로 하자"); any of the
+        // others can be picked again afterwards.
+        if (!settings.getBoolean("transcribeLive1", false)) {
+            settings.edit().putBoolean("transcribeLive1", true)
+                .remove(VoiceControlService.STT).remove(BuddyTalk.EAR).remove(DICTATION_ENGINE).apply();
+        }
         openai = new OpenAiAccount(context, secrets, settings, this::changed);
         openaiApi = new OpenAiAccount(context, secrets, settings, this::changed, true);
         // A ChatGPT connection made with an API key before ChatGPT and OpenAI API were two AIs: its key (and the model and levels
@@ -505,13 +512,14 @@ final class AppStore {
             case dev.jun.gyeot.core.VoiceControl.STT_WHISPER -> "groq-whisper";
             case dev.jun.gyeot.core.VoiceControl.STT_SCRIBE -> "elevenlabs-scribe";
             case dev.jun.gyeot.core.VoiceControl.STT_GPT -> dev.jun.gyeot.core.OpenAiVoice.TRANSCRIBE_MODEL;
-            default -> GeminiProtocol.TRANSCRIBE;
+            default -> GeminiProtocol.transcribeModel();
         };
     }
     static String modelLabel(String model) {
         if (GeminiProtocol.TRANSLATE.equals(model)) return "Gemini 4 Live Translate";
         if (GeminiProtocol.TRANSLATE_35.equals(model)) return "Gemini 3.5 Live Translate";
-        if (GeminiProtocol.TRANSCRIBE.equals(model)) return "Gemini 3.5 Transcribe Live";
+        if (GeminiProtocol.TRANSCRIBE.equals(model)) return "Gemini Transcribe Live 1";
+        if (GeminiProtocol.TRANSCRIBE_35.equals(model)) return "Gemini 3.5 Transcribe Live";
         if ("groq-whisper".equals(model)) return "Groq Whisper";
         if ("elevenlabs-scribe".equals(model)) return "ElevenLabs Scribe";
         if (dev.jun.gyeot.core.OpenAiVoice.TRANSCRIBE_MODEL.equals(model)) return "GPT Transcribe";

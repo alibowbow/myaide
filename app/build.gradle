@@ -143,8 +143,9 @@ android {
         // 0.4.842: 디시전이 근거로 고름 — AIMultiple 원본(HF 순위 파일, 브라우저 50작업)을 이 폰 시험과 한 계산(기대·하한)으로, 하한 60% 넘으면 시험 전에도 씀(Decider V1.3 무료), 자동 유료 호출 켜면 작업당 $0.02 기본, 디시전 화면은 설정 첫 화면 AI 활용에 (0.4.841은 galileo 몫)
         // 0.4.843: 홈 화면 녹화·녹음 바로가기 위성에 카메라(폰 카메라 앱)·무음카메라(앱의 셔터 소리 없는 카메라, DCIM/Camera에 저장)
         // 0.4.844: 마이튜브가 가끔 흰 화면만 뜨던 것(로그인·재생 안 됨)을 스스로 알아채고 되살림(AI 브라우저의 PagePaint 감시: 다시 붙이기 → 새로 열기 → 말하기), 0.4.843과 함께
-        versionCode 869
-        versionName '0.4.844'
+        // 0.4.845: 받아쓰기를 모두 Gemini Transcribe Live 1로(음성조작·퍼레 음성 대화·받아쓰기 모드·정밀 자막·입력창 마이크, 고른 받아쓰기는 한 번 기본으로), 이 키로 안 열리면 3.5로 한 번 다시 연결
+        versionCode 870
+        versionName '0.4.845'
     }
     // The APK the phone installs is built from this type and re-signed with the pinned key (tools/build.py): never debuggable,
     // so a computer with USB debugging cannot run-as the app's files, attach a debugger to its keys or feed GeckoView a config

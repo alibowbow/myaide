@@ -550,7 +550,7 @@ public final class VoiceControl {
     // ── speech to text ────────────────────────────────────────────────────────────────
 
     /**
-     * Gemini 3.5 Transcribe Live (streaming, the default), Groq Whisper (free, per utterance), ElevenLabs Scribe (the user's key,
+     * Gemini Transcribe Live 1 (streaming, the default), Groq Whisper (free, per utterance), ElevenLabs Scribe (the user's key,
      * per utterance: core/Scribe; 준: "일레븐랩스 스크라이브를 추가하자"), GPT Transcribe (the OpenAI API key, per utterance:
      * core/OpenAiVoice; 준: "이런걸 해당기능에서 선택할 수는 없어?", "Api"), the phone's own recognizer. In this order the next one
      * that can run hears when the chosen one cannot (stt). The settings row lists them in this order too.
@@ -558,7 +558,7 @@ public final class VoiceControl {
     public static final String STT_GEMINI = "gemini", STT_WHISPER = "whisper", STT_SCRIBE = "scribe", STT_GPT = "gpt", STT_PHONE = "phone";
     public static final List<String> STTS = List.of(STT_GEMINI, STT_WHISPER, STT_SCRIBE, STT_GPT, STT_PHONE);
     public static String sttLabel(String id) {
-        return switch (id == null ? "" : id) { case STT_WHISPER -> "Groq Whisper"; case STT_SCRIBE -> "ElevenLabs Scribe"; case STT_GPT -> "GPT Transcribe"; case STT_PHONE -> "휴대폰 인식기"; default -> "Gemini 3.5 Transcribe Live"; };
+        return switch (id == null ? "" : id) { case STT_WHISPER -> "Groq Whisper"; case STT_SCRIBE -> "ElevenLabs Scribe"; case STT_GPT -> "GPT Transcribe"; case STT_PHONE -> "휴대폰 인식기"; default -> GeminiProtocol.transcribeLabel(); };
     }
     public static String sttShort(String id) {
         return switch (id == null ? "" : id) { case STT_WHISPER -> "Whisper"; case STT_SCRIBE -> "Scribe"; case STT_GPT -> "GPT"; case STT_PHONE -> "휴대폰"; default -> "Gemini"; };

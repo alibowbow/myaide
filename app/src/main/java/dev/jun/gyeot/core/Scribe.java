@@ -7,7 +7,7 @@ import org.json.JSONArray;
 import org.json.JSONObject;
 
 /**
- * ElevenLabs Scribe (준: "일레븐랩스 스크라이브를 추가하자"): 음성조작 모드's fourth recognizer, beside Gemini 3.5 Transcribe Live,
+ * ElevenLabs Scribe (준: "일레븐랩스 스크라이브를 추가하자"): 음성조작 모드's fourth recognizer, beside Gemini Transcribe Live 1,
  * Groq Whisper and the phone's own. Like Whisper it takes one utterance at a time: the voice gate (SpeechGate.voice) closes
  * it, its 16 kHz PCM goes up as a WAV, and the words come back. The key is the user's own (ElevenLabs → API keys, Speech to
  * Text only), kept encrypted on the device and sent only to api.elevenlabs.io. Plain Java (tools/ScribeRegression).

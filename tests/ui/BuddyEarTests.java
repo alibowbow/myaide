@@ -1,5 +1,7 @@
 package dev.jun.gyeot;
 
+import dev.jun.gyeot.core.GeminiProtocol;
+
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotNull;
@@ -29,7 +31,7 @@ import org.robolectric.annotation.Config;
 import org.robolectric.util.ReflectionHelpers;
 
 /**
- * 퍼레's voice talk on Gemini 3.5 Transcribe Live with 음성조작's 내 목소리 (준, 2026-12-05: "트랜스크라이브라이브랑 타입캐스트
+ * 퍼레's voice talk on Gemini Transcribe Live 1 with 음성조작's 내 목소리 (준, 2026-12-05: "트랜스크라이브라이브랑 타입캐스트
  * 조합가자", "퍼레에게도 음성조작에 있는 내목소리를 인식 기능연결하자 / 내목소리가 아니면 대화는 가능하지만 폰조작에 제약이 있는 것 /
  * 그리고 우리 대장님이 아니네라고 인지하기"), with a fake Live connection, a fake microphone and a fake speaker model: the sound
  * goes to Gemini as it is said and its words reach the brain; the owner's voice may do things, another voice only talks
@@ -449,6 +451,36 @@ public class BuddyEarTests {
     }
 
     /** A key Gemini refuses for good: this utterance and the rest of the talk are heard by Whisper (Groq), said in the log. */
+    /**
+     * Gemini Transcribe Live 1 (2026-12-10) is 퍼레's ear; a key that cannot open it yet is heard on 3.5 Transcribe Live at
+     * once: a second connection, the held sound sent there, its words reach the brain, the move logged.
+     */
+    @Test public void aKeyThatCannotOpenTranscribeLive1IsHeardOn35() throws Exception {
+        GyeotApp app = setUp(false); // no Groq: without the move the refusal would leave the talk with no Gemini words at all
+        GeminiProtocol.transcribeAgain();
+        assertEquals("Live 1 first", "models/gemini-transcribe-live-1", GeminiProtocol.setup(GeminiProtocol.DICTATION, new GeminiProtocol.Options(), "").getJSONObject("setup").getString("model"));
+        BuddyVoice talk = new BuddyVoice(app, app.store());
+        try {
+            talk.attach((state, text) -> {}, then -> then.run());
+            talk.start();
+            settle(() -> heard.size() == 1);
+            say(heard.get(0), voice());
+            settle(() -> links.size() == 1 && links.get(0).connected);
+            links.get(0).listener.failed("연결 종료 1008: models/gemini-transcribe-live-1 is not found for API version v1beta, or is not supported for bidiGenerateContent.", false);
+            settle(() -> links.size() == 2 && links.get(1).connected);
+            assertEquals("the next connection opens 3.5", GeminiProtocol.TRANSCRIBE_35, GeminiProtocol.transcribeModel());
+            FakeLink again = links.get(1);
+            again.listener.ready();
+            assertTrue("the held sound went to 3.5: " + again.audio(), again.audio() >= 3);
+            again.listener.transcript("오늘 날씨 어때", false);
+            again.listener.utteranceComplete();
+            settle(() -> asks.size() == 1);
+            assertEquals("오늘 날씨 어때", asks.get(0).said());
+            assertTrue(app.store().phoneLogText(), app.store().phoneLogText().contains("Gemini Transcribe Live 1을 이 키로 열 수 없어 3.5 Transcribe Live로"));
+            assertEquals("the menu says the ear in use", "Gemini 3.5 Transcribe Live", dev.jun.gyeot.core.VoiceControl.sttLabel(dev.jun.gyeot.core.VoiceControl.STT_GEMINI));
+        } finally { talk.stop(); GeminiProtocol.transcribeAgain(); }
+    }
+
     @Test public void aRefusedKeyFallsToWhisper() throws Exception {
         GyeotApp app = setUp(false);
         BrowserModelTests.groq(app.store());

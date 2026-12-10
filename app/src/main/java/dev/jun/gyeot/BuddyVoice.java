@@ -142,7 +142,7 @@ final class BuddyVoice {
         // The user's voice known and Whisper at hand: 퍼레 listens itself, to know whose voice it is (준: "내 목소리를 알아볼 수 있게해줘").
         voice = BuddyTalk.voice(context); ownBroken = false; deviceOff = false; heardSome = false;
         whoNow = dev.jun.gyeot.core.VoiceWho.Kind.NONE; whoSure = null; kinds.clear();
-        // Gemini 3.5 Transcribe Live hears 퍼레's talk when there is a Gemini key (준: "트랜스크라이브라이브랑 타입캐스트 조합가자"):
+        // Gemini Transcribe Live 1 hears 퍼레's talk when there is a Gemini key (준: "트랜스크라이브라이브랑 타입캐스트 조합가자"):
         // the words as they are said, and the sound for whose voice it is. Whisper (Groq) when there is none, or it fails.
         // The ear the user chose (퍼레 두뇌 menu → 받아쓰기; 준: "Gpt transcribe도 있고 일레븐도 있는데"): Gemini as it is said,
         // Whisper · Scribe · GPT Transcribe on each utterance, or the phone's recognizer. One that cannot hear now (no key):
@@ -321,6 +321,7 @@ final class BuddyVoice {
         };
         BuddyEar.Words answer = new BuddyEar.Words() {
             @Override public void words(String text) {
+                earMoved();
                 if (!on || mine != generation || b.taken) return;
                 if (text == null || text.isBlank()) {
                     // Complete with no words: Gemini heard none in it. Whisper's, asked beside it, decide; else quiet.
@@ -332,6 +333,7 @@ final class BuddyVoice {
                 b.taken = true; heardWords(text, pcm, mine, guest, "Gemini");
             }
             @Override public void failed(String why, boolean lasting) {
+                earMoved();
                 if (!on || mine != generation) return;
                 if (lasting && !GroqWork.on()) { ownEar = false; ownBroken = true; }
                 if (b.taken) { if (lasting) store.phoneLog("● 퍼레 음성: Gemini 받아쓰기 못 함 (" + why + ") · 이번 대화는 Whisper로"); return; }
@@ -480,6 +482,8 @@ final class BuddyVoice {
     /** The longest wait for a speaker check after the words came. */
     static final long OWNER_WAIT_MS = 2_500;
     private BuddyEar gemini;
+    /** A move of 퍼레's ear to 3.5 Transcribe Live (this key cannot open Transcribe Live 1), logged once. */
+    private void earMoved() { BuddyEar g = gemini; String m = g == null ? "" : g.takeMoved(); if (!m.isEmpty()) store.phoneLog("● 퍼레 음성: " + m); }
     /**
      * The recognizer 퍼레's own ear writes a whole utterance with (VoiceControl.STT_WHISPER, STT_SCRIBE, STT_GPT; "" none): the
      * chosen Scribe or GPT Transcribe, else Whisper when Groq is there. A refusal for good (key, quota) turns it to Whisper.

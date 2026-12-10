@@ -1,5 +1,7 @@
 package dev.jun.gyeot;
 
+import dev.jun.gyeot.core.GeminiProtocol;
+
 import android.app.Activity;
 import android.content.Intent;
 import android.graphics.Insets;
@@ -436,7 +438,7 @@ public final class SchoolActivity extends Activity {
         store.stopReading(null);
         if (dictation != null) dictation.pause();
         dictation = new ComposerDictation(this, input, () -> "school", message -> Toast.makeText(this, message, Toast.LENGTH_LONG).show());
-        dictation.begin(() -> new GeminiComposerSession(store.secrets.workKey()), "Gemini 3.5 Transcribe Live");
+        dictation.begin(() -> new GeminiComposerSession(store.secrets.workKey()), GeminiProtocol.transcribeLabel());
     }
     private void modelLabel(SchoolBook.Teacher t) {
         if (model == null) return;

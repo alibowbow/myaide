@@ -1,5 +1,7 @@
 package dev.jun.gyeot;
 
+import dev.jun.gyeot.core.GeminiProtocol;
+
 import android.app.Activity;
 import android.content.Intent;
 import android.graphics.Bitmap;
@@ -911,7 +913,7 @@ public final class LabActivity extends Activity implements LabRunner.Listener {
         store.stopReading(null);
         if (dictation != null) dictation.pause();
         dictation = new ComposerDictation(this, input, () -> "lab", message -> Toast.makeText(this, message, Toast.LENGTH_LONG).show());
-        dictation.begin(() -> new GeminiComposerSession(store.secrets.workKey()), "Gemini 3.5 Transcribe Live");
+        dictation.begin(() -> new GeminiComposerSession(store.secrets.workKey()), GeminiProtocol.transcribeLabel());
     }
     /** 토론 설정: who debates, how many rounds, who sums it up. */
     private void debateSettings() {

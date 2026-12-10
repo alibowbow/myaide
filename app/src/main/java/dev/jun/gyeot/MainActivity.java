@@ -1057,7 +1057,7 @@ public final class MainActivity extends Activity {
         choices.addView(ui.label("선택한 모델 · " + AppStore.modelLabel(store.dictationModelId()), 13, MUTED));
         choices.addView(ui.sectionHeader("받아쓰기 모델"));
         String[][] models = {
-            {dev.jun.gyeot.core.VoiceControl.STT_GEMINI, "Gemini 3.5 Transcribe Live (기본 · 실시간)"},
+            {dev.jun.gyeot.core.VoiceControl.STT_GEMINI, "Gemini Transcribe Live 1 (기본 · 실시간)"},
             {dev.jun.gyeot.core.VoiceControl.STT_SCRIBE, "ElevenLabs Scribe" + (store.elevenlabs.connected() ? "" : " · API 키 필요")},
             {dev.jun.gyeot.core.VoiceControl.STT_WHISPER, "Groq Whisper" + (store.groq.connected() ? "" : " · API 키 필요")},
             {dev.jun.gyeot.core.VoiceControl.STT_GPT, "GPT Transcribe" + (OpenAiVoices.usable(store) ? "" : " · OpenAI API 키 필요")}
@@ -5535,7 +5535,7 @@ public final class MainActivity extends Activity {
         ui.addRow(listen, ui.choiceRow("말이 없으면 자동 종료", "자동 종료", "잊고 둔 마이크가 사용량을 쓰지 않게 해요", stopLabels, stopIndex,
             position -> store.settings.edit().putInt("autoStop", AUTO_STOP[position]).apply()), false);
         add(listen, 0);
-        add(ui.details("자세히", "정밀 자막 · 기본으로 켜져 있어요. 3.5 Transcribe가 한국어로 받아 적은 말로 자막을 보여 주고 명령을 알아들어요. 연결이 하나 더 열려 사용량이 늘고, 바꾸면 다음 음성 대화부터 적용돼요. 끄면 대화 모델 자체 자막을 쓰고, 통역은 항상 Live Translate 자막을 써요.\n"
+        add(ui.details("자세히", "정밀 자막 · 기본으로 켜져 있어요. Transcribe Live 1이 한국어로 받아 적은 말로 자막을 보여 주고 명령을 알아들어요. 연결이 하나 더 열려 사용량이 늘고, 바꾸면 다음 음성 대화부터 적용돼요. 끄면 대화 모델 자체 자막을 쓰고, 통역은 항상 Live Translate 자막을 써요.\n"
             + "에코 방지 · 이어폰 없이 들을 때 " + Brand.I + " 말하는 동안 마이크를 잠시 멈춰요. 이어폰·블루투스를 쓰면 말 끼어들기가 그대로 돼요.\n"
             + "작게 말해도 알아듣기 · 마이크를 음성 인식용으로 쓰고, 작은 소리를 키우고, 말 시작을 더 민감하게 알아채요. 다음 음성 대화부터 적용돼요."), 0);
 
@@ -5580,7 +5580,7 @@ public final class MainActivity extends Activity {
         add(ui.sectionHeader("받아쓰기 모델"), 0);
         LinearLayout dictGroup = ui.group();
         String[] dictIds = {dev.jun.gyeot.core.VoiceControl.STT_GEMINI, dev.jun.gyeot.core.VoiceControl.STT_SCRIBE, dev.jun.gyeot.core.VoiceControl.STT_WHISPER, dev.jun.gyeot.core.VoiceControl.STT_GPT};
-        String[] dictLabels = {"Gemini 3.5 Transcribe Live · 기본", "ElevenLabs Scribe", "Groq Whisper", "GPT Transcribe · OpenAI API 키"};
+        String[] dictLabels = {"Gemini Transcribe Live 1 · 기본", "ElevenLabs Scribe", "Groq Whisper", "GPT Transcribe · OpenAI API 키"};
         int dictIdx = Math.max(0, java.util.Arrays.asList(dictIds).indexOf(store.dictationEngine()));
         ui.addRow(dictGroup, ui.choiceRow("받아쓰기 모델", "받아쓰기 모델", "메인 화면 ‘받아쓰기 ▾’에서도 바로 바꿀 수 있어요", dictLabels, dictIdx, position -> {
             store.settings.edit().putString(AppStore.DICTATION_ENGINE, dictIds[position]).apply();
@@ -6255,7 +6255,7 @@ public final class MainActivity extends Activity {
         LinearLayout info = ui.group();
         ui.addRow(info, ui.listRow(0, 0, "버전", null, ui.text(versionName(), 16, 400, MUTED), null), false);
         ui.addRow(info, ui.listRow(0, 0, "음성 모델", AppStore.modelLabel(active), null, null), false);
-        ui.addRow(info, ui.listRow(0, 0, "전사 모델", AppStore.modelLabel(GeminiProtocol.TRANSCRIBE), null, null), false);
+        ui.addRow(info, ui.listRow(0, 0, "전사 모델", AppStore.modelLabel(GeminiProtocol.transcribeModel()), null, null), false);
         add(info, 0);
         add(ui.sectionHeader("문제 해결"), 0);
         LinearLayout fix = ui.group();
@@ -6553,7 +6553,8 @@ public final class MainActivity extends Activity {
         for (String[] model : GeminiProtocol.LIVE_MODELS) targets.add(new String[]{ASSISTANT, model[0], model[1]});
         targets.add(new String[]{INTERPRETER, GeminiProtocol.TRANSLATE, "4 Live Translate (통역)"});
         targets.add(new String[]{INTERPRETER, GeminiProtocol.TRANSLATE_35, "3.5 Live Translate (통역 예비)"});
-        targets.add(new String[]{DICTATION, GeminiProtocol.TRANSCRIBE, "3.5 Transcribe (자막·받아쓰기)"});
+        targets.add(new String[]{DICTATION, GeminiProtocol.TRANSCRIBE, "Transcribe Live 1 (자막·받아쓰기)"});
+        targets.add(new String[]{DICTATION, GeminiProtocol.TRANSCRIBE_35, "3.5 Transcribe Live (받아쓰기 예비)"});
         // One line per target, plus the search provider check at the end.
         String[] lines = new String[targets.size() + 1]; boolean[] ok = new boolean[targets.size()];
         for (int i = 0; i < targets.size(); i++) lines[i] = targets.get(i)[2] + ": 대기 중";
@@ -6572,7 +6573,7 @@ public final class MainActivity extends Activity {
         try { key = store.secrets.get(); } catch (Exception e) { key = ""; }
         if (key.isBlank() || store.voiceActive) return;
         String voiceModel = GeminiProtocol.liveModel(store.activeModel() == null ? store.liveModel() : store.activeModel());
-        List<String[]> targets = List.of(new String[]{ASSISTANT, voiceModel, "Gemini Live 음성"}, new String[]{DICTATION, GeminiProtocol.TRANSCRIBE, "Gemini 전사"});
+        List<String[]> targets = List.of(new String[]{ASSISTANT, voiceModel, "Gemini Live 음성"}, new String[]{DICTATION, GeminiProtocol.transcribeModel(), "Gemini 전사"});
         AlertDialog.Builder builder = Ui.dialog(this);
         TextView view = new TextView(builder.getContext()); view.setText("확인 중…"); view.setTextSize(14); view.setTextIsSelectable(true);
         int padding = ui.dp(20); view.setPadding(padding, padding / 2, padding, 0);
@@ -6591,6 +6592,7 @@ public final class MainActivity extends Activity {
         }
         String[] target = targets.get(index);
         GeminiProtocol.Options options = new GeminiProtocol.Options(); options.model = target[1]; options.search = false;
+        if (DICTATION.equals(target[0])) options.transcribe = target[1];
         long started = android.os.SystemClock.elapsedRealtime();
         GeminiSession[] self = new GeminiSession[1];
         java.util.function.Consumer<String> done = result -> runOnUiThread(() -> {
@@ -6626,6 +6628,7 @@ public final class MainActivity extends Activity {
         show(result, String.join("\n", lines));
         GeminiProtocol.Options options = store.options(false, target[1]); options.search = searched;
         if (INTERPRETER.equals(target[0])) options.translate = target[1];
+        if (DICTATION.equals(target[0])) options.transcribe = target[1];
         int run = probeRun;
         Runnable next = () -> main.postDelayed(() -> probeNext(key, targets, index + 1, WITH_SEARCH, null, lines, ok, result, fix), 1500);
         GeminiSession[] self = new GeminiSession[1];

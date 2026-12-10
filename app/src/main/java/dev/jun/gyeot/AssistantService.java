@@ -485,7 +485,7 @@ public final class AssistantService extends Service {
         store.voiceLink = !callGreets ? dev.jun.gyeot.core.VoiceLink.CONNECTING : store.voiceNetwork.offline() ? dev.jun.gyeot.core.VoiceLink.OFFLINE : dev.jun.gyeot.core.VoiceLink.WARMING;
         store.status(!callGreets ? "음성 연결 중…" : store.voiceNetwork.offline() ? VoiceNetwork.OFFLINE : listeningStatus());
         if (batchDict) startBatchDictation(epoch, dictEngine);
-        else if (dictation) { store.connectedVoiceModel = GeminiProtocol.TRANSCRIBE; connectTranscriber(epoch); }
+        else if (dictation) { store.connectedVoiceModel = GeminiProtocol.transcribeModel(); connectTranscriber(epoch); }
         else { connectVoice(epoch, ""); if (captionsOn) connectTranscriber(epoch); }
         // Start capture while the initial sockets negotiate. Each connection keeps
         // only a bounded, memory-only pre-roll; optional captions cannot delay it.
@@ -1126,7 +1126,7 @@ public final class AssistantService extends Service {
             store.status("바뀐 받아쓰기 모델로 다시 연결하는 중…");
             store.transcript("안내", "받아쓰기 모델: " + AppStore.modelLabel(store.dictationModelId()));
             if (batchDict) startBatchDictation(epoch, dictEngine);
-            else { store.connectedVoiceModel = GeminiProtocol.TRANSCRIBE; connectTranscriber(epoch); }
+            else { store.connectedVoiceModel = GeminiProtocol.transcribeModel(); connectTranscriber(epoch); }
             return;
         }
         // 음성 비서 엔진 may have changed too: the next connection runs on the one set now, with its own sign-in or key.
@@ -3357,6 +3357,13 @@ public final class AssistantService extends Service {
     }
     private void transcriberFailed(long epoch, GeminiSession session, String reason, boolean retryable) {
         if (!liveCaptions(epoch, session)) return;
+        // This key cannot open Transcribe Live 1 yet: once more at once on 3.5 Transcribe Live (GeminiProtocol.transcribeModel).
+        if (!session.established && GeminiProtocol.transcribeRefused(reason)) {
+            transcriber = null; session.close();
+            store.phoneLog("  · 자막·받아쓰기 · " + GeminiProtocol.transcribeMoved(reason));
+            if (DICTATION.equals(store.voiceMode)) store.connectedVoiceModel = GeminiProtocol.transcribeModel();
+            connectTranscriber(epoch); return;
+        }
         // Transcribe refused the language hint at setup: connect once more with an empty list. Only the caption
         // connection reads speechLanguage, and with it empty this cannot repeat.
         if (!session.established && voiceOptions.speechLanguage != null && !voiceOptions.speechLanguage.isEmpty() && GeminiProtocol.languageRefused(reason)) {

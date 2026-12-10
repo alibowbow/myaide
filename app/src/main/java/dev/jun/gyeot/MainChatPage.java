@@ -1,5 +1,7 @@
 package dev.jun.gyeot;
 
+import dev.jun.gyeot.core.GeminiProtocol;
+
 import android.app.*;
 import android.content.*;
 import android.graphics.Insets;
@@ -342,7 +344,7 @@ final class MainChatPage implements AutoCloseable {
      * says that a hold asks aloud, since a long press shows no tooltip.
      */
     Recognizer recognizer() {
-        if (store.secrets.hasWorkKey()) return new Recognizer(() -> new GeminiComposerSession(store.secrets.workKey()), "Gemini 3.5 Transcribe Live", holdHint(ComposerDictation.Words.GEMINI));
+        if (store.secrets.hasWorkKey()) return new Recognizer(() -> new GeminiComposerSession(store.secrets.workKey()), GeminiProtocol.transcribeLabel(), holdHint(ComposerDictation.Words.GEMINI));
         SpeechInput.Ears ears = store.talk().ears();
         if (!ears.available(activity)) return null;
         boolean local = ears.onDevice(activity);

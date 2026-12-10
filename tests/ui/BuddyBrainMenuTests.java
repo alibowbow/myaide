@@ -134,7 +134,7 @@ public class BuddyBrainMenuTests {
             menu = BrowserModelTests.latest();
             assertTrue(BrowserModelTests.row(card(menu), "받아쓰기").performClick()); idle();
             View ears = card(BrowserModelTests.latest());
-            for (String row : new String[]{"Gemini 3.5 Transcribe Live", "Groq Whisper", "ElevenLabs Scribe", "GPT Transcribe", "휴대폰 인식기"}) assertNotNull(row, BrowserModelTests.row(ears, row));
+            for (String row : new String[]{"Gemini Transcribe Live 1", "Groq Whisper", "ElevenLabs Scribe", "GPT Transcribe", "휴대폰 인식기"}) assertNotNull(row, BrowserModelTests.row(ears, row));
             BrowserModelTests.shot(ears, "buddy_brain_ear");
             assertTrue(BrowserModelTests.row(ears, "Groq Whisper").performClick()); idle();
             assertFalse("a pick closes it", menu.isShowing());

@@ -73,7 +73,34 @@ public final class GeminiProtocol {
         for (String[] model : rest) if (all.stream().noneMatch(m -> m[0].equals(model[0]))) all.add(model);
         LIVE_MODELS = all.toArray(new String[0][]);
     }
-    public static final String TRANSCRIBE = "gemini-3.5-transcribe-live";
+    /**
+     * 받아쓰기 (음성조작, 퍼레 음성 대화, 음성 비서의 받아쓰기와 정밀 자막, 입력창 마이크): Gemini Transcribe Live 1 (2026-12-10, the
+     * drop-in successor of 3.5 Transcribe Live; 준: "음성조작 퍼레 음성대화 받아쓰기 등 기본을 다 1 라이브로 하자"), and 3.5
+     * Transcribe Live when this key cannot open it (transcribeModel).
+     */
+    public static final String TRANSCRIBE = "gemini-transcribe-live-1", TRANSCRIBE_35 = "gemini-3.5-transcribe-live";
+    private static volatile String transcribeModel = TRANSCRIBE;
+    /** The Transcribe Live model every dictation connection opens now. */
+    public static String transcribeModel() { return transcribeModel; }
+    /**
+     * A dictation connection was refused for its model before its setup completed (not found or not offered to this key, or a
+     * free-tier limit of the new model): from now on, in this process, every dictation connection uses 3.5 Transcribe Live, and
+     * the caller connects once more at once. False when it already does, so 3.5's own refusal is handled as it always was, and
+     * for a refused language hint (the callers then connect without it).
+     */
+    public static boolean transcribeRefused(String reason) {
+        String lower = reason == null ? "" : reason.toLowerCase(Locale.ROOT);
+        // "Unsupported language code" is the language hint's (languageRefused: connect once more without it), not the model's.
+        if (lower.contains("language") && !lower.contains(TRANSCRIBE)) return false;
+        if (!TRANSCRIBE.equals(transcribeModel) || !(modelRefused(reason) || quotaError(reason))) return false;
+        transcribeModel = TRANSCRIBE_35; return true;
+    }
+    /** The name said in menus and on the mic for the Transcribe Live model in use. */
+    public static String transcribeLabel() { return TRANSCRIBE.equals(transcribeModel) ? "Gemini Transcribe Live 1" : "Gemini 3.5 Transcribe Live"; }
+    /** The phone log's words for that move. */
+    public static String transcribeMoved(String reason) { return "Gemini Transcribe Live 1을 이 키로 열 수 없어 3.5 Transcribe Live로 다시 연결 · " + explain(reason); }
+    /** Back to Transcribe Live 1 (tests). */
+    public static void transcribeAgain() { transcribeModel = TRANSCRIBE; }
     /** The language this app speaks and listens in (its UI, instructions and on-device dictation are Korean). */
     public static final String KOREAN = "ko-KR";
     public static final String FILE_TRANSCRIBE = "gemini-3.5-transcribe";
@@ -165,6 +192,8 @@ public final class GeminiProtocol {
         public boolean depthRefused;
         /** The Translate model this interpreter connection opens ("": translateModel()); 연결 확인 tries each by name. */
         public String translate = "";
+        /** A dictation connection opens this Transcribe Live model instead of transcribeModel() (the connection check: each one by its id). */
+        public String transcribe = "";
         /** Translate has one target per connection; switching direction starts a fresh connection. */
         public boolean translateToKorean = true;
         /** Explicit target for one Translate channel; a conversation owns one channel per target. */
@@ -245,7 +274,7 @@ public final class GeminiProtocol {
         // 2.5 Flash otherwise thinks before every spoken answer; the voice call answers at once (background work keeps thinking).
         if (quickAnswer(mode, options)) merge(generation, "thinkingConfig", obj("thinkingBudget", 0));
         if (!transcript && !options.voice.isBlank()) merge(generation, "speechConfig", obj("voiceConfig", obj("prebuiltVoiceConfig", obj("voiceName", options.voice))));
-        JSONObject config = obj("model", "models/" + (transcript ? TRANSCRIBE : liveModel(options.model)), "generationConfig", generation,
+        JSONObject config = obj("model", "models/" + (transcript ? (options.transcribe.isBlank() ? transcribeModel() : options.transcribe) : liveModel(options.model)), "generationConfig", generation,
             "realtimeInputConfig", obj("automaticActivityDetection", transcript && options.manualDictation ? obj("disabled", true) : activityDetection(options.quietSpeech)));
         // Transcribe takes a language hint; without one it guessed Spanish for a Korean "하이".
         String language = options.speechLanguage == null ? "" : options.speechLanguage.strip();

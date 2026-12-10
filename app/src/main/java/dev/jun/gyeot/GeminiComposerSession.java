@@ -7,7 +7,6 @@ import static dev.jun.gyeot.core.Jsons.*;
 
 /** Independent, bounded Live STT; never borrows the assistant's session or model preferences. */
 final class GeminiComposerSession implements ComposerDictation.Session {
-    static final String MODEL = "gemini-3.5-transcribe-live";
     static final int MAX_BYTES = 2 * 1024 * 1024;
     private static final ScheduledExecutorService CLOCK = Executors.newSingleThreadScheduledExecutor(r -> { Thread t = new Thread(r, "composer-live-timeouts"); t.setDaemon(true); return t; });
     interface Transport { void connect(); boolean send(JSONObject message); void close(); }
@@ -73,6 +72,10 @@ final class GeminiComposerSession implements ComposerDictation.Session {
     private synchronized boolean current(int mine) { return mine == connection; }
     /** Transcribe refused the language hint at setup: connect once more without it (an empty list). */
     private synchronized void refused(String reason) {
+        if (!closed && !ready && GeminiProtocol.transcribeRefused(reason)) {
+            // This key cannot open Transcribe Live 1 yet: once more at once on 3.5 Transcribe Live.
+            Transport old = transport; if (old != null) old.close(); open(withoutLanguage); return;
+        }
         if (!closed && !ready && !withoutLanguage && GeminiProtocol.languageRefused(reason)) {
             withoutLanguage = true; Transport old = transport; if (old != null) old.close(); open(true); return;
         }

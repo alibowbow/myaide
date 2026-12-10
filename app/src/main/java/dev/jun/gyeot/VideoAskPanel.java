@@ -1,5 +1,7 @@
 package dev.jun.gyeot;
 
+import dev.jun.gyeot.core.GeminiProtocol;
+
 import android.app.Activity;
 import android.text.TextUtils;
 import android.view.Gravity;
@@ -747,6 +749,6 @@ final class VideoAskPanel {
         if (!store.secrets.hasWorkKey()) { Toast.makeText(activity, "음성 입력에 쓸 Gemini API 키가 없어요. 설정에서 Gemini를 연결해 주세요.", Toast.LENGTH_LONG).show(); return; }
         store.stopReading(null);
         if (dictation == null) dictation = new ComposerDictation(activity, input, () -> "mytube", message -> Toast.makeText(activity, message, Toast.LENGTH_LONG).show());
-        dictation.begin(() -> new GeminiComposerSession(store.secrets.workKey()), "Gemini 3.5 Transcribe Live");
+        dictation.begin(() -> new GeminiComposerSession(store.secrets.workKey()), GeminiProtocol.transcribeLabel());
     }
 }

@@ -17,7 +17,7 @@ import dev.jun.gyeot.core.WorkBook;
 /**
  * 설정 → 음성조작 모드 (준: "음성조작 모드 모델 설정 가능하게 해줘"): what the mode is, on and off, its model as every chat shows
  * it (ModelLine, opening the one ModelPopover on ScopedModels.voiceControl: the same choice a spoken "Opus5.5 high로 바꿔줘"
- * changes), and its speech-to-text as one compact choice row (Gemini 3.5 Transcribe Live, Groq Whisper, the phone's own);
+ * changes), and its speech-to-text as one compact choice row (Gemini Transcribe Live 1, Groq Whisper, the phone's own);
  * then 내 목소리만 듣기 (OwnerVoiceUi).
  */
 final class VoiceControlUi {
@@ -65,7 +65,7 @@ final class VoiceControlUi {
         ModelLine.show(line, parts(), "음성조작 모드");
         ui.addRow(models, ui.listRow(R.drawable.ic_sparkle, Ui.INDIGO, "할 일 고르는 AI", "말로도 바꿔요", line, null), true);
         String chosen = store.settings.getString(VoiceControlService.STT, VoiceControl.STT_GEMINI);
-        String[] labels = {"Gemini 3.5 Transcribe Live · 가장 빠름", "Groq Whisper · 무료", "ElevenLabs Scribe · 내 키", "GPT Transcribe · OpenAI API 키", "휴대폰 인식기"};
+        String[] labels = {"Gemini Transcribe Live 1 · 가장 빠름", "Groq Whisper · 무료", "ElevenLabs Scribe · 내 키", "GPT Transcribe · OpenAI API 키", "휴대폰 인식기"};
         ui.addRow(models, ui.choiceRow("받아쓰기", "받아쓰기", "말을 글로 바꾸는 곳 · Gemini는 목소리가 들릴 때만 보내요", labels,
             Math.max(0, VoiceControl.STTS.indexOf(chosen)), index -> {
                 store.settings.edit().putString(VoiceControlService.STT, VoiceControl.STTS.get(index)).apply();

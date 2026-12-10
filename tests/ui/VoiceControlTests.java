@@ -242,7 +242,7 @@ public class VoiceControlTests {
         assertNotNull("the model line (ModelLine)", line);
         assertTrue("it names the model: " + ((TextView) line).getText(), ((TextView) line).getText().length() > 0);
         assertTrue("one line", ((TextView) line).getMaxLines() == 1 || ((TextView) line).getLineCount() <= 1);
-        assertNotNull("the speech-to-text row", PopupMenuTests.find(root, v -> v.isShown() && v.getContentDescription() != null && v.getContentDescription().toString().startsWith("받아쓰기, Gemini 3.5 Transcribe Live")));
+        assertNotNull("the speech-to-text row", PopupMenuTests.find(root, v -> v.isShown() && v.getContentDescription() != null && v.getContentDescription().toString().startsWith("받아쓰기, Gemini Transcribe Live 1")));
         PopupMenuTests.shotScreen(a, "voice_control_settings");
         line.performClick(); idle();
         PopupWindow menu = BrowserModelTests.latest();

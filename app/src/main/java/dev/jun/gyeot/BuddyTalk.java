@@ -236,7 +236,7 @@ final class BuddyTalk {
         return model == null || model.isBlank() ? null : new ScopedModels.Answer(engine, model, chat, true);
     }
     // ── 퍼레's ear (준: "Gpt transcribe도 있고 일레븐도 있는데" 퍼레만 바꿀 수 없었다): the same recognizers as 음성조작 ──
-    /** Which recognizer 퍼레's voice talk hears with (VoiceControl.STTS ids); Gemini 3.5 Transcribe Live by default. */
+    /** Which recognizer 퍼레's voice talk hears with (VoiceControl.STTS ids); Gemini Transcribe Live 1 by default. */
     static final String EAR = "buddyEar";
     static String ear(AppStore store) {
         String e = store.settings.getString(EAR, VoiceControl.STT_GEMINI);
@@ -255,7 +255,7 @@ final class BuddyTalk {
         };
     }
     /**
-     * The ear in a few words for the menu: "Gemini 3.5 Transcribe Live", or why it cannot hear now (then the talk hears as before
+     * The ear in a few words for the menu: "Gemini Transcribe Live 1", or why it cannot hear now (then the talk hears as before
      * the choice: Whisper when the user's voice is known and Groq is there, else the phone's recognizer; a paid key never by itself).
      */
     static String earLabel(Context c, AppStore store) {

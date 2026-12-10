@@ -980,7 +980,7 @@ final class VoiceControlRegression {
         same(VoiceControl.Edge.END_VOICE, VoiceControl.edge(false, true), "a pull during voice conversation ends that");
     }
 
-    /** Gemini 3.5 Transcribe Live by default; Whisper and the phone's recognizer when chosen or when the chosen one cannot run. */
+    /** Gemini Transcribe Live 1 by default; Whisper and the phone's recognizer when chosen or when the chosen one cannot run. */
     private static void recognizers() {
         same(VoiceControl.STT_GEMINI, VoiceControl.stt("", id -> true), "default: Gemini Transcribe Live");
         same(VoiceControl.STT_WHISPER, VoiceControl.stt(VoiceControl.STT_WHISPER, id -> true), "Whisper chosen");

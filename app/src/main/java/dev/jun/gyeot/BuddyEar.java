@@ -8,7 +8,7 @@ import dev.jun.gyeot.core.VoiceSteps;
 import org.json.JSONObject;
 
 /**
- * 퍼레's ear on Gemini 3.5 Transcribe Live (준: "트랜스크라이브라이브랑 타입캐스트 조합가자", 2026-12-05): what 퍼레 hears
+ * 퍼레's ear on Gemini Transcribe Live 1 (준: "트랜스크라이브라이브랑 타입캐스트 조합가자", 2026-12-05): what 퍼레 hears
  * goes to Gemini as it is said (the microphone's chunks from the moment speech began, VoiceCapture.Heard.audio), so the words
  * are mostly there when the user stops; 퍼레 still speaks with Typecast. One connection a talk, opened at the first voice and
  * kept (its server-side activity detection ends each utterance; audioStreamEnd pauses the stream between them). The words are
@@ -61,6 +61,8 @@ final class BuddyEar {
     private final Runnable flush = this::flush, giveUp = this::giveUp;
     /** Why it is down for this talk ("" not down). */
     private String downWhy = "";
+    /** The phone log's line for a move to 3.5 Transcribe Live not yet logged ("" none). */
+    private String moved = "";
 
     /** key: read where the connection opens (io, never the main thread). */
     BuddyEar(java.util.function.Supplier<String> key, java.util.concurrent.Executor io) { this.key = key; this.io = io; }
@@ -68,6 +70,8 @@ final class BuddyEar {
     /** Whether it can be used at all now (not refused for this talk). */
     synchronized boolean usable() { return !closed && !down; }
     synchronized String downWhy() { return downWhy; }
+    /** The move to 3.5 Transcribe Live since the last call, once ("" none). */
+    synchronized String takeMoved() { String m = moved; moved = ""; return m; }
 
     /** Speech began: a new utterance (what came of the last one is dropped), the connection opened when there is none. */
     synchronized void begin() {
@@ -226,6 +230,9 @@ final class BuddyEar {
             Link l = link; link = null; boolean wasReady = ready; ready = false; opening = false;
             if (l != null) try { l.close(); } catch (RuntimeException ignored) {}
             if (closed) return;
+            if (reason != null && !wasReady && GeminiProtocol.transcribeRefused(reason)) {
+                moved = GeminiProtocol.transcribeMoved(reason); connect(); return; // 3.5 Transcribe Live; the held sound stays
+            }
             if (reason != null && !wasReady && !withoutLanguage && GeminiProtocol.languageRefused(reason)) {
                 withoutLanguage = true; connect(); return; // the held sound stays for the next connection
             }

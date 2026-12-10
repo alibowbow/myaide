@@ -39,7 +39,7 @@ import org.json.JSONObject;
 /**
  * 음성조작 모드 (준: "음성조작 모드 만들어줘", "보이스 ai 쓰지 않고", "Llm 모델로", "나의 음성 지시에 따라 폰조작만 하는 모드", "답은 간결하게
  * 말풍선만으로만", "우측바로 실행", "기본을 음성조작 모드로"): no realtime voice AI. The microphone's words, one utterance at a time
- * (Gemini 3.5 Transcribe Live by default, Groq Whisper or the phone's recognizer: core/VoiceControl.stt), go first through what
+ * (Gemini Transcribe Live 1 by default, Groq Whisper or the phone's recognizer: core/VoiceControl.stt), go first through what
  * the phone decides itself (the recognizers' inventions dropped, switch and stop words, a model named by voice, navigation
  * prompts), then to the model chosen for the mode (ScopedModels.voiceControl) with what plays and whether navigation runs. It
  * may only pick one of the phone's own tools (BuddyTools, done by BuddyActs through the same gates as 퍼레 and the voice
@@ -2372,7 +2372,7 @@ public final class VoiceControlService extends Service {
     boolean capturing() { Mic m = mic(); return m != null && m.capturing(); }
 
     /**
-     * Gemini 3.5 Transcribe Live: the microphone through the voice gate (core/SpeechGate: only voice goes, the key is paid), one
+     * Gemini Transcribe Live 1: the microphone through the voice gate (core/SpeechGate: only voice goes, the key is paid), one
      * Live transcription connection opened at the first voice and kept, its server-side activity detection ending each
      * utterance; the stream pauses (audioStreamEnd) in silence. As the gate closes the words are taken as whole when Gemini says
      * the turn is complete, or a moment after the last word that came after the close (VoiceSteps.atClose, flushAfter; before,
@@ -2487,6 +2487,12 @@ public final class VoiceControlService extends Service {
             if (s != session) return;
             boolean established = s.established;
             session = null; ready = false; s.close();
+            if (reason != null && !established && GeminiProtocol.transcribeRefused(reason)) {
+                // This key cannot open Transcribe Live 1 yet: 3.5 Transcribe Live at once, the utterance's audio kept.
+                store.phoneLog("  · 음성조작 받아쓰기 · " + GeminiProtocol.transcribeMoved(reason));
+                if (!closed) main.post(() -> { synchronized (GeminiHearing.this) { if (!closed && session == null) connect(); } });
+                return;
+            }
             if (reason != null && !established && !withoutLanguage && GeminiProtocol.languageRefused(reason)) {
                 // Asked again without the language at once, the utterance's audio kept.
                 withoutLanguage = true;

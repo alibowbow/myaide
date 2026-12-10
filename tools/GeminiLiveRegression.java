@@ -132,6 +132,28 @@ public final class GeminiLiveRegression {
         check(setup(GeminiProtocol.INTERPRETER, interpreter).getString("model").equals("models/gemini-3.5-live-translate-preview"), "the next connection opens 3.5");
         check(!GeminiProtocol.translateRefused(notFound) && !GeminiProtocol.translateRefused("RESOURCE_EXHAUSTED limit: 0"), "only once: 3.5's own refusal is said as it is");
 
+        // 받아쓰기 (준, 2026-12-10: "음성조작 퍼레 음성대화 받아쓰기 등 기본을 다 1 라이브로 하자"): every dictation connection opens
+        // Gemini Transcribe Live 1 with the language and text only; a key that cannot open it moves to 3.5 Transcribe Live once.
+        GeminiProtocol.Options heard = new GeminiProtocol.Options(); heard.speechLanguage = GeminiProtocol.KOREAN;
+        JSONObject dictation = setup(GeminiProtocol.DICTATION, heard);
+        check(dictation.getString("model").equals("models/gemini-transcribe-live-1"), "dictation model " + dictation.getString("model"));
+        check(dictation.getJSONObject("inputAudioTranscription").getJSONArray("languageCodes").getString(0).equals("ko-KR")
+            && dictation.getJSONObject("generationConfig").getJSONArray("responseModalities").getString(0).equals("TEXT")
+            && !dictation.getJSONObject("generationConfig").has("thinkingConfig") && !dictation.has("tools"), "Live 1 takes the language and writes text, as 3.5 did: " + dictation);
+        check(GeminiProtocol.transcribeLabel().equals("Gemini Transcribe Live 1"), "said as Gemini Transcribe Live 1");
+        GeminiProtocol.Options probe35 = new GeminiProtocol.Options(); probe35.transcribe = GeminiProtocol.TRANSCRIBE_35;
+        check(setup(GeminiProtocol.DICTATION, probe35).getString("model").equals("models/gemini-3.5-transcribe-live"), "연결 확인 opens 3.5 by its id");
+        String transcribeNotFound = "1008 models/gemini-transcribe-live-1 is not found for API version v1beta, or is not supported for bidiGenerateContent.";
+        check(!GeminiProtocol.transcribeRefused("API key not valid. Please pass a valid API key.") && GeminiProtocol.transcribeModel().equals(GeminiProtocol.TRANSCRIBE), "a key problem keeps Live 1 (handled as it is)");
+        check(!GeminiProtocol.transcribeRefused("1011 internal error") && !GeminiProtocol.transcribeRefused("Unsupported language code: ko-KR") && GeminiProtocol.transcribeModel().equals(GeminiProtocol.TRANSCRIBE), "a server hiccup or a refused language keeps it");
+        check(GeminiProtocol.transcribeRefused(transcribeNotFound) && GeminiProtocol.transcribeModel().equals(GeminiProtocol.TRANSCRIBE_35), "not found → 3.5 Transcribe Live");
+        check(setup(GeminiProtocol.DICTATION, heard).getString("model").equals("models/gemini-3.5-transcribe-live") && GeminiProtocol.transcribeLabel().equals("Gemini 3.5 Transcribe Live"), "the next connection opens 3.5 and says so");
+        check(!GeminiProtocol.transcribeRefused(transcribeNotFound) && !GeminiProtocol.transcribeRefused("RESOURCE_EXHAUSTED limit: 0"), "only once: 3.5's own refusal is handled as it always was");
+        check(GeminiProtocol.transcribeMoved(transcribeNotFound).startsWith("Gemini Transcribe Live 1을 이 키로 열 수 없어 3.5 Transcribe Live로"), "the phone log's line");
+        GeminiProtocol.transcribeAgain();
+        check(GeminiProtocol.transcribeRefused("429 RESOURCE_EXHAUSTED: You exceeded your current quota for gemini-transcribe-live-1, limit: 0") && GeminiProtocol.transcribeModel().equals(GeminiProtocol.TRANSCRIBE_35), "a free-tier limit of the new model → 3.5 too");
+        GeminiProtocol.transcribeAgain();
+
         // The same calls: promises with no call ("켜 드릴게요", "알려 드릴게요") and an English greeting answered in English.
         String told = GeminiProtocol.instructions(GeminiProtocol.ASSISTANT, options("gemini-4-live", "MEDIUM"));
         check(told.contains(GeminiProtocol.DO_NOT_PROMISE) && told.contains("Speak Korean, also when the user greets you in English"), "every assistant call: no promise without the call, Korean");
