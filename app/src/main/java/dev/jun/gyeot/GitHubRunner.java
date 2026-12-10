@@ -84,6 +84,8 @@ final class GitHubRunner extends WorkTools {
             ? " Report this lookup result to the user: " + mergeInspectionOutcome.optString("error") : mergeTask.guidance();
         return GitHubFunctions.instructions(github.write, github.repo, chosen) + scope;
     }
+    /** The repository and the permission the instructions above name (the merge guidance follows each turn on its own). */
+    @Override String setup() { return "github " + github.repo.toLowerCase(java.util.Locale.ROOT) + (github.write ? " write" : " read") + (chosen ? " chosen" : "") + ";"; }
     boolean mergeNeedsAction() { return github.write && mergeTask.exact() && !mergeAttempted && mergeOutcome == null && mergeInspectionOutcome == null; }
     JSONObject mergeInspectionResult() { return mergeInspectionOutcome; }
 

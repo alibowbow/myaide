@@ -23,7 +23,8 @@ final class TeamModels {
     /**
      * 작업창 on Antigravity: agy as an agent with the room's own tools over MCP (AgyRunner), its words streamed. The room
      * keeps one agy conversation (--conversation): a turn sends only the messages since agy last answered, and a changed
-     * room (another model, an edited history) starts a new one with the whole conversation.
+     * room (another model, an edited history, another GitHub repository or permission: WorkTools.setup) starts a new one
+     * with the whole conversation.
      */
     private WorkClient.Result antigravity(String model, String effort, boolean fresh, String room, String day, JSONArray turns, String context, WorkTools tools, Consumer<String> pieces, Consumer<String> stage, Runnable guard, java.util.concurrent.atomic.AtomicReference<Runnable> cancel, WorkSteering steering) throws Exception {
         int count = turns == null ? 0 : turns.length();
@@ -31,7 +32,10 @@ final class TeamModels {
         String key = surface + ":" + (room == null || room.isBlank() ? first : room);
         AntigravityAccount.Session kept = store.antigravity.session(key);
         String sent = store.antigravity.slug(model, effort);
-        boolean resume = !fresh && kept != null && kept.first().equals(first) && !kept.id().isEmpty() && kept.model().equals(sent) && kept.sent() > 0 && kept.sent() < count;
+        // A room whose repository (or its permission) changed since agy's conversation began starts a new one: agy keeps the
+        // first turn's instructions and is sent only the new messages, so it would still be told no repository was chosen.
+        String setup = tools == null ? "" : tools.setup();
+        boolean resume = AntigravityAccount.resumes(kept, fresh, first, sent, setup, count);
         StringBuilder talk = new StringBuilder();
         int unread = 0;
         for (int i = 0; i < count; i++) {
@@ -58,7 +62,7 @@ final class TeamModels {
             throw failure;
         }
         // The answer joins the room as the next turn, after the added words agy was handed: it has read up to and including it.
-        if (!r.conversation().isEmpty()) store.antigravity.remember(key, new AntigravityAccount.Session(r.conversation(), count + r.heard() + 1, first, sent));
+        if (!r.conversation().isEmpty()) store.antigravity.remember(key, new AntigravityAccount.Session(r.conversation(), count + r.heard() + 1, first, sent, AntigravityAccount.setupDigest(setup)));
         return new WorkClient.Result(r.text(), new JSONArray(), new JSONArray(), "", "", new JSONArray(), "", store.antigravity.label(model));
     }
     /** 작업창 on Groq: the room's newest conversation (Groq's per-minute allowance is small), answered as text, no tools. */

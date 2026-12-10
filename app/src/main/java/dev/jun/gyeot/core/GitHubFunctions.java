@@ -206,7 +206,9 @@ public final class GitHubFunctions {
      * folder first, and the feature was only on an open pull request's branch, which GitHub's code search does not index).
      */
     public static String lookFirst(String repo) {
-        return " The user chose the GitHub repository " + repo + " for this conversation (the picker under the message box). Unless they name another place,"
+        return " The user chose the GitHub repository " + repo + " for this conversation (the picker under the message box)."
+            + " They may have chosen it in the middle of the conversation: where earlier messages said no repository was selected or asked which one to use,"
+            + " that is out of date, so do not ask for the repository again. Unless they name another place,"
             + " what they ask about (an app, a screen, a feature, a file or a project by name, or a review, a report or a fix of it) is in that repository's code:"
             + " look there first. Start with its top folder and its README or CLAUDE.md, then github_list, github_search and github_read;"
             + " a name in the user's words is often spelled otherwise in code (메타 레이더 → MetaRadar, radar), so look for both."

@@ -10,6 +10,14 @@ abstract class WorkTools {
     abstract JSONArray declarations();
     abstract JSONObject run(String name, Object arguments);
     String instructions() { return ""; }
+    /**
+     * What these tools tell the model that the user can change between two messages of one conversation (a 작업창 room's
+     * GitHub repository and whether it may change it): a model that keeps its own conversation and is sent only the new
+     * messages (Antigravity, TeamModels.antigravity) starts it again with the whole room when this changes, as for a new model.
+     * 준: "깃헙 저장소 선택없음으로 대화하다가 중간에 저장소를 설정했는데 인식을 못하고 저장소를 알려달라고해" — agy still had
+     * the first turn's "No GitHub repository is selected … ask which one to use".
+     */
+    String setup() { return ""; }
     /** A ceiling of function rounds these tools set for a main-chat reply; 0 for none (only a stuck loop ends one: WorkBudget.stuck). */
     int rounds() { return 0; }
     boolean write() { return false; }
@@ -52,6 +60,7 @@ abstract class WorkTools {
                 return GitHubFunctions.failure("현재 팀에 허용되지 않은 도구입니다.");
             }
             String instructions() { return primary.instructions() + extra.instructions(); }
+            String setup() { return primary.setup() + extra.setup(); }
             int rounds() { return Math.max(primary.rounds(), extra.rounds()); }
             boolean write() { return primary.write(); }
             boolean inspectMerge(JSONArray turns) { return primary.inspectMerge(turns); }

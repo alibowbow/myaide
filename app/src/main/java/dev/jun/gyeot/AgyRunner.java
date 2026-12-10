@@ -76,13 +76,16 @@ final class AgyRunner {
         if (!m.isEmpty() && !m.matches("[a-z0-9][a-z0-9._-]{1,120}")) throw new IllegalArgumentException("Antigravity 모델 이름을 확인해 주세요.");
         String e = effort == null ? "" : effort.strip();
         String level = e.matches("[a-z0-9_-]{1,20}") ? e : "";
-        return run((id, bridge) -> {
+        Start fake = starter;
+        return run(fake != null ? fake : (id, bridge) -> {
             prepare(c, bridge);
             return LinuxRuntime.start(c, LinuxRuntime.rootfs(c), command(m, level, id), AntigravityCli.env());
         }, conversation, prompt, fullPrompt, tools, onText, onStage, guard, cancel, timeoutMs, steering, steerId);
     }
 
     interface Start { Process open(String conversation, Bridge bridge) throws Exception; }
+    /** Tests only: a stand-in agy (its input and output) in place of the one in the Linux runtime; null on the phone. */
+    static volatile Start starter;
 
     static Result run(Start start, String conversation, String prompt, String fullPrompt, WorkTools tools, Consumer<String> onText,
             Consumer<String> onStage, Runnable guard, AtomicReference<Runnable> cancel, long timeoutMs,
