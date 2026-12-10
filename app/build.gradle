@@ -142,8 +142,9 @@ android {
         // 0.4.841: 작업창에서 대화 중에 고른 GitHub 저장소를 Antigravity가 앎(첫 차례의 '저장소 없음' 지시를 계속 따르던 것: 저장소·바꾸기 허용이 바뀌면 새 대화로)
         // 0.4.842: 디시전이 근거로 고름 — AIMultiple 원본(HF 순위 파일, 브라우저 50작업)을 이 폰 시험과 한 계산(기대·하한)으로, 하한 60% 넘으면 시험 전에도 씀(Decider V1.3 무료), 자동 유료 호출 켜면 작업당 $0.02 기본, 디시전 화면은 설정 첫 화면 AI 활용에 (0.4.841은 galileo 몫)
         // 0.4.843: 홈 화면 녹화·녹음 바로가기 위성에 카메라(폰 카메라 앱)·무음카메라(앱의 셔터 소리 없는 카메라, DCIM/Camera에 저장)
-        versionCode 868
-        versionName '0.4.843'
+        // 0.4.844: 마이튜브가 가끔 흰 화면만 뜨던 것(로그인·재생 안 됨)을 스스로 알아채고 되살림(AI 브라우저의 PagePaint 감시: 다시 붙이기 → 새로 열기 → 말하기), 0.4.843과 함께
+        versionCode 869
+        versionName '0.4.844'
     }
     // The APK the phone installs is built from this type and re-signed with the pinned key (tools/build.py): never debuggable,
     // so a computer with USB debugging cannot run-as the app's files, attach a debugger to its keys or feed GeckoView a config

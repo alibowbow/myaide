@@ -39,6 +39,12 @@ public final class PagePaint {
      * fine. A fresh paint, or one look at the page, says it is there.
      */
     public void shown(long now) { shownAt = now; stepAt = now; step = 0; looking = false; painted = false; }
+    /**
+     * A new page began while this one is on screen (마이튜브's next video, its sign-in): watched again from now, but the steps
+     * already taken stand, so a page that stays white even in a new session is told about once and not opened again and again.
+     * Off the screen, nothing.
+     */
+    public void newPage(long now) { if (shownAt < 0) return; stepAt = now; painted = false; looking = false; }
     /** The page left the screen. */
     public void hidden() { shownAt = -1; looking = false; }
     public boolean onScreen() { return shownAt >= 0; }
@@ -115,4 +121,22 @@ public final class PagePaint {
     }
     /** What the browser's status line says when the page could not be brought back. */
     public static final String STUCK = "페이지가 그려지지 않아요 · 새로고침을 눌러 주세요";
+
+    /**
+     * 마이튜브's player, the same watch (준, 2026-12-10: "가끔 그런 현상이 있어 로그인도 안되고 재생도 안 되고 흰 화면만 뜨는 경우"): its page
+     * is a GeckoSession of its own in the same Gecko, white the same way. Its second step opens a new page at the video or
+     * sign-in it was on (a reload in the same session would ask the same content process that may be gone), so its words say so.
+     */
+    public static String tubeLine(Act act, String host, long since) {
+        String where = host == null || host.isBlank() ? "페이지" : host;
+        String secs = String.format(java.util.Locale.ROOT, "%.1f", since / 1000.0);
+        return switch (act) {
+            case REATTACH -> "마이튜브 · " + where + " · 화면에 나온 뒤 " + secs + "초 동안 한 색 화면이라 화면에 다시 붙임";
+            case RELOAD -> "마이튜브 · " + where + " · " + secs + "초 동안 그려지지 않아 페이지를 새로 열어 그 자리부터";
+            case TELL -> "마이튜브 · " + where + " · 새로 열어도 " + secs + "초 동안 그려지지 않음";
+            default -> "";
+        };
+    }
+    /** 마이튜브's status line when its page could not be brought back. */
+    public static final String TUBE_STUCK = "화면이 그려지지 않아요 · 마이튜브를 닫았다가 다시 열어 주세요";
 }

@@ -3,6 +3,8 @@ package dev.jun.gyeot;
 import android.content.Context;
 import android.os.Handler;
 import android.os.Looper;
+import android.os.SystemClock;
+import dev.jun.gyeot.core.PagePaint;
 import dev.jun.gyeot.core.MyTube;
 import dev.jun.gyeot.core.MyTubeBook;
 import java.util.ArrayList;
@@ -52,6 +54,15 @@ final class MyTubePlayer {
     static final String SIGN_IN = "https://accounts.google.com/ServiceLogin?service=youtube&uilel=3&passive=true&hl=ko&continue="
         + java.net.URLEncoder.encode("https://www.youtube.com/signin?action_handle_signin=true&app=m&hl=ko&next=" + java.net.URLEncoder.encode("https://m.youtube.com/", java.nio.charset.StandardCharsets.UTF_8), java.nio.charset.StandardCharsets.UTF_8);
     private String status = "";
+    /**
+     * The page back on screen (core/PagePaint, as the AI browser's; 준, 2026-12-10: "가끔 그런 현상이 있어 로그인도 안되고 재생도 안
+     * 되고 흰 화면만 뜨는 경우"): watched from when the page is put on 마이튜브's screen and at each new page, until Gecko says it
+     * showed something or a picture of it has something on it. A white one is put on the screen again, then opened anew where it
+     * was, then 마이튜브 says so; each step once, in the phone log. The page's loading (onPageStart … onPageStop) and when it last
+     * moved, so a load that moves is left alone. The page's address, for the log.
+     */
+    private final PagePaint paint = new PagePaint();
+    private boolean loading; private long movedAt; private String pageUrl = "";
     /** What the page said of the picture: the quality playing, those the video has, and whether it can be changed there. */
     private String qualityNow = ""; private List<String> levels = List.of(); private boolean qualitySettable = true;
     private final AtomicReference<Runnable> cancel = new AtomicReference<>();
@@ -109,10 +120,20 @@ final class MyTubePlayer {
         s.setContentDelegate(new GeckoSession.ContentDelegate() {
             @Override public void onKill(GeckoSession session) { main.post(() -> revive(s, false)); }
             @Override public void onCrash(GeckoSession session) { main.post(() -> revive(s, true)); }
+            @Override public void onFirstContentfulPaint(GeckoSession session) { main.post(() -> { if (s == MyTubePlayer.this.session) drawn(); }); }
+            @Override public void onPaintStatusReset(GeckoSession session) { main.post(() -> { if (s == MyTubePlayer.this.session) { paint.reset(); watchPaint(); } }); }
+        });
+        s.setProgressDelegate(new GeckoSession.ProgressDelegate() {
+            @Override public void onPageStart(GeckoSession session, String url) { main.post(() -> {
+                if (s != MyTubePlayer.this.session) return;
+                long now = SystemClock.elapsedRealtime(); loading = true; movedAt = now; paint.newPage(now); watchPaint();
+            }); }
+            @Override public void onProgressChange(GeckoSession session, int progress) { main.post(() -> { if (s == MyTubePlayer.this.session) movedAt = SystemClock.elapsedRealtime(); }); }
+            @Override public void onPageStop(GeckoSession session, boolean success) { main.post(() -> { if (s == MyTubePlayer.this.session) { loading = false; movedAt = SystemClock.elapsedRealtime(); } }); }
         });
         s.setNavigationDelegate(new GeckoSession.NavigationDelegate() {
             @Override public void onLocationChange(GeckoSession session, String url, List<GeckoSession.PermissionDelegate.ContentPermission> permissions, Boolean gesture) {
-                main.post(() -> followed(url));
+                main.post(() -> { if (s == MyTubePlayer.this.session && url != null) pageUrl = url; followed(url); });
             }
         });
         BrowserRuntime shared = BrowserRuntime.get(context);
@@ -170,6 +191,8 @@ final class MyTubePlayer {
         onScreen = true;
         if (view != shown) { view = shown; shown.setSession(session()); }
         session().setActive(true);
+        // Put on the screen (back to 마이튜브, a video or the sign-in chosen): watched afresh until it shows something.
+        paint.shown(SystemClock.elapsedRealtime()); watchPaint();
         if (leftPaused) { leftPaused = false; if (active() && !wantPlay) resume(); }
     }
     /**
@@ -178,7 +201,7 @@ final class MyTubePlayer {
      * by itself) and goes on when the screen is back. A sign-in waiting on another app (a code, a prompt) stays as it is.
      */
     void detach(GeckoView shown) {
-        onScreen = false;
+        onScreen = false; paint.hidden(); main.removeCallbacks(paintWatch);
         if (view == shown) { try { shown.releaseSession(); } catch (RuntimeException ignored) {} view = null; }
         if (session == null) return;
         if (signingIn) { session.setActive(true); return; }
@@ -191,15 +214,77 @@ final class MyTubePlayer {
     private void revive(GeckoSession which, boolean closed) {
         if (which != session) return;
         store.phoneLog("마이튜브 · 페이지가 " + (closed ? "멈춰" : "휴대폰 메모리 정리로 닫혀") + " 다시 열었어요");
+        reopen(which, closed);
+    }
+    /** The page opened again where it was: in a new session (closed) or the same one. The paint watch's steps stand. */
+    private void reopen(GeckoSession which, boolean closed) {
         port = null;
         if (closed) {
-            GeckoView shown = view; session = null; bound = false; pendingUri = null;
+            GeckoView shown = view; session = null; bound = false; pendingUri = null; loading = false;
             try { which.close(); } catch (RuntimeException ignored) {}
-            if (shown != null) { try { shown.releaseSession(); } catch (RuntimeException ignored) {} view = null; attach(shown); }
+            if (shown != null) {
+                try { shown.releaseSession(); } catch (RuntimeException ignored) {}
+                view = shown; shown.setSession(session()); session().setActive(true);
+                paint.newPage(SystemClock.elapsedRealtime()); watchPaint();
+            }
         }
         if (signingIn) open(SIGN_IN);
         else if (browsing) open(browseUrl);
         else if (active()) { boolean resume = wantPlay || playing; load(at); if (!resume) { wantPlay = false; status = "멈춤"; changed(); } }
+    }
+
+    // ── the page back on screen (core/PagePaint) ─────────────────────────────
+    private void watchPaint() { main.removeCallbacks(paintWatch); if (onScreen && view != null && paint.onScreen()) main.postDelayed(paintWatch, 500); }
+    private final Runnable paintWatch = new Runnable() {
+        @Override public void run() {
+            GeckoView shown = view; GeckoSession s = session;
+            if (!onScreen || shown == null || s == null) return;
+            PagePaint.Act act = paint.check(SystemClock.elapsedRealtime(), loading, movedAt);
+            if (act == PagePaint.Act.LOOK) look(shown, s); else paintStep(act);
+            if (paint.onScreen() && !paint.isPainted() && paint.step() < 3) main.postDelayed(this, 500);
+        }
+    };
+    /** Gecko showed the page: nothing more to do, and a word that it could not be drawn goes. */
+    private void drawn() {
+        paint.painted();
+        if (PagePaint.TUBE_STUCK.equals(status)) { status = ""; changed(); }
+    }
+    /** One picture of the page as it is on screen: blank (one clear colour, or none could be taken) takes the next step. */
+    private void look(GeckoView shown, GeckoSession s) {
+        GeckoResult<android.graphics.Bitmap> shot;
+        try { shot = shown.capturePixels(); } catch (RuntimeException failed) { shot = null; }
+        java.util.function.Consumer<Boolean> seen = blank -> main.post(() -> {
+            if (view != shown || session != s) return;
+            if (!blank) { drawn(); return; }
+            paintStep(paint.looked(SystemClock.elapsedRealtime(), true));
+        });
+        if (shot == null) { seen.accept(true); return; }
+        shot.accept(bitmap -> seen.accept(blankPicture(bitmap)), failure -> seen.accept(true));
+    }
+    /** The picture sampled on a 48 × 48 grid (core/PagePaint.blank); the bitmap is let go. */
+    private static boolean blankPicture(android.graphics.Bitmap bitmap) {
+        if (bitmap == null || bitmap.getWidth() <= 0 || bitmap.getHeight() <= 0) return true;
+        try {
+            int n = 48, w = bitmap.getWidth(), h = bitmap.getHeight(); int[] samples = new int[n * n];
+            for (int y = 0; y < n; y++) for (int x = 0; x < n; x++) samples[y * n + x] = bitmap.getPixel(Math.min(w - 1, x * w / n), Math.min(h - 1, y * h / n));
+            return PagePaint.blank(samples, n, n);
+        } finally { bitmap.recycle(); }
+    }
+    /** A step for a page that stayed white, written to the phone log with how long. */
+    private void paintStep(PagePaint.Act act) {
+        if (act == null || act == PagePaint.Act.NONE || act == PagePaint.Act.LOOK) return;
+        GeckoView shown = view; GeckoSession s = session;
+        if (shown == null || s == null) return;
+        String host = ""; try { host = android.net.Uri.parse(pageUrl).getHost(); } catch (RuntimeException ignored) {}
+        store.phoneLog(PagePaint.tubeLine(act, host, paint.since(SystemClock.elapsedRealtime())));
+        switch (act) {
+            // The display let go and taken again: Gecko starts drawing this page into the screen anew.
+            case REATTACH -> { try { shown.releaseSession(); } catch (RuntimeException ignored) {} s.setActive(true); shown.setSession(s); }
+            // A new page where it was (the video, the sign-in, the YouTube page): its content process asked anew.
+            case RELOAD -> reopen(s, true);
+            case TELL -> { status = PagePaint.TUBE_STUCK; changed(); }
+            default -> { }
+        }
     }
 
     // ── playing ──────────────────────────────────────────────────────────────

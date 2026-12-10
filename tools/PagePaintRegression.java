@@ -113,6 +113,44 @@ public final class PagePaintRegression {
         check(PagePaint.line(Act.NONE, "x.com", 1).isEmpty() && PagePaint.line(Act.LOOK, "x.com", 1).isEmpty(), "no line for nothing");
         check(PagePaint.held("x.com", 5_000).contains("AI 작업 중"), "held line");
         check(PagePaint.STUCK.contains("새로고침"), "the status says what to do");
+        // 마이튜브 (준, 2026-12-10: "가끔 그런 현상이 있어 로그인도 안되고 재생도 안 되고 흰 화면만 뜨는 경우"): the same watch on its
+        // own page, also at each new page (the next video, the sign-in). A new page is watched from its start, but the steps
+        // taken stand: a page white even in a new session is put back, opened anew and told about once each, never looped.
+        p = new PagePaint(); p.shown(0);
+        is(Act.LOOK, p.check(2_500, false, 0), "마이튜브: first look");
+        is(Act.REATTACH, p.looked(2_600, true), "white: on screen again");
+        is(Act.LOOK, p.check(5_100, false, 0), "second look");
+        is(Act.RELOAD, p.looked(5_200, true), "still white: opened anew");
+        p.newPage(5_300);                                    // the new session's page begins
+        check(p.step() == 2, "the steps stand across a new page: " + p.step());
+        is(Act.NONE, p.check(5_300 + PagePaint.STALL_MS - 1, true, 5_300), "its load, moving, is left alone");
+        is(Act.NONE, p.check(5_300 + PagePaint.AFTER_RELOAD_MS - 1, false, 5_300), "time after opening anew");
+        is(Act.LOOK, p.check(5_300 + PagePaint.AFTER_RELOAD_MS, false, 5_300), "third look");
+        is(Act.TELL, p.looked(13_400, true), "white again: told");
+        p.newPage(14_000);
+        for (long u = 14_000; u < 80_000; u += 500) is(Act.NONE, p.check(u, false, 14_000), "told once, no loop at " + u);
+        p.shown(90_000);
+        check(p.step() == 0, "back on the screen (마이튜브 opened again): fresh chances");
+        // The next video paints: everything starts over; a new page off the screen does nothing.
+        p = new PagePaint(); p.shown(0);
+        is(Act.LOOK, p.check(2_500, false, 0), "look");
+        is(Act.REATTACH, p.looked(2_600, true), "white once");
+        p.painted();
+        check(p.step() == 0 && p.isPainted(), "painted: the steps start over");
+        p.newPage(10_000);
+        check(!p.isPainted(), "a new page is not painted until it says so");
+        is(Act.NONE, p.check(10_000 + PagePaint.FIRST_MS - 1, false, 10_000), "the new page's time");
+        is(Act.LOOK, p.check(10_000 + PagePaint.FIRST_MS, false, 10_000), "the new page looked at");
+        is(Act.NONE, p.looked(12_600, false), "a black video page is drawn");
+        p = new PagePaint(); p.newPage(5_000);
+        check(!p.onScreen(), "a new page off the screen stays off it");
+        for (long u = 5_000; u < 40_000; u += 500) is(Act.NONE, p.check(u, false, 5_000), "off the screen at " + u);
+        // Its own words in the phone log and on its screen.
+        check(PagePaint.tubeLine(Act.REATTACH, "m.youtube.com", 2_600).equals("마이튜브 · m.youtube.com · 화면에 나온 뒤 2.6초 동안 한 색 화면이라 화면에 다시 붙임"), PagePaint.tubeLine(Act.REATTACH, "m.youtube.com", 2_600));
+        check(PagePaint.tubeLine(Act.RELOAD, "accounts.google.com", 5_200).equals("마이튜브 · accounts.google.com · 5.2초 동안 그려지지 않아 페이지를 새로 열어 그 자리부터"), PagePaint.tubeLine(Act.RELOAD, "accounts.google.com", 5_200));
+        check(PagePaint.tubeLine(Act.TELL, null, 13_400).startsWith("마이튜브 · 페이지 · 새로 열어도 13.4초"), PagePaint.tubeLine(Act.TELL, null, 13_400));
+        check(PagePaint.tubeLine(Act.NONE, "x", 0).isEmpty() && PagePaint.TUBE_STUCK.contains("다시 열어"), "nothing for NONE, and what to do when stuck");
+        check(PagePaint.line(Act.REATTACH, "aitimes.com", 2_500).startsWith("AI 브라우저 · "), "the AI browser's own words stay");
         System.out.println("PagePaintRegression OK · " + checks + " checks");
     }
     private static int[] fill(int n, int colour) { int[] a = new int[n]; java.util.Arrays.fill(a, colour); return a; }
