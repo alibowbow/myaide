@@ -29,8 +29,11 @@ import static org.robolectric.Shadows.shadowOf;
  * 제미나이로 하고 나머지는 백업요원으로 하자"). With no Gemini key the first backup hears: ElevenLabs Scribe Realtime over a fake
  * socket (the URL, the key's header, chunks of voice only and one commit at the end of each utterance, the words heard; the
  * socket kept for the next one, closed when idle and opened again with the voice held meanwhile; ElevenLabs refusing the key:
- * the next backup), and GPT Realtime Whisper (the session update and a plainer one when refused, 24 kHz appends, the commit,
- * deltas and the completed words; every session refused: that utterance and the rest per utterance). No HTTP request for
+ * the next backup), and GPT Live Transcribe (the session update and a plainer one when refused, 24 kHz appends, the commit,
+ * deltas and the completed words; every session refused: that utterance and the rest per utterance). The newest models
+ * first (준: "일레븐랩스는 Scribe v3 live자나", "Gpt모델도 라이브모델로 바꿨어?"), the one before when a key cannot open them:
+ * Scribe v3 Live refused at the door or after it opened → Scribe v2 Realtime with the voice sent again; gpt-live-transcribe
+ * refused as a model → gpt-realtime-whisper on the same socket, and from then on. No HTTP request for
  * the words while the stream hears.
  */
 @RunWith(RobolectricTestRunner.class)
@@ -44,7 +47,7 @@ public class LiveTranscribeTests {
     private final GroqWork.Net realGroq = GroqWork.net;
 
     @After public void restore() {
-        StreamEar.opener = realOpener; StreamEar.idleMs = 0; StreamEar.enabled = true;
+        StreamEar.opener = realOpener; StreamEar.idleMs = 0; StreamEar.enabled = true; StreamEar.scribeOld = false; StreamEar.gptOld = false;
         ElevenLabsAccount.net = realEleven; OpenAiVoices.net = realOpenAi; GroqWork.net = realGroq;
         VoiceControlService.streamKeys = (store, which) -> VoiceControl.STT_SCRIBE.equals(which) ? store.elevenlabs.key() : OpenAiVoices.key(store);
     }
@@ -195,13 +198,16 @@ public class LiveTranscribeTests {
             JSONObject update = new JSONObject(await(() -> w.sent.isEmpty() ? null : w.sent.get(0)));
             assertEquals("session.update", update.getString("type"));
             JSONObject input = update.getJSONObject("session").getJSONObject("audio").getJSONObject("input");
-            assertEquals("gpt-realtime-whisper", input.getJSONObject("transcription").getString("model"));
+            assertEquals("gpt-live-transcribe", input.getJSONObject("transcription").getString("model"));
+            assertEquals("languages, plural, for this model", "[\"ko\"]", input.getJSONObject("transcription").getJSONArray("languages").toString());
             assertTrue("the app ends each utterance (turn_detection null)", input.has("turn_detection") && input.isNull("turn_detection"));
             // Refused once: a plainer session goes.
-            w.events.message("{\"type\":\"error\",\"error\":{\"type\":\"invalid_request_error\",\"code\":\"unknown_parameter\",\"message\":\"Unknown parameter\",\"param\":\"session.audio.input.transcription.prompt\"}}");
+            w.events.message("{\"type\":\"error\",\"error\":{\"type\":\"invalid_request_error\",\"code\":\"unknown_parameter\",\"message\":\"Unknown parameter\",\"param\":\"session.audio.input.transcription.keywords\"}}");
             await(() -> w.sent.size() >= 2 ? Boolean.TRUE : null);
             JSONObject plainer = new JSONObject(w.sent.get(1));
-            assertFalse("tier 1: no prompt", plainer.getJSONObject("session").getJSONObject("audio").getJSONObject("input").getJSONObject("transcription").has("prompt"));
+            JSONObject plainerT = plainer.getJSONObject("session").getJSONObject("audio").getJSONObject("input").getJSONObject("transcription");
+            assertFalse("tier 1: no keywords", plainerT.has("keywords"));
+            assertEquals("still the live model", "gpt-live-transcribe", plainerT.getString("model"));
             w.events.message("{\"type\":\"session.updated\",\"session\":{}}");
             await(() -> { try { return w.of("type", "input_audio_buffer.commit").isEmpty() ? null : Boolean.TRUE; } catch (Exception x) { return null; } });
             int up = 0;
@@ -226,7 +232,7 @@ public class LiveTranscribeTests {
                 await(() -> w2.sent.size() >= n ? Boolean.TRUE : null);
                 w2.events.message("{\"type\":\"error\",\"error\":{\"type\":\"invalid_request_error\",\"code\":\"invalid_value\",\"message\":\"Invalid value\",\"param\":\"session.type\"}}");
             }
-            assertTrue("said once: " + store.phoneLogText(), waitFor(store, "실시간 연결이 안 돼 말이 끝난 뒤 보내요"));
+            assertTrue("said once: " + store.phoneLogText(), waitFor(store, "GPT Live Transcribe 연결이 안 돼 말이 끝난 뒤 보내요"));
             assertTrue("the utterance said meanwhile heard per utterance: " + store.phoneLogText(), waitFor(store, "음성조작 들림 · 홈 화면 가 줘"));
             assertEquals(1, batch.size());
             assertTrue("gpt-transcribe asked: " + batch.get(0).substring(0, 120), batch.get(0).contains("name=\"model\"\r\n\r\n" + OpenAiVoice.TRANSCRIBE_MODEL));
@@ -235,6 +241,127 @@ public class LiveTranscribeTests {
             for (int i = 0; i < 300 && batch.size() < 2; i++) { Thread.sleep(10); idle(); }
             assertEquals("the next utterance per utterance too", 2, batch.size());
             assertEquals("no socket again this run", 2, wires.size());
+        } finally { service.onDestroy(); }
+    }
+
+    /**
+     * Scribe v3 Live first; a key that cannot open it (refused at the door: HTTP 400) is heard by Scribe v2 Realtime at once,
+     * said once in the phone log, and from then on. Refused after it opened, before any words (invalid_request), the voice it
+     * was sent goes again to v2 Realtime: no utterance lost to the switch.
+     */
+    @Test public void scribeV3LiveRefusedIsHeardByV2Realtime() throws Exception {
+        Application app = RuntimeEnvironment.getApplication(); AppStore store = ((GyeotApp) app).store();
+        shadowOf(app).grantPermissions(Manifest.permission.RECORD_AUDIO);
+        BrowserModelTests.groq(store);
+        app.getSharedPreferences("secret", 0).edit().putString(SecretStore.ELEVENLABS, "iv:sealed").commit();
+        List<Wire> wires = fakeSockets();
+        List<String> batch = Collections.synchronizedList(new ArrayList<>());
+        ElevenLabsAccount.net = (method, url, key, headers, body, timeoutMs, cancel) -> { batch.add(url); return new ElevenLabsAccount.Reply(500, "{}"); };
+        GroqWork.net = (url, type, body, timeoutMs, cancel) -> new GroqWork.Reply(200, Map.of(), "{\"choices\":[{\"message\":{\"content\":\"{\\\"act\\\":\\\"ignore\\\"}\"}}]}");
+        List<VoiceControlTests.FakeEar> ears = new ArrayList<>();
+        VoiceControlService service = start(app, ears);
+        try {
+            VoiceControlTests.FakeEar e = ears.get(0);
+            // Refused at the door: v2 Realtime opened at once, the voice held until it started.
+            say(e, 15);
+            Wire w0 = wire(wires, 0); assertNotNull(w0);
+            assertTrue("v3 Live asked first: " + w0.url, w0.url.contains("model_id=scribe_v3_live"));
+            w0.events.closed(1002, "Invalid status code received: 400 Status line: HTTP/1.1 400 Bad Request");
+            Wire w1 = wire(wires, 1); assertNotNull("opened again at once", w1);
+            assertEquals(LiveTranscribe.scribeUrl(true), w1.url);
+            assertTrue("said once: " + store.phoneLogText(), waitFor(store, "이 키로 Scribe v3 Live를 열 수 없어 Scribe v2 Realtime으로 들어요 · HTTP 400"));
+            w1.events.opened();
+            w1.events.message("{\"message_type\":\"session_started\",\"session_id\":\"s1\",\"config\":{}}");
+            await(() -> { try { return w1.of("message_type", "input_audio_chunk").stream().anyMatch(j -> j.optBoolean("commit")) ? Boolean.TRUE : null; } catch (Exception x) { return null; } });
+            w1.events.message("{\"message_type\":\"committed_transcript\",\"text\":\"다음 곡\"}");
+            assertTrue("v2 Realtime heard it: " + store.phoneLogText(), waitFor(store, "음성조작 들림 · 다음 곡"));
+            assertFalse("the dead socket was sent nothing", w0.sent.stream().anyMatch(s -> s.contains("input_audio_chunk")));
+
+            // Closed when idle; v2 Realtime from then on.
+            StreamEar.idleMs = 150;
+            w1.events.message("{\"message_type\":\"warning\",\"warning\":\"touch\"}");
+            for (int i = 0; i < 100 && !w1.closed; i++) { Thread.sleep(10); idle(); }
+            StreamEar.idleMs = 0;
+            say(e, 15);
+            Wire w2 = wire(wires, 2); assertNotNull(w2);
+            assertEquals("v2 Realtime from then on", LiveTranscribe.scribeUrl(true), w2.url);
+            w2.events.opened(); w2.events.message("{\"message_type\":\"session_started\",\"session_id\":\"s2\",\"config\":{}}");
+            await(() -> w2.sent.size() > 10 ? Boolean.TRUE : null);
+            w2.events.message("{\"message_type\":\"committed_transcript\",\"text\":\"이전 곡\"}");
+            assertTrue(waitFor(store, "음성조작 들림 · 이전 곡"));
+
+            // A new run's v3 Live refused after it opened, before any words: what it was sent goes again to v2 Realtime.
+            StreamEar.scribeOld = false;
+            StreamEar.idleMs = 150;
+            w2.events.message("{\"message_type\":\"warning\",\"warning\":\"touch\"}");
+            for (int i = 0; i < 100 && !w2.closed; i++) { Thread.sleep(10); idle(); }
+            StreamEar.idleMs = 0;
+            say(e, 15);
+            Wire w3 = wire(wires, 3); assertNotNull(w3);
+            assertTrue(w3.url.contains("model_id=scribe_v3_live"));
+            w3.events.opened(); w3.events.message("{\"message_type\":\"session_started\",\"session_id\":\"s3\",\"config\":{}}");
+            await(() -> { try { return w3.of("message_type", "input_audio_chunk").stream().anyMatch(j -> j.optBoolean("commit")) ? Boolean.TRUE : null; } catch (Exception x) { return null; } });
+            int sentToV3 = w3.of("message_type", "input_audio_chunk").size();
+            w3.events.message("{\"message_type\":\"invalid_request\",\"error\":\"Model scribe_v3_live is not available\"}");
+            Wire w4 = wire(wires, 4); assertNotNull("v2 Realtime opened at once", w4);
+            assertEquals(LiveTranscribe.scribeUrl(true), w4.url);
+            w4.events.opened();
+            await(() -> w4.sent.size() >= sentToV3 ? Boolean.TRUE : null);
+            assertEquals("the voice v3 Live never answered sent again, with its commit", sentToV3, w4.of("message_type", "input_audio_chunk").size());
+            assertTrue(new JSONObject(w4.sent.get(w4.sent.size() - 1)).getBoolean("commit"));
+            w4.events.message("{\"message_type\":\"session_started\",\"session_id\":\"s4\",\"config\":{}}");
+            w4.events.message("{\"message_type\":\"committed_transcript\",\"text\":\"소리 줄여\"}");
+            assertTrue("heard after the switch: " + store.phoneLogText(), waitFor(store, "음성조작 들림 · 소리 줄여"));
+            assertTrue("no per-utterance request: " + batch, batch.isEmpty());
+        } finally { service.onDestroy(); }
+    }
+
+    /**
+     * GPT Live Transcribe first (gpt-live-transcribe, languages); refused as a model, gpt-realtime-whisper is asked on the
+     * same socket at once (language, turn_detection null), said once, and the next socket starts with it.
+     */
+    @Test public void gptLiveTranscribeRefusedIsHeardByRealtimeWhisper() throws Exception {
+        Application app = RuntimeEnvironment.getApplication(); AppStore store = ((GyeotApp) app).store();
+        shadowOf(app).grantPermissions(Manifest.permission.RECORD_AUDIO);
+        BrowserModelTests.groq(store);
+        app.getSharedPreferences("secret", 0).edit().putString(SecretStore.OPENAI_API, "iv:sealed").commit();
+        store.settings.edit().putString(VoiceControlService.STT_FIRST, VoiceControl.STT_GPT).commit();
+        List<Wire> wires = fakeSockets();
+        List<String> batch = Collections.synchronizedList(new ArrayList<>());
+        OpenAiVoices.net = (url, key, headers, body, timeoutMs, cancel) -> { batch.add(url); return new OpenAiVoices.Reply(500, "{}"); };
+        GroqWork.net = (url, type, body, timeoutMs, cancel) -> new GroqWork.Reply(200, Map.of(), "{\"choices\":[{\"message\":{\"content\":\"{\\\"act\\\":\\\"ignore\\\"}\"}}]}");
+        List<VoiceControlTests.FakeEar> ears = new ArrayList<>();
+        VoiceControlService service = start(app, ears);
+        try {
+            VoiceControlTests.FakeEar e = ears.get(0);
+            say(e, 15);
+            Wire w = wire(wires, 0); assertNotNull(w);
+            w.events.opened();
+            w.events.message("{\"type\":\"session.created\",\"session\":{}}");
+            JSONObject first = new JSONObject(await(() -> w.sent.isEmpty() ? null : w.sent.get(0)));
+            assertEquals("gpt-live-transcribe", first.getJSONObject("session").getJSONObject("audio").getJSONObject("input").getJSONObject("transcription").getString("model"));
+            w.events.message("{\"type\":\"error\",\"error\":{\"type\":\"invalid_request_error\",\"code\":\"model_not_found\",\"message\":\"The model gpt-live-transcribe does not exist or you do not have access to it.\"}}");
+            await(() -> w.sent.size() >= 2 ? Boolean.TRUE : null);
+            JSONObject input = new JSONObject(w.sent.get(1)).getJSONObject("session").getJSONObject("audio").getJSONObject("input");
+            JSONObject t = input.getJSONObject("transcription");
+            assertEquals("straight to Realtime Whisper", "gpt-realtime-whisper", t.getString("model"));
+            assertEquals("ko", t.getString("language")); assertFalse(t.has("languages"));
+            assertTrue("the app still ends each utterance", input.isNull("turn_detection"));
+            assertTrue("said once: " + store.phoneLogText(), waitFor(store, "이 키로 GPT Live Transcribe를 열 수 없어 GPT Realtime Whisper로 들어요"));
+            assertFalse("not taken for a refused key", store.phoneLogText().contains("OpenAI가 이 API 키를 받지 않아요"));
+            w.events.message("{\"type\":\"session.updated\",\"session\":{}}");
+            await(() -> { try { return w.of("type", "input_audio_buffer.commit").isEmpty() ? null : Boolean.TRUE; } catch (Exception x) { return null; } });
+            w.events.message("{\"type\":\"input_audio_buffer.committed\",\"item_id\":\"i1\"}");
+            w.events.message("{\"type\":\"conversation.item.input_audio_transcription.completed\",\"item_id\":\"i1\",\"transcript\":\"다음 곡\"}");
+            assertTrue("Realtime Whisper heard it: " + store.phoneLogText(), waitFor(store, "음성조작 들림 · 다음 곡"));
+            w.close();
+            say(e, 15);
+            Wire w2 = wire(wires, 1); assertNotNull(w2);
+            w2.events.opened();
+            w2.events.message("{\"type\":\"session.created\",\"session\":{}}");
+            JSONObject again = new JSONObject(await(() -> w2.sent.isEmpty() ? null : w2.sent.get(0)));
+            assertEquals("Realtime Whisper from then on", "gpt-realtime-whisper", again.getJSONObject("session").getJSONObject("audio").getJSONObject("input").getJSONObject("transcription").getString("model"));
+            assertTrue("no per-utterance request: " + batch, batch.isEmpty());
         } finally { service.onDestroy(); }
     }
 }

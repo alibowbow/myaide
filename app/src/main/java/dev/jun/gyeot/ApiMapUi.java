@@ -334,7 +334,7 @@ final class ApiMapUi {
         for (String id : rest) { String a = sttApi(id); if (!apis.contains(a)) apis.add(a); }
         List<String> backs = new java.util.ArrayList<>(rest); backs.remove(VoiceControl.STT_GEMINI);
         String note = (!now.equals(order.get(0)) && VoiceControl.STT_GEMINI.equals(order.get(0)) ? "Gemini 키 없음 · " : "") + "백업 " + VoiceControl.backupLine(backs);
-        return use("sttControl", ApiMap.EARS, "음성조작 받아쓰기", VoiceControl.sttLabel(now) + " · " + VoiceControl.sttWay(now), "", apis, note);
+        return use("sttControl", ApiMap.EARS, "음성조작 받아쓰기", VoiceControl.liveName(now), "", apis, note);
     }
     private boolean sttUsable(String id) {
         return switch (id) {
@@ -455,8 +455,8 @@ final class ApiMapUi {
      */
     private void controlEarsMenu(View anchor) {
         String first = store.settings.getString(VoiceControlService.STT_FIRST, "");
-        Ui.Menu menu = ui.menu("음성조작 받아쓰기", "기본은 Gemini · 안 되면 백업이 위에서부터 대신 들어요");
-        menu.choice(VoiceControl.sttLabel(VoiceControl.STT_GEMINI) + " · 실시간 · " + (store.secrets.hasWorkKey() ? "기본" : "Gemini 키 필요"), true, () -> {
+        Ui.Menu menu = ui.menu("음성조작 받아쓰기", "기본은 Gemini · 안 되면 백업이 대신 들어요");
+        menu.choice(VoiceControl.liveName(VoiceControl.STT_GEMINI) + " · " + (store.secrets.hasWorkKey() ? "기본" : "Gemini 키 필요"), true, () -> {
             if (!store.secrets.hasWorkKey()) open.accept("key", "");
         });
         int n = 1;
@@ -467,7 +467,8 @@ final class ApiMapUi {
                 case VoiceControl.STT_GPT -> OpenAiVoices.usable(store) ? "API 키" : "키 넣기";
                 default -> "기기 안";
             };
-            menu.choice("백업 " + n++ + " · " + VoiceControl.sttLabel(id) + " · " + VoiceControl.sttWay(id) + " · " + need, false, () -> {
+            if (n == 1) menu.section("백업 · 안 되면 위에서부터");
+            menu.choice(n++ + " · " + VoiceControl.liveName(id) + " · " + need, false, () -> {
                 store.settings.edit().putString(VoiceControlService.STT_FIRST, id).apply(); store.changed();
                 if (VoiceControl.STT_SCRIBE.equals(id) && !store.elevenlabs.connected()) ElevenLabsUi.keySheet(activity, ui, store);
                 else if (VoiceControl.STT_GPT.equals(id) && !OpenAiVoices.usable(store)) OpenAiApiUi.keySheet(activity, ui, store);

@@ -169,14 +169,14 @@ public final class OpenAiVoiceRegression {
 
     private static void recognizers() {
         check(VoiceControl.STTS.equals(List.of(VoiceControl.STT_GEMINI, VoiceControl.STT_WHISPER, VoiceControl.STT_SCRIBE, VoiceControl.STT_GPT, VoiceControl.STT_PHONE)), "GPT after Scribe, before the phone's own: " + VoiceControl.STTS);
-        check(VoiceControl.sttLabel(VoiceControl.STT_GPT).equals("GPT Transcribe"), "its name");
+        check(VoiceControl.sttLabel(VoiceControl.STT_GPT).equals("GPT Transcribe") && VoiceControl.liveLabel(VoiceControl.STT_GPT).equals("GPT Live Transcribe"), "its names: per utterance, and as 음성조작 hears with it");
         check(VoiceControl.sttShort(VoiceControl.STT_GPT).equals("GPT"), "short");
         check(VoiceControl.stt(VoiceControl.STT_GPT, id -> true).equals(VoiceControl.STT_GPT), "chosen and usable");
         check(VoiceControl.stt(VoiceControl.STT_GPT, id -> !id.equals(VoiceControl.STT_GPT)).equals(VoiceControl.STT_GEMINI), "no key: Gemini");
         check(VoiceControl.sttNote(VoiceControl.STT_GPT, VoiceControl.STT_WHISPER).equals("OpenAI API 키가 없어서 Whisper로 들어요"), VoiceControl.sttNote(VoiceControl.STT_GPT, VoiceControl.STT_WHISPER));
         check(VoiceControl.sttDown(VoiceControl.STT_GPT, "OpenAI가 이 API 키를 받지 않아요", VoiceControl.STT_GEMINI).equals("OpenAI가 이 API 키를 받지 않아요 · Gemini로 들어요"), "down, heard by the next");
         check(VoiceControl.sttDown(VoiceControl.STT_GPT, "", "").equals("GPT Transcribe를 못 써요 · 음성조작을 껐어요"), "down with none left");
-        check(VoiceControl.scribeDown("", "").equals("ElevenLabs Scribe를 못 써요 · 음성조작을 껐어요"), "Scribe's line as before");
+        check(VoiceControl.scribeDown("", "").equals("ElevenLabs Scribe v3를 못 써요 · 음성조작을 껐어요"), "Scribe's line as before");
         check(VoiceControl.OWNER_PHONE_STT.contains("GPT"), "내 목소리만 듣기 names GPT among the recognizers that check");
     }
 }

@@ -235,6 +235,7 @@ final class AppStore {
         groq = new GroqAccount(secrets, settings, this::changed);
         typecast = new TypecastAccount(secrets, settings, this::changed);
         elevenlabs = new ElevenLabsAccount(secrets, settings, this::changed);
+        elevenlabs.log = this::phoneLog;
         liquid = new LiquidAccount(secrets, this::changed);
         openrouter = new OpenRouterAccount(secrets, this::changed);
         decisionLog = new DecisionLog(root, this::changed);
@@ -528,8 +529,8 @@ final class AppStore {
         if (GeminiProtocol.TRANSLATE_35.equals(model)) return "Gemini 3.5 Live Translate";
         if (GeminiProtocol.TRANSCRIBE.equals(model)) return "Gemini Transcribe Live 1";
         if (GeminiProtocol.TRANSCRIBE_35.equals(model)) return "Gemini 3.5 Transcribe Live";
-        if ("groq-whisper".equals(model)) return "Groq Whisper";
-        if ("elevenlabs-scribe".equals(model)) return "ElevenLabs Scribe";
+        if ("groq-whisper".equals(model)) return "Groq Whisper Large v3";
+        if ("elevenlabs-scribe".equals(model)) return "ElevenLabs Scribe v3";
         if (dev.jun.gyeot.core.OpenAiVoice.TRANSCRIBE_MODEL.equals(model)) return "GPT Transcribe";
         if (dev.jun.gyeot.core.RealtimeVoice.LIVE_MODEL.equals(model)) return "GPT 최신 음성 (GPT-Live)";
         if (dev.jun.gyeot.core.OpenAiVoice.REALTIME_MINI.equals(model)) return "GPT 음성 · Realtime 2.1 mini";

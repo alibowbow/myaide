@@ -589,7 +589,7 @@ public class BuddyEarTests {
 
         // Scribe: no Live connection, Scribe's words; then a refused key: Whisper for the rest of the talk.
         BuddyTalk.ear(store, dev.jun.gyeot.core.VoiceControl.STT_SCRIBE);
-        assertEquals("ElevenLabs Scribe", BuddyTalk.earLabel(app, store));
+        assertEquals("ElevenLabs Scribe v3", BuddyTalk.earLabel(app, store));
         BuddyVoice talk = new BuddyVoice(app, store);
         try {
             talk.start();

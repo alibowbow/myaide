@@ -1058,8 +1058,8 @@ public final class MainActivity extends Activity {
         choices.addView(ui.sectionHeader("받아쓰기 모델"));
         String[][] models = {
             {dev.jun.gyeot.core.VoiceControl.STT_GEMINI, "Gemini Transcribe Live 1 (기본 · 실시간)"},
-            {dev.jun.gyeot.core.VoiceControl.STT_SCRIBE, "ElevenLabs Scribe" + (store.elevenlabs.connected() ? "" : " · API 키 필요")},
-            {dev.jun.gyeot.core.VoiceControl.STT_WHISPER, "Groq Whisper" + (store.groq.connected() ? "" : " · API 키 필요")},
+            {dev.jun.gyeot.core.VoiceControl.STT_SCRIBE, "ElevenLabs Scribe v3" + (store.elevenlabs.connected() ? "" : " · API 키 필요")},
+            {dev.jun.gyeot.core.VoiceControl.STT_WHISPER, "Groq Whisper Large v3" + (store.groq.connected() ? "" : " · API 키 필요")},
             {dev.jun.gyeot.core.VoiceControl.STT_GPT, "GPT Transcribe" + (OpenAiVoices.usable(store) ? "" : " · OpenAI API 키 필요")}
         };
         for (String[] m : models) {
@@ -5593,7 +5593,7 @@ public final class MainActivity extends Activity {
         add(ui.sectionHeader("받아쓰기 모델"), 0);
         LinearLayout dictGroup = ui.group();
         String[] dictIds = {dev.jun.gyeot.core.VoiceControl.STT_GEMINI, dev.jun.gyeot.core.VoiceControl.STT_SCRIBE, dev.jun.gyeot.core.VoiceControl.STT_WHISPER, dev.jun.gyeot.core.VoiceControl.STT_GPT};
-        String[] dictLabels = {"Gemini Transcribe Live 1 · 기본", "ElevenLabs Scribe", "Groq Whisper", "GPT Transcribe · OpenAI API 키"};
+        String[] dictLabels = {"Gemini Transcribe Live 1 · 기본", "ElevenLabs Scribe v3", "Groq Whisper Large v3", "GPT Transcribe · OpenAI API 키"};
         int dictIdx = Math.max(0, java.util.Arrays.asList(dictIds).indexOf(store.dictationEngine()));
         ui.addRow(dictGroup, ui.choiceRow("받아쓰기 모델", "받아쓰기 모델", "메인 화면 ‘받아쓰기 ▾’에서도 바로 바꿀 수 있어요", dictLabels, dictIdx, position -> {
             store.settings.edit().putString(AppStore.DICTATION_ENGINE, dictIds[position]).apply();

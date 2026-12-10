@@ -71,7 +71,7 @@ final class VoiceControlUi {
         String[] labels = new String[VoiceControl.BACKUPS.size()];
         for (int i = 0; i < labels.length; i++) {
             String id = VoiceControl.BACKUPS.get(i);
-            labels[i] = VoiceControl.sttLabel(id) + " · " + VoiceControl.sttWay(id) + switch (id) {
+            labels[i] = VoiceControl.liveName(id) + switch (id) {
                 case VoiceControl.STT_WHISPER -> " · 무료"; case VoiceControl.STT_SCRIBE -> " · 내 키"; case VoiceControl.STT_GPT -> " · OpenAI API 키"; default -> "";
             };
         }

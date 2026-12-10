@@ -21,8 +21,12 @@ public final class Scribe {
     public static final String HOST = "https://api.elevenlabs.io", URL = HOST + "/v1/speech-to-text", SUBSCRIPTION = HOST + "/v1/user/subscription";
     /** Where a key is made (ElevenLabs → Developers → API Keys). */
     public static final String KEYS = "https://elevenlabs.io/app/settings/api-keys";
-    /** The batch model and the language said (ISO 639-1; the answer names it in three letters, kor). */
-    public static final String MODEL = "scribe_v2", LANGUAGE = "ko";
+    /**
+     * The batch model and the language said (ISO 639-1; the answer names it in three letters, kor): Scribe v3 (ElevenLabs'
+     * models page, read 2026-12-10: "Change model_id from scribe_v2 to scribe_v3. Existing request parameters work without
+     * changes", the same $0.20 an hour, 27% fewer word errors), and Scribe v2 (still available) when a key is refused v3.
+     */
+    public static final String MODEL = "scribe_v3", OLD = "scribe_v2", LANGUAGE = "ko";
     /** How long a short utterance's words are waited for. */
     public static final int TIMEOUT_MS = 20_000;
     /** The longest utterance sent (a voice command; the gate never holds more than a few seconds). */
@@ -35,9 +39,10 @@ public final class Scribe {
     }
 
     /** The multipart body of one request: model_id, language_code, tag_audio_events off, and the WAV as file. */
-    public static byte[] form(String boundary, byte[] wav) {
+    public static byte[] form(String boundary, byte[] wav) { return form(boundary, wav, MODEL); }
+    public static byte[] form(String boundary, byte[] wav, String model) {
         ByteArrayOutputStream out = new ByteArrayOutputStream((wav == null ? 0 : wav.length) + 1024);
-        field(out, boundary, "model_id", MODEL);
+        field(out, boundary, "model_id", model == null || model.isBlank() ? MODEL : model);
         field(out, boundary, "language_code", LANGUAGE);
         field(out, boundary, "tag_audio_events", "false");
         write(out, "--" + boundary + "\r\nContent-Disposition: form-data; name=\"file\"; filename=\"voice.wav\"\r\nContent-Type: audio/wav\r\n\r\n");
@@ -87,6 +92,12 @@ public final class Scribe {
             said = said.replaceAll("\\s+", " ").strip();
             return said.length() <= 80 ? said : said.substring(0, 80) + "…";
         } catch (Exception notJson) { return ""; }
+    }
+    /** The model itself was refused (a key or plan that cannot use Scribe v3: 400/404/422 that names the model): v2 asks again. */
+    public static boolean modelRefused(int status, String body) {
+        if (status != 400 && status != 404 && status != 422) return false;
+        String b = (body == null ? "" : body).toLowerCase(Locale.ROOT);
+        return b.contains("model") || status == 404 && b.isBlank();
     }
     public static Refusal refusal(int status, String body) {
         String kind = status(body);

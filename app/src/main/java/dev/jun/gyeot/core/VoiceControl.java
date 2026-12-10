@@ -553,14 +553,27 @@ public final class VoiceControl {
      * Gemini Transcribe Live 1 (streaming, the default), Groq Whisper (free, per utterance: Groq has no streaming), ElevenLabs
      * Scribe (the user's key: core/Scribe; 준: "일레븐랩스 스크라이브를 추가하자"), GPT Transcribe (the OpenAI API key:
      * core/OpenAiVoice; 준: "이런걸 해당기능에서 선택할 수는 없어?", "Api"), the phone's own recognizer. 음성조작 hears Scribe and
-     * GPT as they are said too (core/LiveTranscribe: Scribe Realtime, GPT Realtime Whisper; 준: "저기 선택메뉴들 모두 라이브로
+     * GPT as they are said too (core/LiveTranscribe: Scribe v3 Live, GPT Live Transcribe; 준: "저기 선택메뉴들 모두 라이브로
      * 바꿔줘"), per utterance only when that stream cannot be used. In this order the next one
      * that can run hears when the chosen one cannot (stt). The settings row lists them in this order too.
      */
     public static final String STT_GEMINI = "gemini", STT_WHISPER = "whisper", STT_SCRIBE = "scribe", STT_GPT = "gpt", STT_PHONE = "phone";
     public static final List<String> STTS = List.of(STT_GEMINI, STT_WHISPER, STT_SCRIBE, STT_GPT, STT_PHONE);
     public static String sttLabel(String id) {
-        return switch (id == null ? "" : id) { case STT_WHISPER -> "Groq Whisper"; case STT_SCRIBE -> "ElevenLabs Scribe"; case STT_GPT -> "GPT Transcribe"; case STT_PHONE -> "휴대폰 인식기"; default -> GeminiProtocol.transcribeLabel(); };
+        return switch (id == null ? "" : id) { case STT_WHISPER -> "Groq Whisper Large v3"; case STT_SCRIBE -> "ElevenLabs Scribe v3"; case STT_GPT -> "GPT Transcribe"; case STT_PHONE -> "휴대폰 인식기"; default -> GeminiProtocol.transcribeLabel(); };
+    }
+    /**
+     * Each recognizer by the exact name of the model 음성조작 hears with (준: "각각의 정확한 모델명을 입력해야지 제미니처럼 실시간
+     * 모델이 따로 다 있자나"): Scribe and GPT stream there, so their realtime models (ElevenLabs Scribe v3 Live,
+     * scribe_v3_live; GPT Live Transcribe, gpt-live-transcribe); sttLabel names the per-utterance ones (Scribe v3,
+     * GPT Transcribe) that 퍼레's ear and 받아쓰기 모드 use.
+     */
+    public static String liveLabel(String id) {
+        return switch (id == null ? "" : id) { case STT_SCRIBE -> "ElevenLabs Scribe v3 Live"; case STT_GPT -> "GPT Live Transcribe"; default -> sttLabel(id); };
+    }
+    /** liveLabel with how it hears where its name does not say it: "Groq Whisper Large v3 · 말 끝나고", "휴대폰 인식기 · 실시간". */
+    public static String liveName(String id) {
+        return switch (id == null ? "" : id) { case STT_WHISPER -> sttLabel(id) + " · 말 끝나고"; case STT_PHONE -> sttLabel(id) + " · 실시간"; default -> liveLabel(id); };
     }
     /**
      * How 음성조작 hears with it: as it is said (실시간: Gemini, Scribe and GPT stream, the phone's recognizer writes as it goes),
@@ -574,7 +587,7 @@ public final class VoiceControl {
     /**
      * 음성조작 hears with Gemini Transcribe Live 1, and the others are its backups (준: "기본을 제미나이로 하고 나머지는 백업요원으로
      * 하자"): when Gemini cannot (no key, its connection keeps failing, the key or quota refused) the first backup that can run
-     * hears, as it is said too (Scribe Realtime, GPT Realtime Whisper), then Groq Whisper (free, after the utterance), then the
+     * hears, as it is said too (Scribe v3 Live, GPT Live Transcribe), then Groq Whisper (free, after the utterance), then the
      * phone's recognizer. 준 may put one backup first (설정 → 음성조작 모드 → 받아쓰기 백업, API 맵); a backup on a paid key
      * hears only when its key is in (put in for this by 준).
      */

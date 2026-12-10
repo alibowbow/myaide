@@ -664,6 +664,27 @@ final class VoiceControlRegression {
      * to let go switches off, and only what was switched on here.
      */
     /** 화면 캡처 by voice (준, 2026-12-10: "음성조작으로 화면 캡쳐 할 수 있게해줘"): the word with its verb, at once, while music plays too. */
+    /**
+     * 2026-12-10 06:16–06:18 (준의 폰 기록): Gemini Transcribe Live 1 wrote 최소 너비 as "재생 너비" three times (Whisper beside it
+     * heard "최소 너비"); Liquid ignored 41–68% and GPT did nothing. "휴대폰 화면 너비 700으로 바꿔 줘" became a phone job that would
+     * not open the developer options. Now a width said in dp with 너비 at the start is 최소 너비's, at once (no AI).
+     */
+    private static void width0616() {
+        for (Object[] w : new Object[][]{{"재생 너비 750으로 해 줘.", 750}, {"재생 너비 750", 750}, {". 재생 너비 750으로 변경.", 750}, {"재생 너비 750으로 변경.", 750},
+            {"휴대폰 화면 너비 700으로 바꿔 줘.", 700}, {"화면 너비 칠백으로 바꿔 줘", 700}, {"최소 너비 750", 750}, {"너비 600으로 해 줘", 600}, {"폰 화면 너비 820으로 맞춰 줘", 820}}) {
+            SmallestWidth.Ask a = SmallestWidth.read((String) w[0]);
+            check(a != null && SmallestWidth.Ask.SET.equals(a.how()) && a.value() == (int) w[1], "최소 너비 to " + w[1] + ": " + w[0] + " → " + a);
+            VoiceWords.Local l = VoiceWords.local((String) w[0], false, true, false, java.util.List.of(), (n, e) -> "");
+            check("do".equals(l.kind()) && "screen_width".equals(l.act().optString("tool")) && l.act().optInt("value") == (int) w[1], "at once, music or not: " + w[0] + " → " + l.act());
+        }
+        for (String w : new String[]{"표 너비 500으로 해 줘", "엑셀 열 너비 120으로 해 줘", "창 너비 800으로 해 줘", "재생 너비 50으로 해 줘", "화면 너비 몇이야?", "화면 너비 700이야?",
+            "재생 시간 750초", "화면 너비 2400으로 바꿔 줘", "재생 너비 750 줄여 줘", "750으로 해 줘", "그 사람 너비 700으로 넓다고 했어"})
+            check(SmallestWidth.read(w) == null, "not 최소 너비 set: " + w + " → " + SmallestWidth.read(w));
+        // The name said, a step still a step.
+        SmallestWidth.Ask step = SmallestWidth.read("최소 너비 50 줄여 줘");
+        check(step != null && "down".equals(step.how()) && step.value() == 50, "a step: " + step);
+    }
+
     private static void shot1210() {
         for (String w : new String[]{"화면 캡처해 줘", "캡쳐해", "캡처 좀 해 줘", "지금 화면 캡처해 줘", "스크린샷 찍어 줘", "스샷 하나 찍어 줘", "캡처 떠 줘",
                 "화면 찍어 줘", "스크린샷 해 줄래?", "화면캡쳐 부탁해", "내 폰 화면 캡처해", "캡처하자", "얼른 캡처해 줘", "스크린 캡처 해 주세요"}) {
@@ -767,7 +788,7 @@ final class VoiceControlRegression {
         drive1202();
         review1202();
         drive1203();
-        drive1204(); neon1204(); brief1204(); ask1204(); record0129(); reach1204(); dial1205(); day1205(); quiet1205(); front1205(); noise1205(); reroute1205(); lp1206(); chart1206(); web1206(); hints1206(); scribe1626(); selfControl1207(); record1208(); talk1909(); width1909(); room1930(); record1932(); width2139(); log2139(); record0233(); screen1209(); hold0919(); shot1210();
+        drive1204(); neon1204(); brief1204(); ask1204(); record0129(); reach1204(); dial1205(); day1205(); quiet1205(); front1205(); noise1205(); reroute1205(); lp1206(); chart1206(); web1206(); hints1206(); scribe1626(); selfControl1207(); record1208(); talk1909(); width1909(); room1930(); record1932(); width2139(); log2139(); record0233(); screen1209(); hold0919(); shot1210(); width0616();
         System.out.println("Voice control regression checks passed: " + checked);
     }
 

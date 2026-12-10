@@ -2386,7 +2386,7 @@ public final class VoiceControlService extends Service {
     boolean capturing() { Mic m = mic(); return m != null && m.capturing(); }
 
     /**
-     * As it is said: Gemini Transcribe Live 1 (the default), ElevenLabs Scribe Realtime or GPT Realtime Whisper (StreamEar,
+     * As it is said: Gemini Transcribe Live 1 (the default), ElevenLabs Scribe v3 Live or GPT Live Transcribe (StreamEar,
      * core/LiveTranscribe; 준: "저기 선택메뉴들 모두 라이브로 바꿔줘"). The microphone through the voice gate (core/SpeechGate: only
      * voice goes, so silence is never sent nor billed), one connection opened at the first voice and kept while it is used (each
      * server or the app closes an idle one; the next voice opens it again, its audio held meanwhile); the end of each utterance
@@ -2474,6 +2474,7 @@ public final class VoiceControlService extends Service {
             if (stream()) {
                 StreamEar ear = new StreamEar(VoiceControl.STT_SCRIBE.equals(which) ? LiveTranscribe.Kind.SCRIBE : LiveTranscribe.Kind.GPT,
                     () -> streamKey(which), VoiceControlService.this::sttHints, listener);
+                ear.note = line -> store.phoneLog("  · 음성조작 · " + line);
                 self[0] = new Stream() {
                     public void connect() { ear.connect(); }
                     public boolean send(org.json.JSONObject m) { return ear.send(m); }

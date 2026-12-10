@@ -134,12 +134,12 @@ public class BuddyBrainMenuTests {
             menu = BrowserModelTests.latest();
             assertTrue(BrowserModelTests.row(card(menu), "받아쓰기").performClick()); idle();
             View ears = card(BrowserModelTests.latest());
-            for (String row : new String[]{"Gemini Transcribe Live 1", "Groq Whisper", "ElevenLabs Scribe", "GPT Transcribe", "휴대폰 인식기"}) assertNotNull(row, BrowserModelTests.row(ears, row));
+            for (String row : new String[]{"Gemini Transcribe Live 1", "Groq Whisper Large v3", "ElevenLabs Scribe v3", "GPT Transcribe", "휴대폰 인식기"}) assertNotNull(row, BrowserModelTests.row(ears, row));
             BrowserModelTests.shot(ears, "buddy_brain_ear");
-            assertTrue(BrowserModelTests.row(ears, "Groq Whisper").performClick()); idle();
+            assertTrue(BrowserModelTests.row(ears, "Groq Whisper Large v3").performClick()); idle();
             assertFalse("a pick closes it", menu.isShowing());
             assertEquals(dev.jun.gyeot.core.VoiceControl.STT_WHISPER, BuddyTalk.ear(store));
-            assertEquals("Groq Whisper", BuddyTalk.earLabel(app, store));
+            assertEquals("Groq Whisper Large v3", BuddyTalk.earLabel(app, store));
         } finally { shown.pause().stop().destroy(); BuddyTalk.backup(store, ""); BuddyTalk.ear(store, dev.jun.gyeot.core.VoiceControl.STT_GEMINI); }
 
         // 화면 꾸미기's 퍼레 두뇌 row: the same menu at the row.

@@ -12,20 +12,29 @@ import org.json.JSONObject;
  * sends, and what each server's messages mean.
  *
  * <ul>
- * <li>ElevenLabs Scribe Realtime: wss …/v1/speech-to-text/realtime, model_id scribe_v2_realtime, pcm_16000, language_code ko,
+ * <li>ElevenLabs Scribe v3 Live (준: "일레븐랩스는 Scribe v3 live자나 이걸 호출해야지"): wss …/v1/speech-to-text/realtime,
+ *     model_id scribe_v3_live (ElevenLabs' models page, read 2026-12-10: the successor of Scribe v2 Realtime on the same
+ *     socket, the same $0.22 an hour, 44% lower semantic WER; "change model_id … The default commit strategy is still
+ *     manual"), pcm_16000, language_code ko,
  *     commit_strategy manual (the app's own voice gate ends an utterance; the server's VAD never sees silence, since only
  *     voice is sent). Audio goes as input_audio_chunk (base64, commit false, sample_rate 16000); the end of an utterance is an
  *     empty chunk with commit true. partial_transcript is the text so far (each replaces the last), committed_transcript the
  *     final words of the segment. The key in xi-api-key. Read off ElevenLabs' AsyncAPI page and event reference (fetched
  *     2026-12-10). The server closes a socket that heard nothing for 15 s; billed by the audio streamed. Keyterms are not
- *     sent (they cost more, as with the per-utterance Scribe).</li>
- * <li>GPT Realtime Whisper: wss …/v1/realtime?intent=transcription (no model in the URL), a session.update of type
- *     transcription with 24 kHz PCM and audio.input.transcription {model gpt-realtime-whisper, language ko, prompt}, and
- *     turn_detection null so the app commits each utterance (input_audio_buffer.commit after the appends). The words come as
- *     conversation.item.input_audio_transcription.delta (a piece) and .completed (the whole). OpenAI's guide could not be read
- *     from this cloud: the shape follows a working example (2026-05) and the search results that quote the guide. A session
- *     update the server refuses is sent again plainer, step by step (SESSION_TIERS): without the prompt, then without
- *     turn_detection (the server's VAD; the commit still ends each utterance), then the model alone.</li>
+ *     sent (they cost more, as with the per-utterance Scribe). A key or account that will not open v3 Live (its model
+ *     refused before any words) is heard by scribe_v2_realtime, still available, for the rest of the run (scribeUrl).</li>
+ * <li>GPT Live Transcribe (준: "Gpt모델도 라이브모델로 바꿨어?"; OpenAI's recommended streaming model since 2026-07):
+ *     wss …/v1/realtime?intent=transcription (no model in the URL), a session.update of type transcription with 24 kHz PCM
+ *     and audio.input.transcription {model gpt-live-transcribe, languages ["ko"] (plural for this model: never both),
+ *     keywords (the app's hints, literal terms)}, and turn_detection null so the app commits each utterance
+ *     (input_audio_buffer.commit after the appends). The words come as conversation.item.input_audio_transcription.delta (a
+ *     piece) and .completed (the whole). OpenAI's guide could not be read from this cloud: the shape follows the guide as the
+ *     search results quote it (2026-12-10: "select gpt-live-transcribe", "omit audio.input.turn_detection or set it to null",
+ *     "keywords lists literal terms", "uses plural languages instead of singular language") and a working example of the
+ *     interim gpt-realtime-whisper (2026-05). A session update the server refuses is sent again plainer, step by step
+ *     (SESSION_TIERS): without the keywords, then gpt-realtime-whisper (still listed) with language and the hints as a
+ *     prompt, without the prompt, without turn_detection (the server's VAD; the commit still ends each utterance), then the
+ *     model alone. gpt-live-transcribe refused as a model goes straight to gpt-realtime-whisper.</li>
  * </ul>
  */
 public final class LiveTranscribe {
@@ -34,9 +43,14 @@ public final class LiveTranscribe {
     public enum Kind { SCRIBE, GPT }
 
     // ── ElevenLabs Scribe Realtime ─────────────────────────────────────────────────
-    public static final String SCRIBE_MODEL = "scribe_v2_realtime", SCRIBE_LANGUAGE = "ko";
-    public static final String SCRIBE_URL = "wss://api.elevenlabs.io/v1/speech-to-text/realtime?model_id=" + SCRIBE_MODEL
-        + "&audio_format=pcm_16000&language_code=" + SCRIBE_LANGUAGE + "&commit_strategy=manual";
+    /** Scribe v3 Live, and Scribe v2 Realtime when v3 Live is refused (the same socket and messages). */
+    public static final String SCRIBE_MODEL = "scribe_v3_live", SCRIBE_OLD = "scribe_v2_realtime", SCRIBE_LANGUAGE = "ko";
+    /** The socket's address for v3 Live (old false) or v2 Realtime (old true). */
+    public static String scribeUrl(boolean old) {
+        return "wss://api.elevenlabs.io/v1/speech-to-text/realtime?model_id=" + (old ? SCRIBE_OLD : SCRIBE_MODEL)
+            + "&audio_format=pcm_16000&language_code=" + SCRIBE_LANGUAGE + "&commit_strategy=manual";
+    }
+    public static final String SCRIBE_URL = scribeUrl(false);
     /** The server closes a socket after this long with no message from the app (not configurable): the app closes first. */
     public static final long SCRIBE_IDLE_MS = 15_000;
     public static JSONObject scribeChunk(byte[] pcm16k) {
@@ -46,30 +60,47 @@ public final class LiveTranscribe {
     /** The end of an utterance: an empty chunk that commits (the docs' manual commit). */
     public static JSONObject scribeCommit() { return obj("message_type", "input_audio_chunk", "audio_base_64", "", "commit", true, "sample_rate", 16000); }
 
-    // ── GPT Realtime Whisper ───────────────────────────────────────────────────────
-    public static final String GPT_MODEL = "gpt-realtime-whisper";
+    // ── GPT Live Transcribe (gpt-realtime-whisper when it is refused) ───────────────
+    public static final String GPT_MODEL = "gpt-live-transcribe", GPT_OLD = "gpt-realtime-whisper";
     public static final String GPT_URL = "wss://api.openai.com/v1/realtime?intent=transcription";
-    /** How many plainer session updates there are after the full one (0 full … 3 the model alone). */
-    public static final int SESSION_TIERS = 4;
+    /** How many session updates there are, the fullest first (0–1 gpt-live-transcribe, 2–5 gpt-realtime-whisper). */
+    public static final int SESSION_TIERS = 6;
+    /** The first tier of gpt-realtime-whisper. */
+    public static final int OLD_TIER = 2;
+    /** The model a tier asks for. */
+    public static String gptModel(int tier) { return tier < OLD_TIER ? GPT_MODEL : GPT_OLD; }
     /** A socket left open with nothing said for this long is closed by the app (opened again at the next voice). */
     public static final long GPT_IDLE_MS = 60_000;
     /** The prompt at most (the app's hints: the app in front, a chart's candles, the saved places). */
     public static final int PROMPT_MOST = 200;
     /**
-     * The session update, tier 0 the fullest: 0 model, language, prompt and turn_detection null; 1 without the prompt; 2 the
-     * server's VAD left as it is (no turn_detection); 3 the model alone.
+     * The session update, tier 0 the fullest. gpt-live-transcribe: 0 languages ["ko"], keywords and turn_detection null; 1
+     * without the keywords. gpt-realtime-whisper: 2 language ko, the hints as a prompt and turn_detection null; 3 without the
+     * prompt; 4 the server's VAD left as it is (no turn_detection); 5 the model alone.
      */
     public static JSONObject gptSession(int tier, List<String> hints) {
-        JSONObject transcription = obj("model", GPT_MODEL);
-        if (tier <= 2) put(transcription, "language", "ko");
-        String prompt = prompt(hints);
-        if (tier == 0 && !prompt.isEmpty()) put(transcription, "prompt", prompt);
+        JSONObject transcription = obj("model", gptModel(tier));
+        if (tier < OLD_TIER) {
+            put(transcription, "languages", new org.json.JSONArray().put("ko"));
+            List<String> words = OpenAiVoice.keywords(hints);
+            if (tier == 0 && !words.isEmpty()) put(transcription, "keywords", new org.json.JSONArray(words));
+        } else {
+            if (tier <= 4) put(transcription, "language", "ko");
+            String prompt = prompt(hints);
+            if (tier == OLD_TIER && !prompt.isEmpty()) put(transcription, "prompt", prompt);
+        }
         JSONObject input = obj("format", obj("type", "audio/pcm", "rate", 24000), "transcription", transcription);
-        if (tier <= 1) put(input, "turn_detection", JSONObject.NULL);
+        if (tier <= 3) put(input, "turn_detection", JSONObject.NULL);
         return obj("type", "session.update", "session", obj("type", "transcription", "audio", obj("input", input)));
     }
     /** Whether a session tier lets the app end utterances (turn_detection null): else the server's VAD may end them too. */
-    public static boolean manual(int tier) { return tier <= 1; }
+    public static boolean manual(int tier) { return tier <= 3; }
+    /** The line when gpt-live-transcribe is refused and gpt-realtime-whisper hears for the rest of the run. */
+    public static String gptOld(String why) {
+        String w = why == null ? "" : why.strip();
+        if (w.length() > 60) w = w.substring(0, 60) + "…";
+        return "이 키로 GPT Live Transcribe를 열 수 없어 GPT Realtime Whisper로 들어요" + (w.isEmpty() ? "" : " · " + w);
+    }
     /** The hints as one short prompt line ("TradingView, 일봉, 주봉, 집, 회사"), "" none. */
     public static String prompt(List<String> hints) {
         StringBuilder b = new StringBuilder();
@@ -191,16 +222,25 @@ public final class LiveTranscribe {
             default -> "ElevenLabs가 이 키를 받지 않아요 · 설정 → AI 연결 → ElevenLabs에서 키를 확인해 주세요";
         };
         if (c.contains("quota") || c.contains("billing")) return "OpenAI API 크레딧이 다 됐거나 결제가 막혔어요";
-        if (c.contains("model")) return "이 API 키로는 GPT 실시간 받아쓰기를 쓸 수 없어요";
+        if (c.contains("model")) return "이 API 키로는 GPT Realtime Whisper를 쓸 수 없어요";
         return "OpenAI가 이 API 키를 받지 않아요 · 설정 → AI 연결 → OpenAI API에서 키를 확인해 주세요";
     }
     /** The line when the stream cannot be used and the same recognizer hears per utterance from now (this run). */
     public static String perUtterance(Kind kind, String why) {
         String w = why == null ? "" : why.strip();
         if (w.length() > 60) w = w.substring(0, 60) + "…";
-        return (kind == Kind.SCRIBE ? "Scribe" : "GPT") + " 실시간 연결이 안 돼 말이 끝난 뒤 보내요" + (w.isEmpty() ? "" : " · " + w);
+        return name(kind) + " 연결이 안 돼 말이 끝난 뒤 보내요" + (w.isEmpty() ? "" : " · " + w);
     }
-    public static String name(Kind kind) { return kind == Kind.SCRIBE ? "Scribe 실시간" : "GPT 실시간 받아쓰기"; }
+    /** The streaming model's own name (준: "각각의 정확한 모델명을 입력해야지"). */
+    public static String name(Kind kind) { return name(kind, false); }
+    /** …and the one before it when the newest was refused (Scribe v2 Realtime, GPT Realtime Whisper). */
+    public static String name(Kind kind, boolean old) { return kind == Kind.SCRIBE ? old ? "Scribe v2 Realtime" : "Scribe v3 Live" : old ? "GPT Realtime Whisper" : "GPT Live Transcribe"; }
+    /** The line when Scribe v3 Live is refused as a model and v2 Realtime hears for the rest of the run. */
+    public static String scribeOld(String why) {
+        String w = why == null ? "" : why.strip();
+        if (w.length() > 60) w = w.substring(0, 60) + "…";
+        return "이 키로 Scribe v3 Live를 열 수 없어 Scribe v2 Realtime으로 들어요" + (w.isEmpty() ? "" : " · " + w);
+    }
 
     private static JSONObject obj(Object... kv) {
         JSONObject o = new JSONObject();

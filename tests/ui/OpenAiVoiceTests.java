@@ -145,7 +145,7 @@ public class OpenAiVoiceTests {
         // 음성조작: GPT Transcribe among Gemini's backups (first), as it is said, its key row under it.
         store.settings.edit().putString(VoiceControlService.STT_FIRST, VoiceControl.STT_GPT).commit();
         decor = page("control");
-        View chosen = text(decor, "GPT Transcribe · 실시간 · OpenAI API 키"); assertNotNull("GPT Transcribe the first backup", chosen);
+        View chosen = text(decor, "GPT Live Transcribe · OpenAI API 키"); assertNotNull("GPT the first backup, by its realtime model's name", chosen);
         View key = find(decor, x -> x instanceof TextView t && x.isShown() && t.getText().toString().equals("OpenAI API 키")); assertNotNull("its key row", key);
         assertNotNull("what it is told", text(decor, "앞 화면 앱·차트 봉·자주 가는 곳을 힌트로"));
         showRow(decor, key); settle(shown);

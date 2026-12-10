@@ -35,7 +35,7 @@ import static org.robolectric.Shadows.shadowOf;
 
 /**
  * ElevenLabs Scribe (준: "일레븐랩스 스크라이브를 추가하자"): 음성조작 모드 hears by Scribe on 준's own key. With a fake ElevenLabs
- * (ElevenLabsAccount.net): one utterance goes up as one multipart request (scribe_v2, Korean, the WAV) and its words act like
+ * (ElevenLabsAccount.net): one utterance goes up as one multipart request (scribe_v3, Korean, the WAV) and its words act like
  * any recognizer's ("다음 곡" by the fast path, no AI); a key ElevenLabs refuses ends Scribe for the run, says why and hears by
  * the next recognizer (Whisper here); a busy answer is said and the next utterance goes to Scribe again. The settings page (its
  * key sheet, 연결 확인 · 키 바꾸기 · 연결 해제) and the 음성조작 page's key row on a phone and an unfolded Fold. Pictures in
@@ -51,9 +51,44 @@ public class ScribeTests {
     private final GroqWork.Net realGroq = GroqWork.net;
 
     @After public void restore() {
-        ElevenLabsAccount.net = realNet; GroqWork.net = realGroq;
+        ElevenLabsAccount.net = realNet; GroqWork.net = realGroq; ElevenLabsAccount.oldModel = false;
         RuntimeEnvironment.getApplication().getSharedPreferences("secret", 0).edit().remove(SecretStore.ELEVENLABS).commit();
     }
+    /**
+     * Scribe v3 is asked first (준: "일레븐랩스는 Scribe v3 live자나 이걸 호출해야지"); a key ElevenLabs will not give v3 (a 400
+     * that names the model) has the same words asked of Scribe v2 at once, said once in the phone log, and v2 from then on.
+     * A refused key is not a refused model: no second request.
+     */
+    @Test public void scribeV3IsAskedAndV2WhenAKeyCannotUseIt() throws Exception {
+        Application app = RuntimeEnvironment.getApplication(); AppStore store = ((GyeotApp) app).store();
+        keyed();
+        List<String> models = java.util.Collections.synchronizedList(new ArrayList<>());
+        java.util.concurrent.atomic.AtomicInteger status = new java.util.concurrent.atomic.AtomicInteger(200);
+        ElevenLabsAccount.net = (method, url, key, headers, body, timeoutMs, cancel) -> {
+            if (url.contains("subscription") || body == null) return new ElevenLabsAccount.Reply(200, "{}");
+            String text = new String(body, StandardCharsets.ISO_8859_1), field = "name=\"model_id\"\r\n\r\n";
+            String model = text.substring(text.indexOf(field) + field.length()).split("\r\n")[0];
+            models.add(model);
+            if (status.get() == 401) return new ElevenLabsAccount.Reply(401, "{\"detail\":{\"status\":\"invalid_api_key\",\"message\":\"Invalid API key\"}}");
+            if (model.equals("scribe_v3")) return new ElevenLabsAccount.Reply(400, "{\"detail\":{\"status\":\"invalid_model\",\"message\":\"Model scribe_v3 is not available for this key\"}}");
+            return new ElevenLabsAccount.Reply(200, "{\"text\":\"다음 곡\"}");
+        };
+        ElevenLabsAccount.oldModel = false;
+        byte[] wav = "RIFF....WAVEfmt ".getBytes(java.nio.charset.StandardCharsets.ISO_8859_1);
+        assertEquals("v2's words when v3 is refused", "다음 곡", store.elevenlabs.transcribe(wav, new java.util.concurrent.atomic.AtomicReference<>()));
+        assertEquals("v3 first, then the same words of v2: " + models, List.of("scribe_v3", "scribe_v2"), models.subList(0, 2));
+        assertTrue("said once: " + store.phoneLogText(), store.phoneLogText().contains("ElevenLabs · 이 키로 Scribe v3를 쓸 수 없어 Scribe v2로 받아써요 (HTTP 400 · Model scribe_v3 is not available for this key)"));
+        models.clear();
+        assertEquals("다음 곡", store.elevenlabs.transcribe(wav, new java.util.concurrent.atomic.AtomicReference<>()));
+        assertEquals("v2 from then on: " + models, "scribe_v2", models.get(0));
+        // A key refused: no model switch, no second request.
+        ElevenLabsAccount.oldModel = false; models.clear(); status.set(401);
+        try { store.elevenlabs.transcribe(wav, new java.util.concurrent.atomic.AtomicReference<>()); fail("a refused key throws"); }
+        catch (Scribe.Refused r) { assertEquals(Scribe.Refusal.KEY, r.kind); }
+        assertEquals("one request for a refused key: " + models, List.of("scribe_v3"), models.subList(0, 1));
+        assertFalse("not taken for the model", ElevenLabsAccount.oldModel);
+    }
+
     /** Robolectric has no AndroidKeyStore: a sealed placeholder, as the other screen tests keep their keys. */
     private static void keyed() {
         RuntimeEnvironment.getApplication().getSharedPreferences("secret", 0).edit().putString(SecretStore.ELEVENLABS, "iv:sealed").commit();
@@ -238,7 +273,7 @@ public class ScribeTests {
             assertEquals("one request for one utterance", 1, sent.size());
             Sent first = sent.get(0);
             assertEquals("POST", first.method()); assertEquals(Scribe.URL, first.url());
-            assertTrue("scribe_v2 asked: " + first.body().substring(0, 200), first.body().contains("name=\"model_id\"\r\n\r\nscribe_v2"));
+            assertTrue("scribe_v3 asked: " + first.body().substring(0, 200), first.body().contains("name=\"model_id\"\r\n\r\nscribe_v3\r\n"));
             assertTrue("Korean", first.body().contains("name=\"language_code\"\r\n\r\nko"));
             assertTrue("the utterance as a WAV", first.body().contains("filename=\"voice.wav\"") && first.body().contains("RIFF") && first.body().contains("WAVEfmt "));
             assertTrue("no Groq request for the words or the act (다음 곡 is the fast path): " + groq, groq.isEmpty());

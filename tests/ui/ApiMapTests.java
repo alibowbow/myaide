@@ -155,7 +155,7 @@ public class ApiMapTests {
         assertTrue(interp, interp.contains("GPT Realtime Translate") && interp.contains("연결 필요"));
         String ears = rowLine(root, "음성조작 받아쓰기");
         // Gemini is the one, the rest its backups (준: "기본을 제미나이로 하고 나머지는 백업요원으로 하자").
-        assertTrue(ears, ears.contains(VoiceControl.sttLabel(VoiceControl.STT_GEMINI) + " · 실시간") && ears.contains("백업 Scribe → GPT → Whisper → 휴대폰"));
+        assertTrue(ears, ears.contains("Gemini Transcribe Live 1") && ears.contains("백업 Scribe → GPT → Whisper → 휴대폰"));
         String board = rowLine(root, "판서 AI");
         assertTrue("판서 AI not chosen yet answers with the main chat's AI: " + board, board.contains("메인 대화 따라감") && board.startsWith("● "));
         assertNull("the page made no choice by reading", store.settings.getString("boardModels", null));
@@ -164,11 +164,14 @@ public class ApiMapTests {
         // The backups in a small menu: Gemini checked as 기본, each backup said as it hears; one tapped goes first.
         click(PopupMenuTests.text(root, "음성조작 받아쓰기"));
         card = menu();
-        assertNotNull(texts(card).toString(), starting(card, VoiceControl.sttLabel(VoiceControl.STT_GEMINI) + " · 실시간"));
-        TextView whisper = starting(card, "백업 3 · " + VoiceControl.sttLabel(VoiceControl.STT_WHISPER));
+        assertNotNull(texts(card).toString(), starting(card, "Gemini Transcribe Live 1 · 기본"));
+        assertNotNull("the backups under their name", PopupMenuTests.text(card, "백업 · 안 되면 위에서부터"));
+        TextView whisper = starting(card, "3 · Groq Whisper Large v3 · 말 끝나고");
         assertNotNull(texts(card).toString(), whisper);
         assertTrue(whisper.getText().toString(), whisper.getText().toString().contains("말 끝나고") && whisper.getText().toString().contains("무료"));
-        assertNotNull(texts(card).toString(), starting(card, "백업 1 · " + VoiceControl.sttLabel(VoiceControl.STT_SCRIBE) + " · 실시간"));
+        // Each by its realtime model's exact name (준: "각각의 정확한 모델명을 입력해야지 제미니처럼").
+        assertNotNull(texts(card).toString(), starting(card, "1 · ElevenLabs Scribe v3 Live · "));
+        assertNotNull(texts(card).toString(), starting(card, "2 · GPT Live Transcribe · "));
         shot(card, "api_map_ears_menu" + suffix);
         click(whisper);
         assertEquals(VoiceControl.STT_WHISPER, store.settings.getString(VoiceControlService.STT_FIRST, ""));

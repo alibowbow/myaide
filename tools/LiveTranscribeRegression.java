@@ -29,8 +29,14 @@ public final class LiveTranscribeRegression {
     private static void scribe() throws Exception {
         String url = LiveTranscribe.SCRIBE_URL;
         check(url.startsWith("wss://api.elevenlabs.io/v1/speech-to-text/realtime?"), "Scribe's realtime endpoint: " + url);
-        for (String q : new String[]{"model_id=scribe_v2_realtime", "audio_format=pcm_16000", "language_code=ko", "commit_strategy=manual"})
-            check(url.contains(q), "Scribe's URL says " + q + ": " + url);
+        for (String q : new String[]{"model_id=scribe_v3_live", "audio_format=pcm_16000", "language_code=ko", "commit_strategy=manual"})
+            check(url.contains(q), "Scribe's URL says " + q + " (Scribe v3 Live: 준 \"Scribe v3 live자나 이걸 호출해야지\"): " + url);
+        check(url.equals(LiveTranscribe.scribeUrl(false)), "v3 Live is the address");
+        String old = LiveTranscribe.scribeUrl(true);
+        check(old.contains("model_id=scribe_v2_realtime") && old.replace("scribe_v2_realtime", "scribe_v3_live").equals(url), "v2 Realtime when v3 Live is refused: the same address, only the model: " + old);
+        check(LiveTranscribe.name(LiveTranscribe.Kind.SCRIBE).equals("Scribe v3 Live") && LiveTranscribe.name(LiveTranscribe.Kind.SCRIBE, true).equals("Scribe v2 Realtime")
+            && LiveTranscribe.name(LiveTranscribe.Kind.GPT).equals("GPT Live Transcribe") && LiveTranscribe.name(LiveTranscribe.Kind.GPT, true).equals("GPT Realtime Whisper"), "each by its model's name");
+        check(LiveTranscribe.scribeOld("HTTP 400").equals("이 키로 Scribe v3 Live를 열 수 없어 Scribe v2 Realtime으로 들어요 · HTTP 400"), "the switch said");
         check(!url.contains("keyterms") && !url.contains("token="), "no keyterms (they cost more) and the key never in the URL");
         byte[] pcm = {1, 2, 3, (byte) 0xff};
         JSONObject chunk = LiveTranscribe.scribeChunk(pcm);
@@ -83,19 +89,31 @@ public final class LiveTranscribeRegression {
         JSONObject format = input.getJSONObject("format");
         check("audio/pcm".equals(format.getString("type")) && format.getInt("rate") == 24000, "24 kHz PCM");
         JSONObject t = input.getJSONObject("transcription");
-        check("gpt-realtime-whisper".equals(t.getString("model")) && "ko".equals(t.getString("language")), "the streaming model, Korean");
-        check("TradingView, 일봉, 주봉, 집, 회사".equals(t.getString("prompt")), "the hints as one prompt line, no angle brackets: " + t);
+        // gpt-live-transcribe (준: "Gpt모델도 라이브모델로 바꿨어?"): languages (plural, never with language), keywords.
+        check("gpt-live-transcribe".equals(t.getString("model")), "GPT Live Transcribe, OpenAI's recommended streaming model: " + t);
+        check(t.getJSONArray("languages").length() == 1 && "ko".equals(t.getJSONArray("languages").getString(0)) && !t.has("language"), "languages [ko], never language too: " + t);
+        check(t.getJSONArray("keywords").toString().equals("[\"TradingView\",\"일봉\",\"주봉\",\"집\",\"회사\"]") && !t.has("prompt"), "the hints as literal keywords, no angle brackets: " + t);
         check(input.has("turn_detection") && input.isNull("turn_detection"), "turn_detection null: the app commits each utterance");
         check(full.toString().contains("\"turn_detection\":null"), "null written, not left out: " + full);
-        check(LiveTranscribe.manual(0) && LiveTranscribe.manual(1) && !LiveTranscribe.manual(2) && !LiveTranscribe.manual(3), "tiers 0 and 1 commit by hand");
         JSONObject one = LiveTranscribe.gptSession(1, hints).getJSONObject("session").getJSONObject("audio").getJSONObject("input");
-        check(!one.getJSONObject("transcription").has("prompt") && one.isNull("turn_detection"), "tier 1: no prompt");
+        check(!one.getJSONObject("transcription").has("keywords") && "gpt-live-transcribe".equals(one.getJSONObject("transcription").getString("model")) && one.isNull("turn_detection"), "tier 1: no keywords");
+        // gpt-realtime-whisper when the live model is refused: as it was asked before.
+        check(LiveTranscribe.OLD_TIER == 2 && LiveTranscribe.gptModel(1).equals("gpt-live-transcribe") && LiveTranscribe.gptModel(2).equals("gpt-realtime-whisper"), "tiers 2 on are gpt-realtime-whisper");
         JSONObject two = LiveTranscribe.gptSession(2, hints).getJSONObject("session").getJSONObject("audio").getJSONObject("input");
-        check(!two.has("turn_detection") && "ko".equals(two.getJSONObject("transcription").getString("language")), "tier 2: the server's VAD, Korean");
+        JSONObject wt = two.getJSONObject("transcription");
+        check("gpt-realtime-whisper".equals(wt.getString("model")) && "ko".equals(wt.getString("language")) && !wt.has("languages") && "TradingView, 일봉, 주봉, 집, 회사".equals(wt.getString("prompt")) && two.isNull("turn_detection"), "tier 2: Whisper with language and the hints as a prompt: " + two);
         JSONObject three = LiveTranscribe.gptSession(3, hints).getJSONObject("session").getJSONObject("audio").getJSONObject("input");
-        check(three.getJSONObject("transcription").length() == 1, "tier 3: the model alone");
-        check(LiveTranscribe.SESSION_TIERS == 4, "four tiers");
-        check(!LiveTranscribe.gptSession(0, List.of()).getJSONObject("session").getJSONObject("audio").getJSONObject("input").getJSONObject("transcription").has("prompt"), "no hints, no prompt");
+        check(!three.getJSONObject("transcription").has("prompt") && three.isNull("turn_detection"), "tier 3: no prompt");
+        JSONObject four = LiveTranscribe.gptSession(4, hints).getJSONObject("session").getJSONObject("audio").getJSONObject("input");
+        check(!four.has("turn_detection") && "ko".equals(four.getJSONObject("transcription").getString("language")), "tier 4: the server's VAD, Korean");
+        JSONObject five = LiveTranscribe.gptSession(5, hints).getJSONObject("session").getJSONObject("audio").getJSONObject("input");
+        check(five.getJSONObject("transcription").length() == 1, "tier 5: the model alone");
+        check(LiveTranscribe.SESSION_TIERS == 6, "six tiers");
+        check(LiveTranscribe.manual(0) && LiveTranscribe.manual(3) && !LiveTranscribe.manual(4) && !LiveTranscribe.manual(5), "tiers 0 to 3 commit by hand");
+        check(LiveTranscribe.gptOld("model_not_found").equals("이 키로 GPT Live Transcribe를 열 수 없어 GPT Realtime Whisper로 들어요 · model_not_found"), "the switch said");
+        JSONObject none = LiveTranscribe.gptSession(0, List.of()).getJSONObject("session").getJSONObject("audio").getJSONObject("input").getJSONObject("transcription");
+        check(!none.has("keywords") && !none.has("prompt"), "no hints, no keywords");
+        check(!LiveTranscribe.gptSession(2, List.of()).getJSONObject("session").getJSONObject("audio").getJSONObject("input").getJSONObject("transcription").has("prompt"), "no hints, no prompt");
         StringBuilder many = new StringBuilder();
         java.util.List<String> lots = new java.util.ArrayList<>();
         for (int i = 0; i < 40; i++) lots.add("자주가는곳이름" + i);
@@ -143,10 +161,10 @@ public final class LiveTranscribeRegression {
         check(LiveTranscribe.refusedLine(LiveTranscribe.Kind.SCRIBE, "auth_error", "Double check your API key").equals("ElevenLabs가 이 키를 받지 않아요 · 설정 → AI 연결 → ElevenLabs에서 키를 확인해 주세요"), "Scribe's key, as the per-utterance Scribe says it");
         check(LiveTranscribe.refusedLine(LiveTranscribe.Kind.GPT, "insufficient_quota", "").startsWith("OpenAI API 크레딧이 다 됐거나"), "GPT's credits");
         check(LiveTranscribe.refusedLine(LiveTranscribe.Kind.GPT, "invalid_api_key", "x").equals("OpenAI가 이 API 키를 받지 않아요 · 설정 → AI 연결 → OpenAI API에서 키를 확인해 주세요"), "GPT's key");
-        check(LiveTranscribe.refusedLine(LiveTranscribe.Kind.GPT, "model_not_found", "x").equals("이 API 키로는 GPT 실시간 받아쓰기를 쓸 수 없어요"), "GPT's model");
+        check(LiveTranscribe.refusedLine(LiveTranscribe.Kind.GPT, "model_not_found", "x").equals("이 API 키로는 GPT Realtime Whisper를 쓸 수 없어요"), "GPT's model");
         String line = LiveTranscribe.perUtterance(LiveTranscribe.Kind.GPT, "x".repeat(100));
-        check(line.startsWith("GPT 실시간 연결이 안 돼 말이 끝난 뒤 보내요 · ") && line.length() < 100, "per utterance from now, the reason cut: " + line);
-        check(LiveTranscribe.perUtterance(LiveTranscribe.Kind.SCRIBE, "").equals("Scribe 실시간 연결이 안 돼 말이 끝난 뒤 보내요"), "Scribe's");
+        check(line.startsWith("GPT Live Transcribe 연결이 안 돼 말이 끝난 뒤 보내요 · ") && line.length() < 110, "per utterance from now, the reason cut: " + line);
+        check(LiveTranscribe.perUtterance(LiveTranscribe.Kind.SCRIBE, "").equals("Scribe v3 Live 연결이 안 돼 말이 끝난 뒤 보내요"), "Scribe's");
         check(LiveTranscribe.words("  다음   곡  ").equals("다음 곡") && LiveTranscribe.words("…!").isEmpty() && LiveTranscribe.words("[music]").isEmpty(), "words on one line");
     }
 

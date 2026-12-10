@@ -27,6 +27,16 @@ public final class SmallestWidth {
     // Heard wrong too (2026-12-08 21:40–21:46, GPT 받아쓰기): "최소노비", "최소 높이" (no such setting), "최소한업이"; 2026-12-09
     // 02:35: "화면 최선업이 조금만 더 키워줄래?" (and 12-08's "화면 채선업이").
     private static final Pattern NAME = Pattern.compile("(?:최소|최저|가장작은)(?:화면)?(?:너비|넓이|넓비|너피|노비|너미|높이|폭)|최소한업|최소한의(?=창)|최선업|채선업|최소선업|smallestwidth|스몰리스트위드스?");
+    /**
+     * A width said in dp with the name heard another way (2026-12-10 06:16–06:18, Gemini Transcribe Live 1: "재생 너비 750으로
+     * 해 줘.", "재생 너비 750", "재생 너비 750으로 변경." while Whisper heard "최소 너비"; and "휴대폰 화면 너비 700으로 바꿔 줘."
+     * went to a phone job that would not open the developer options): 너비 at the start of the words, after only 재생 (최소
+     * misheard), 화면 or the phone, with a width of MIN–1,600 dp. 표·창·열 너비 and widths a setting could not take are not it.
+     */
+    private static final Pattern WIDE = Pattern.compile("^(?:어|아|음|그|저|자)?(?:내)?(?:휴대폰|핸드폰|폰)?(?:의)?(?:화면|디스플레이|스크린)?(?:재생|채생|최생|최세|제생|체생|최시)?(?:화면)?(?:너비|넓이|노비|너피|폭)");
+    private static final Pattern WIDE_TO = Pattern.compile("^(?:을|를|은|는|이|가)?([0-9]{3,4})(?:dp|디피)?(?:으로|로|에)?(.*)$");
+    /** The most a width said without the setting's name is taken to mean it (a fold's own is under 1,000). */
+    public static final int SAID_MOST = 1600;
     /** "최소 너비 창 열어 줘": the setting's box opened for the user, nothing typed ("개발자 모드 최소한의 창 열어줘", 21:50:28). */
     private static final Pattern OPEN = Pattern.compile("^(?:창|설정|화면|메뉴|칸)?(?:을|를|좀)?(?:열어|띄워|보여|들어가)");
     private static final Pattern UP = Pattern.compile("키워|키우|늘려|늘리|넓혀|넓히|올려|올리|크게|높여|높이|더해|증가");
@@ -45,8 +55,12 @@ public final class SmallestWidth {
         // "…늘려 줄래?" asks for it to be done, not for an answer.
         String raw = words.strip().replaceAll("(줄래|줄래요|주실래요|줄\\s*수\\s*있어|볼래|볼래요)\\s*[?？]+$", "$1");
         String t = raw.toLowerCase(Locale.ROOT).replaceAll("[\\s,.!·…~。，！“”‘’]+", "");
-        if (!NAME.matcher(t).find() || ASKED.matcher(raw.replaceAll("[.!。]+$", "")).find()) return null;
+        if (ASKED.matcher(raw.replaceAll("[.!。]+$", "")).find()) return null;
+        if (!NAME.matcher(t).find()) return said(t);
         String after = t.substring(nameEnd(t));
+        // "최소 너비 750": the width alone, no verb.
+        Matcher alone = Pattern.compile("^([0-9]{3,4})(?:dp|디피)?$").matcher(digits(after));
+        if (alone.find()) return new Ask(Ask.SET, Integer.parseInt(alone.group(1)));
         if (!ORDER.matcher(after.replaceAll("[?？]+$", "")).find() && !after.matches(".*(?:으로|로)$")) return null;
         String digits = digits(after);
         if (RESET.matcher(after).find() && !UP.matcher(after).find() && !DOWN.matcher(after).find()) return new Ask(Ask.RESET, 0);
@@ -61,6 +75,17 @@ public final class SmallestWidth {
         else if (after.matches(".*(?:조금|살짝|약간|쪼금|좀만).*")) step = LITTLE;
         else if (after.matches(".*(?:많이|확|크게많이|훨씬|팍).*")) step = LOT;
         return new Ask(up ? Ask.UP : Ask.DOWN, Math.max(1, step));
+    }
+    /** "재생 너비 750으로 해 줘", "휴대폰 화면 너비 700으로 바꿔 줘", "재생 너비 750": a width set, or null (WIDE). */
+    private static Ask said(String t) {
+        Matcher w = WIDE.matcher(t);
+        if (!w.find()) return null;
+        Matcher to = WIDE_TO.matcher(digits(t.substring(w.end())));
+        if (!to.find()) return null;
+        int value = Integer.parseInt(to.group(1));
+        String rest = to.group(2).replaceAll("[?？]+$", "");
+        if (value < MIN || value > SAID_MOST) return null;
+        return rest.isEmpty() || ORDER.matcher(rest).find() && !UP.matcher(rest).find() && !DOWN.matcher(rest).find() ? new Ask(Ask.SET, value) : null;
     }
     private static int nameEnd(String t) { Matcher m = NAME.matcher(t); return m.find() ? m.end() : 0; }
     /** The words with Korean counted numbers written as digits ("육백으로" → "600으로", "오십 키워" → "50키워"). */

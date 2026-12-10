@@ -26,6 +26,10 @@ final class ElevenLabsAccount {
     /** Changes whenever the credits or why they are missing change (UsageUi.fingerprint redraws on it). */
     volatile int version;
     private volatile long tried;
+    /** Scribe v3 was refused as a model for this key: Scribe v2 asks from now (this run). */
+    static volatile boolean oldModel;
+    /** A line for the phone log (the switch to Scribe v2). */
+    volatile java.util.function.Consumer<String> log = line -> {};
     ElevenLabsAccount(SecretStore secrets, SharedPreferences settings, Runnable changed) { this.secrets = secrets; this.settings = settings; this.changed = changed; }
 
     boolean connected() { return secrets.has(SecretStore.ELEVENLABS); }
@@ -141,8 +145,15 @@ final class ElevenLabsAccount {
     String transcribe(byte[] wav, AtomicReference<Runnable> cancel) throws Exception {
         if (!connected()) throw new Scribe.Refused(Scribe.Refusal.KEY, 401, "ElevenLabs 키가 없어요 · 설정 → AI 연결 → ElevenLabs");
         String boundary = "gyeot" + System.nanoTime();
-        Reply r = net.send("POST", Scribe.URL, this::key, Map.of("Content-Type", "multipart/form-data; boundary=" + boundary, "Accept", "application/json"),
-            Scribe.form(boundary, wav), Scribe.TIMEOUT_MS, cancel);
+        Map<String, String> headers = Map.of("Content-Type", "multipart/form-data; boundary=" + boundary, "Accept", "application/json");
+        Reply r = net.send("POST", Scribe.URL, this::key, headers, Scribe.form(boundary, wav, oldModel ? Scribe.OLD : Scribe.MODEL), Scribe.TIMEOUT_MS, cancel);
+        // Scribe v3 refused as a model (not the key): the same words asked of Scribe v2, and v2 from now.
+        if (r.status / 100 != 2 && !oldModel && Scribe.modelRefused(r.status, r.body)) {
+            oldModel = true;
+            String own = Scribe.message(r.body);
+            log.accept("ElevenLabs · 이 키로 Scribe v3를 쓸 수 없어 Scribe v2로 받아써요 (HTTP " + r.status + (own.isEmpty() ? "" : " · " + own) + ")");
+            r = net.send("POST", Scribe.URL, this::key, headers, Scribe.form(boundary, wav, Scribe.OLD), Scribe.TIMEOUT_MS, cancel);
+        }
         if (r.status / 100 != 2) {
             Scribe.Refusal why = Scribe.refusal(r.status, r.body);
             throw new Scribe.Refused(why, r.status, Scribe.said(why, r.status, r.body));

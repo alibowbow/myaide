@@ -28,7 +28,13 @@ public final class ScribeRegression {
         byte[] wav = {'R', 'I', 'F', 'F', 0, 1, 2, (byte) 0xff};
         byte[] body = Scribe.form("B0", wav);
         String text = new String(body, StandardCharsets.ISO_8859_1);
-        check(text.startsWith("--B0\r\nContent-Disposition: form-data; name=\"model_id\"\r\n\r\nscribe_v2\r\n"), "model_id first: " + text);
+        check(text.startsWith("--B0\r\nContent-Disposition: form-data; name=\"model_id\"\r\n\r\nscribe_v3\r\n"), "model_id first, Scribe v3 (준: \"Scribe v3 live자나\"): " + text);
+        check(new String(Scribe.form("B0", wav, Scribe.OLD), StandardCharsets.ISO_8859_1).startsWith("--B0\r\nContent-Disposition: form-data; name=\"model_id\"\r\n\r\nscribe_v2\r\n"), "Scribe v2 when v3 is refused");
+        check(Scribe.modelRefused(400, "{\"detail\":{\"status\":\"invalid_model\",\"message\":\"Model scribe_v3 is not available\"}}"), "a 400 naming the model: v2 asks again");
+        check(Scribe.modelRefused(422, "{\"detail\":[{\"msg\":\"model_id: unexpected value\"}]}"), "a 422 on model_id");
+        check(!Scribe.modelRefused(401, "{\"detail\":{\"status\":\"invalid_api_key\",\"message\":\"model\"}}"), "the key is not the model");
+        check(!Scribe.modelRefused(400, "{\"detail\":{\"status\":\"invalid_audio\",\"message\":\"audio too short\"}}"), "the audio is not the model");
+        check(!Scribe.modelRefused(429, "model busy"), "busy is not the model");
         check(text.contains("name=\"language_code\"\r\n\r\nko\r\n"), "Korean said");
         check(text.contains("name=\"tag_audio_events\"\r\n\r\nfalse\r\n"), "no audio events asked for");
         check(text.contains("name=\"file\"; filename=\"voice.wav\"\r\nContent-Type: audio/wav\r\n\r\n"), "the WAV as file");
@@ -120,7 +126,7 @@ public final class ScribeRegression {
 
     private static void recognizers() {
         check(VoiceControl.STTS.indexOf(VoiceControl.STT_SCRIBE) == 2, "Scribe after Whisper, before the phone's own");
-        check(VoiceControl.sttLabel(VoiceControl.STT_SCRIBE).equals("ElevenLabs Scribe"), "its name");
+        check(VoiceControl.sttLabel(VoiceControl.STT_SCRIBE).equals("ElevenLabs Scribe v3") && VoiceControl.liveLabel(VoiceControl.STT_SCRIBE).equals("ElevenLabs Scribe v3 Live"), "its names: per utterance (scribe_v3), and as 음성조작 hears with it (scribe_v3_live)");
         check(VoiceControl.sttShort(VoiceControl.STT_SCRIBE).equals("Scribe"), "short");
         check(VoiceControl.stt(VoiceControl.STT_SCRIBE, id -> true).equals(VoiceControl.STT_SCRIBE), "chosen and usable");
         check(VoiceControl.stt(VoiceControl.STT_SCRIBE, id -> !id.equals(VoiceControl.STT_SCRIBE)).equals(VoiceControl.STT_GEMINI), "no key: Gemini, the first that can");
@@ -128,7 +134,7 @@ public final class ScribeRegression {
         check(VoiceControl.stt(VoiceControl.STT_GEMINI, id -> id.equals(VoiceControl.STT_SCRIBE)).equals(VoiceControl.STT_SCRIBE), "Gemini without a key, Scribe with one: Scribe");
         check(VoiceControl.sttNote(VoiceControl.STT_SCRIBE, VoiceControl.STT_GEMINI).equals("ElevenLabs 키가 없어서 Gemini로 들어요"), VoiceControl.sttNote(VoiceControl.STT_SCRIBE, VoiceControl.STT_GEMINI));
         check(VoiceControl.scribeDown("ElevenLabs가 이 키를 받지 않아요", VoiceControl.STT_WHISPER).equals("ElevenLabs가 이 키를 받지 않아요 · Whisper로 들어요"), "down, heard by the next");
-        check(VoiceControl.scribeDown("", "").equals("ElevenLabs Scribe를 못 써요 · 음성조작을 껐어요"), "down with none left");
+        check(VoiceControl.scribeDown("", "").equals("ElevenLabs Scribe v3를 못 써요 · 음성조작을 껐어요"), "down with none left");
         check(VoiceControl.OWNER_PHONE_STT.contains("Scribe"), "내 목소리만 듣기 names Scribe among the recognizers that check");
     }
 }
