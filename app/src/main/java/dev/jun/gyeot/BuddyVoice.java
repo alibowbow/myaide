@@ -66,6 +66,11 @@ final class BuddyVoice {
     private final Handler main = new Handler(Looper.getMainLooper());
     private final List<String[]> turns = new ArrayList<>();
     private SpeechInput.Ear ear; private MediaPlayer player; private TextToSpeech phone; private boolean phoneReady;
+    /**
+     * Typecast's credits ran out in this talk and 퍼레 said so once (준, 2026-12-10: "타입캐스트 소진시에는 퍼레가 그걸 알리고 음성이
+     * 아닌 말풍선으로 답하는걸로"): its answers are shown in the bubble with no voice, not in the phone's voice. Main thread.
+     */
+    private volatile boolean spentTold;
     private AudioFocusRequest focus;
     private volatile boolean on; private volatile int generation; private int silences;
     /** The answer being said (its sentences fetched and played in order), until it is said or cut short; main thread. */
@@ -129,6 +134,7 @@ final class BuddyVoice {
         if (!(recent && typed.isEmpty())) lastAct = null;
         held = null; meant = null; pendingAsk = null; heardNow = false; lateLine = ""; lateGo = "";
         on = true; silences = 0; failures = 0; generation++; lastTalk = android.os.SystemClock.uptimeMillis(); talkFrom = lastTalk;
+        spentTold = false;
         // What 퍼레's echo sounds like is learned afresh for this talk (the phone may be in another room, or on a speaker now).
         barge = new dev.jun.gyeot.core.BargeIn(); cutAt = 0; lastLine = ""; lastSound = null; answers = 0; awaited = 0;
         music = false; overMusic = false; saidAt = 0; hintsFor("");
@@ -1095,6 +1101,12 @@ final class BuddyVoice {
     static final int BETWEEN_MS = 120;
     /** How long words take to say when their sound has not told it yet. */
     static int sayMs(String words) { return words == null ? 0 : words.codePointCount(0, words.length()) * 95; }
+    /** How long a sentence shown with no voice stays to be read: as long as saying it, 1.6 s at least, and a moment more. */
+    static int readMs(String words) { return Math.max(1600, sayMs(words)) + 500; }
+    /** What 퍼레 says, once a talk, when Typecast's credits are used up (renews: "12월 26일"). */
+    static String spentNotice(String renews) {
+        return "타입캐스트 크레딧을 다 써서 목소리 대신 말풍선으로 답할게!" + (renews == null || renews.isBlank() ? "" : " " + renews + "에 다시 채워져.");
+    }
     /**
      * One answer's voice (core/SayQueue). With Typecast: each sentence's streamed sound asked for on io as soon as the one
      * before it starts playing (one ahead), and one player (gyeot-buddy-say) saying them in order through one AudioTrack that
@@ -1109,6 +1121,8 @@ final class BuddyVoice {
         final dev.jun.gyeot.core.SayQueue queue = new dev.jun.gyeot.core.SayQueue();
         final TypecastAccount t = store.typecast; final JSONObject voice = t.voice();
         final boolean typecast = t.connected() && !voice.optString("id").isBlank();
+        /** Typecast said its credits are used up for this answer (its 402, or the month's count): the rest is shown, not said. */
+        volatile boolean spent;
         /**
          * How the whole answer is said (core/VoiceTone), from what the user said and its first sentence: Typecast's emotion
          * and tempo for every sentence, and the phone's voice lower and slower when it is a sad moment (low).
@@ -1176,9 +1190,10 @@ final class BuddyVoice {
             String words = voiced(clip.text);
             if (words.isEmpty()) { queue.fetched(clip); return; }
             if (tone == null) tone = usual(voice); // a clip not come through add() (none today): 퍼레's usual voice
-            if (!t.fits(dev.jun.gyeot.core.TypecastUsage.credits(words))) { queue.failed(clip, dev.jun.gyeot.core.SayQueue.Fallback.PHONE); return; }
+            if (spent || !t.fits(dev.jun.gyeot.core.TypecastUsage.credits(words))) { spent = true; queue.failed(clip, dev.jun.gyeot.core.SayQueue.Fallback.SPENT); return; }
             if (stream(clip, words) > 0) { queue.fetched(clip); return; }
             if (!live() || queue.cancelled()) return;
+            if (spent) { queue.failed(clip, dev.jun.gyeot.core.SayQueue.Fallback.SPENT); return; }
             try { clip.whole = synth(context, t, voice, words, "say-" + clip.n + ".mp3", tone); queue.failed(clip, dev.jun.gyeot.core.SayQueue.Fallback.WHOLE); }
             catch (Exception failed) { queue.failed(clip, dev.jun.gyeot.core.SayQueue.Fallback.PHONE); }
         }
@@ -1188,7 +1203,7 @@ final class BuddyVoice {
             // kept: the next sentence's request reuses the connection (TypecastAccount.warm opened it as the user spoke).
             try (OpenAiAccount.Http.Exchange response = OpenAiAccount.Http.open("POST", TypecastAccount.API + "/v1/text-to-speech/stream",
                     Map.of("X-API-KEY", t.key(), "Content-Type", "application/json", "Accept", "audio/wav"), request(voice, words, "wav", tone).toString().getBytes(StandardCharsets.UTF_8), 30_000, clip.cancel, true)) {
-                if (response.status >= 300) { OpenAiAccount.Http.read(response.body, 64 * 1024); t.refused(response.status); return 0; }
+                if (response.status >= 300) { OpenAiAccount.Http.read(response.body, 64 * 1024); t.refused(response.status); if (response.status == 402) spent = true; return 0; }
                 // Typecast took it: its credits are spent whether or not all of the sound comes (core/TypecastUsage).
                 t.count(dev.jun.gyeot.core.TypecastUsage.credits(words));
                 java.io.DataInputStream in = new java.io.DataInputStream(new java.io.BufferedInputStream(response.body, 16 * 1024));
@@ -1241,7 +1256,11 @@ final class BuddyVoice {
                         if (out != null) { drain(out, frames, rate); release(out); out = null; frames = 0; }
                         try { out = track(clip.rate); rate = clip.rate; track = out; } catch (RuntimeException broken) { failed = true; rate = 0; }
                     }
-                    if (failed) {
+                    if (failed && clip.fallback() == dev.jun.gyeot.core.SayQueue.Fallback.SPENT) {
+                        if (out != null) drain(out, frames, rate);
+                        whole = false; shownOnly(clip.text, words); sounded = true;
+                        quietSince = android.os.SystemClock.uptimeMillis(); resting = false;
+                    } else if (failed) {
                         if (out != null) drain(out, frames, rate);
                         whole = false; instead(clip, words); sounded = true;
                         quietSince = android.os.SystemClock.uptimeMillis(); resting = false;
@@ -1289,6 +1308,22 @@ final class BuddyVoice {
                 if (out != null) release(out);
                 track = null;
             }
+        }
+        /**
+         * Typecast's credits are used up: the sentence is shown in 퍼레's bubble with no voice, long enough to read; the first
+         * time in a talk 퍼레 says so first, in the bubble too (not kept as its words in 퍼레와 대화: the "notice" state).
+         */
+        private void shownOnly(String text, String words) throws InterruptedException {
+            if (!spentTold) {
+                spentTold = true;
+                String why = spentNotice(t.renews());
+                store.phoneLog("● 퍼레 음성 · 타입캐스트 크레딧을 다 써서 목소리 없이 말풍선으로 답함 · " + t.brief());
+                main.post(() -> { if (live()) show("notice", why, readMs(why)); });
+                pause(readMs(why) + 300);
+            }
+            if (!live()) return;
+            main.post(() -> { if (live()) show("speaking", text, sayMs(words)); });
+            pause(readMs(words));
         }
         /** A sentence with no streamed sound, said in its place: from Typecast's whole file, else in the phone's voice. */
         private void instead(dev.jun.gyeot.core.SayQueue.Clip clip, String words) throws InterruptedException {

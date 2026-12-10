@@ -2052,6 +2052,8 @@ el("padMic").addEventListener("click", e => {
 function chatVoice(state, text) {
   // A pause between two of its sentences changes nothing in the talk.
   if (!voiceChat || !chatting || state === "gap") return;
+  // Why its answers come with no voice now (Typecast's credits used up): shown in the talk as a note, not kept as its words.
+  if (state === "notice") { const t = String(text || "").trim(); if (t) { thread.push({who: "ai", text: t, at: Date.now(), note: 1}); saveChats(); drawChat(); } return; }
   // The app first says where the talk was ("idle": none yet) as the talk is joined, then starts it: that is not its end.
   if (state === "idle" && !voiceLive) return;
   if (state === "listening" || state === "thinking" || state === "speaking") voiceLive = true;

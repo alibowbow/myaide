@@ -223,6 +223,22 @@ async function open(browser, at, bridge, pages, scale, config) {
   });
   // 준: "음성대화 너무 느려" — the words typed along with their sound (BuddyVoice tells how long it lasts), the mouth resting
   // between two sentences while nothing sounds.
+  // 준, 2026-12-10: "타입캐스트 소진시에는 퍼레가 그걸 알리고 음성이 아닌 말풍선으로 답하는걸로" — BuddyVoice's "notice" shows in
+  // 퍼레's bubble the way a sentence does, and is not kept as its words in the talk (only the answer is).
+  await check('a notice that Typecast is spent shows in the bubble and is not kept as its words', async () => {
+    const p = day.page;
+    await p.evaluate(() => { thread.splice(0, thread.length); launcher.voice('thinking', '안녕'); });
+    const why = '타입캐스트 크레딧을 다 써서 목소리 대신 말풍선으로 답할게! 12월 26일에 다시 채워져.';
+    await p.evaluate(w => launcher.voice('notice', w, 3000), why);
+    await p.clock.runFor(3500);
+    assert.strictEqual(await p.evaluate(() => document.querySelector('.bubble').textContent), why, 'shown whole in the bubble');
+    await p.evaluate(() => launcher.voice('speaking', '안녕! 오늘 기분 어때?', 1200));
+    await p.clock.runFor(1500);
+    const kept = await p.evaluate(() => thread.slice(-2).map(t => t.who + ':' + t.text));
+    assert.deepStrictEqual(kept, ['me:안녕', 'ai:안녕! 오늘 기분 어때?'], 'the notice is not one of its words: ' + JSON.stringify(kept));
+    await p.evaluate(() => { launcher.voice('idle', ''); thread.splice(0, thread.length); saveChats(); });
+    assert.deepStrictEqual(day.errors, []);
+  });
   await check('the mouth moves only while it sounds: words typed over the sound, still between two sentences', async () => {
     const p = day.page, look = () => p.evaluate(() => ({ text: document.querySelector('.bubble').textContent, on: document.querySelector('.bubble').classList.contains('on'), talking: document.querySelector('.bot').classList.contains('talking') }));
     const line = '안녕 반가워 오늘 뭐 했어';

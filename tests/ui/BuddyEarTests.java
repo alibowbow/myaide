@@ -58,7 +58,7 @@ public class BuddyEarTests {
         OwnerVoiceModel.opener = realModel; GroqWork.net = realNet; BuddyTalk.customAsk = realAsk; BuddyTalk.songs = null;
         ElevenLabsAccount.net = realEleven; OpenAiVoices.net = realOpenAi;
         android.app.Application app = RuntimeEnvironment.getApplication();
-        app.getSharedPreferences("secret", 0).edit().remove(SecretStore.ELEVENLABS).remove(SecretStore.OPENAI_API).commit();
+        app.getSharedPreferences("secret", 0).edit().remove(SecretStore.ELEVENLABS).remove(SecretStore.OPENAI_API).remove(SecretStore.TYPECAST).commit();
         OwnerVoiceModel.forget(app); OwnerVoiceModel.deleteModel(app);
     }
 
@@ -257,6 +257,63 @@ public class BuddyEarTests {
         String input = BuddyTalk.replyInput(app, "누가 말하는 것 같아?", List.of(), false, "", dev.jun.gyeot.core.VoiceWho.line(dev.jun.gyeot.core.VoiceWho.Kind.OWNER, "대장님"));
         assertTrue(input, input.contains("목소리: 방금 말은 등록된 대장님 목소리와 같아.\n"));
         assertFalse("nothing to tell, no line", BuddyTalk.replyInput(app, "안녕", List.of(), false, "").contains("목소리:"));
+    }
+
+    /**
+     * 준, 2026-12-10: "타입캐스트 소진시에는 퍼레가 그걸 알리고 음성이 아닌 말풍선으로 답하는걸로": with Typecast connected and the
+     * month's credits used up, 퍼레's answer comes in its bubble with no voice (not the phone's voice): first, once a talk, a
+     * notice in the bubble that says why ("notice": not kept as its words), then the answer; the next answer in the same talk
+     * has no notice again.
+     */
+    @Test public void spentTypecastAnswersInTheBubbleAndSaysSoOnce() throws Exception {
+        GyeotApp app = setUp(false);
+        org.robolectric.shadows.ShadowSettings.setCanDrawOverlays(false);
+        org.robolectric.shadows.ShadowTextToSpeech.addLanguageAvailability(java.util.Locale.KOREAN);
+        app.getSharedPreferences("secret", 0).edit().putString(SecretStore.TYPECAST, "iv:sealed").commit();
+        app.store().settings.edit().putString("typecastVoice", "{\"id\":\"tc_test\"}")
+            .putString("typecastMonth", dev.jun.gyeot.core.TypecastCycle.key(java.time.LocalDate.now())).putInt("typecastUsed", TypecastAccount.FREE).commit();
+        assertTrue(app.store().typecast.connected());
+        assertFalse("the month's credits are used up", app.store().typecast.fits(1));
+        List<String> states = new CopyOnWriteArrayList<>();
+        BuddyVoice talk = new BuddyVoice(app, app.store());
+        java.util.function.Supplier<Long> notices = () -> states.stream().filter(x -> x.startsWith("notice:")).count();
+        try {
+            talk.attach((state, text) -> states.add(state + ":" + text), then -> then.run());
+            talk.start();
+            settle(() -> heard.size() == 1);
+            say(heard.get(0), voice());
+            settle(() -> links.size() == 1 && links.get(0).connected);
+            FakeLink link = links.get(0);
+            link.listener.ready();
+            link.listener.transcript("안녕", false);
+            link.listener.utteranceComplete();
+            settle(() -> asks.size() == 1);
+            asks.get(0).done().accept("안녕! 오늘 기분 어때?");
+            settle(() -> notices.get() == 1);
+            settle(() -> states.contains("speaking:안녕! 오늘 기분 어때?"));
+            assertEquals("the notice once · " + states, 1L, (long) notices.get());
+            String notice = states.stream().filter(x -> x.startsWith("notice:")).findFirst().orElse("");
+            assertTrue(notice, notice.contains("타입캐스트 크레딧을 다 써서") && notice.contains("말풍선"));
+            assertTrue("the notice before the answer · " + states, states.indexOf(notice) < states.indexOf("speaking:안녕! 오늘 기분 어때?"));
+            android.speech.tts.TextToSpeech tts = org.robolectric.shadows.ShadowTextToSpeech.getLastTextToSpeechInstance();
+            assertTrue("not the phone's voice", tts == null || shadowOf(tts).getLastSpokenText() == null);
+            assertTrue(app.store().phoneLogText(), app.store().phoneLogText().contains("타입캐스트 크레딧을 다 써서 목소리 없이 말풍선으로 답함"));
+            // It listens again after the answer; the next answer comes in the bubble with no notice.
+            settle(() -> heard.size() == 2);
+            assertEquals(2, heard.size());
+            say(heard.get(1), voice());
+            settle(() -> ends(link) == 2);
+            link.listener.transcript("좋아", false);
+            link.listener.utteranceComplete();
+            settle(() -> asks.size() == 2);
+            asks.get(1).done().accept("나도 좋아.");
+            settle(() -> states.contains("speaking:나도 좋아."));
+            assertTrue(states.toString(), states.contains("speaking:나도 좋아."));
+            assertEquals("no notice again in the same talk", 1L, (long) notices.get());
+            tts = org.robolectric.shadows.ShadowTextToSpeech.getLastTextToSpeechInstance();
+            assertTrue("still not the phone's voice", tts == null || shadowOf(tts).getLastSpokenText() == null);
+        } finally { talk.stop(); }
+        assertEquals("타입캐스트 크레딧을 다 써서 목소리 대신 말풍선으로 답할게! 12월 26일에 다시 채워져.", BuddyVoice.spentNotice("12월 26일"));
     }
 
     /** A sound of n samples (16 kHz) of a voice. */

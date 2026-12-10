@@ -1507,6 +1507,8 @@ setInterval(() => { if (voiceOn && !document.hidden && Date.now() - voiceAt > 12
 */
 function boardVoiceState(state, text, ms, go) {
   voiceAt = Date.now();
+  // Typecast's credits used up (BuddyVoice: "notice"): 퍼레 says so in its bubble the way it says a sentence, with no voice.
+  if (state === "notice") state = "speaking";
   const talk = state === "listening" || state === "thinking" || state === "speaking" || state === "gap";
   boards.forEach(b => {
     const buddy = $(b, ".buddy"), bubble = $(b, ".bubble"), svg = $(b, ".bot");
