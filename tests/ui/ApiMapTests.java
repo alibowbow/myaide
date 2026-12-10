@@ -97,6 +97,7 @@ public class ApiMapTests {
 
     private void map(String suffix) throws Exception {
         ReflectionHelpers.setStaticField(ApiMapUi.class, "view", 0);
+        ReflectionHelpers.setStaticField(ApiMapUi.class, "offOpen", false);
         AppStore store = BrowserModelTests.antigravity();
         BrowserModelTests.groq(store);
         store.settings.edit().putString(AppStore.INTERPRETER_ENGINE, OpenAiVoice.ENGINE_GPT).remove(VoiceControlService.STT).remove("boardModels").commit();
@@ -104,24 +105,34 @@ public class ApiMapTests {
         MainActivity a = page();
         View root = a.getWindow().getDecorView();
         assertEquals("API 맵", ReflectionHelpers.callStaticMethod(MainActivity.class, "pageTitle", ReflectionHelpers.ClassParameter.from(String.class, ApiMapUi.PAGE)));
-        // The summary, with the switcher at its end.
-        TextView summary = starting(root, "연결 ");
+        // The counts with their dots, with the switcher at the line's end.
+        TextView summary = starting(root, "● 연결 ");
         assertNotNull("the summary in " + texts(root), summary);
-        assertTrue(summary.getText().toString(), summary.getText().toString().contains("기능 "));
+        assertTrue(summary.getText().toString(), summary.getText().toString().contains("● 연결 필요 "));
         assertNotNull(PopupMenuTests.text(root, "API별")); assertNotNull(PopupMenuTests.text(root, "기능별"));
-        // By API: the kinds, each connection with how and where.
-        for (String kind : new String[]{ApiMap.AI, ApiMap.VOICE, ApiMap.SERVICE, ApiMap.OPEN}) assertNotNull(kind + " in " + texts(root), PopupMenuTests.text(root, kind));
+        // By API, by where each stands (준: "APi맵이 가독성이 많이 떨어져"): used, waited on, unused, the rest folded, public data.
+        for (ApiMap.State st : new ApiMap.State[]{ApiMap.State.USED, ApiMap.State.WAITING, ApiMap.State.OFF, ApiMap.State.OPEN}) assertNotNull(st.title + " in " + texts(root), starting(root, st.title + " · "));
         String agy = rowLine(root, "Antigravity (Gemini)");
         assertTrue(agy, agy.contains("구독 로그인"));
         String groq = rowLine(root, "Groq");
         assertTrue(groq, groq.contains("잡일"));
         String openai = rowLine(root, "OpenAI API");
         assertTrue("통역 waits on OpenAI API: " + openai, openai.contains("연결 필요") && openai.contains("통역 모델"));
-        String chatgpt = rowLine(root, "ChatGPT");
-        assertFalse("ChatGPT is not waited on: " + chatgpt, chatgpt.contains("연결 필요"));
+        // What nothing uses and is not connected is one row until opened.
+        assertNull("folded", PopupMenuTests.text(root, "ChatGPT"));
+        TextView folded = starting(root, "연결 안 된 API ");
+        assertNotNull(texts(root).toString(), folded);
+        String off = rowLine(root, folded.getText().toString());
+        assertTrue(off, off.contains("ChatGPT") && off.contains("Claude"));
+        // Rows are short: no line under a name runs past two lines on the phone or the fold.
+        PopupMenuTests.find(root, v -> { if (v instanceof TextView t && v.isShown() && t.getLayout() != null && t.getText().toString().contains(" · ") && !t.getText().toString().startsWith("●")) assertTrue("short: " + t.getText(), t.getLineCount() <= 2); return false; });
         // No key on the page (the fixture's Groq secret is "iv:sealed").
         for (String s : texts(root)) assertFalse(s, s.contains("iv:sealed") || s.contains("sealed"));
         tall(a, "api_map_api" + suffix);
+        click(folded); settle(a); root = a.getWindow().getDecorView();
+        String chatgpt = rowLine(root, "ChatGPT");
+        assertFalse("ChatGPT is not waited on: " + chatgpt, chatgpt.contains("연결 필요"));
+        tall(a, "api_map_api_open" + suffix);
 
         // An API's small menu: its places, then its connection's page.
         click(PopupMenuTests.text(root, "Groq"));
@@ -143,7 +154,7 @@ public class ApiMapTests {
         String ears = rowLine(root, "음성조작 받아쓰기");
         assertTrue(ears, ears.contains(VoiceControl.sttLabel(VoiceControl.STT_GEMINI)));
         String board = rowLine(root, "판서 AI");
-        assertTrue("판서 AI not chosen yet answers with the main chat's AI: " + board, board.contains("메인 대화의 AI"));
+        assertTrue("판서 AI not chosen yet answers with the main chat's AI: " + board, board.contains("메인 대화 따라감") && board.startsWith("● "));
         assertNull("the page made no choice by reading", store.settings.getString("boardModels", null));
         tall(a, "api_map_use" + suffix);
 
@@ -177,7 +188,7 @@ public class ApiMapTests {
         if (menu.isShowing()) menu.dismiss();
         settle(a); root = a.getWindow().getDecorView();
         board = rowLine(root, "판서 AI");
-        assertTrue("the page shows 판서 AI's model: " + board, board.contains(opus) && !board.contains("메인 대화의 AI"));
+        assertTrue("the page shows 판서 AI's model: " + board, board.contains(opus) && !board.contains("메인 대화 따라감"));
         a.finish();
     }
     @Test public void theMapOnAPhone() throws Exception { map(""); }

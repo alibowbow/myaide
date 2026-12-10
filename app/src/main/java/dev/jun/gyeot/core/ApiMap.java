@@ -60,13 +60,13 @@ public final class ApiMap {
         first.addAll(then);
         return first;
     }
-    /** "메인 대화 · 퍼레 두뇌 · 음성조작 판단 외 2", the first max names; "" for none. */
+    /** "메인 대화, 퍼레 두뇌, 음성조작 판단 외 2", the first max names; "" for none. */
     public static String names(List<Use> uses, int max) {
         StringBuilder out = new StringBuilder();
         int shown = 0;
         for (Use u : uses) {
             if (shown == max) break;
-            out.append(shown == 0 ? "" : " · ").append(u.name());
+            out.append(shown == 0 ? "" : ", ").append(u.name());
             shown++;
         }
         if (uses.size() > shown) out.append(" 외 ").append(uses.size() - shown);
@@ -101,12 +101,79 @@ public final class ApiMap {
         }
         return String.join(" · ", parts);
     }
-    /** A use's line under its name: what it goes to now, then who takes over ("안 되면 …"). */
+    /**
+     * A use's line under its name (준: "APi맵이 가독성이 많이 떨어져": it was what it goes to, who takes over and why, two or three
+     * gray lines a row): what it goes to now and, when it is not as chosen, why in a few words. Who takes over is in useDetail
+     * (read out, and in API별 as 대신).
+     */
     public static String useLine(Use u) {
         String line = u.now().isBlank() ? "고르지 않음" : u.now();
+        if (!u.note().isBlank()) line += " · " + u.note();
+        return line;
+    }
+    /** All of a use: its line, then who takes over ("안 되면 …"), for screen readers. */
+    public static String useDetail(Use u) {
+        String line = useLine(u);
         if (!u.then().isBlank()) line += " · 안 되면 " + u.then();
         return line;
     }
+
+    /** How a use stands, its dot's colour: waits on an API not connected, goes to a paid key, goes to one that is there, or none. */
+    public enum Health { WAITING, PAID, OK, NONE }
+    public static Health health(Use u, List<Api> apis) {
+        if (waiting(u, apis)) return Health.WAITING;
+        if (paid(u, apis)) return Health.PAID;
+        return u.first().isEmpty() ? Health.NONE : Health.OK;
+    }
+
+    /**
+     * Where an API stands, the page's sections in this order: used now or taking over (USED), a use waits on it and it is not
+     * connected (WAITING), connected with no use (IDLE), neither (OFF, folded into one row), public data read with no key (OPEN).
+     */
+    public enum State {
+        USED("쓰는 중"), WAITING("연결이 필요해요"), IDLE("연결됐지만 쓰는 곳 없음"), OFF("연결 안 됨"), OPEN("키 없이 읽는 데이터");
+        public final String title;
+        State(String title) { this.title = title; }
+    }
+    public static State state(Api a, List<Use> uses) {
+        if (OPEN.equals(a.kind())) return State.OPEN;
+        boolean used = !usesOf(a.id(), uses).isEmpty();
+        if (a.connected()) return used ? State.USED : State.IDLE;
+        return leading(a.id(), uses) > 0 ? State.WAITING : State.OFF;
+    }
+    /** The APIs by State, in its order, the empty ones left out, each in the order given. */
+    public static Map<State, List<Api>> byState(List<Api> apis, List<Use> uses) {
+        Map<State, List<Api>> out = new LinkedHashMap<>();
+        for (State st : State.values()) out.put(st, new ArrayList<>());
+        for (Api a : apis) out.get(state(a, uses)).add(a);
+        // The ones most used first (the order given among the same).
+        out.get(State.USED).sort((x, y) -> Integer.compare(usesOf(y.id(), uses).size(), usesOf(x.id(), uses).size()));
+        out.values().removeIf(List::isEmpty);
+        return out;
+    }
+    /**
+     * An API's one line in its section: used, how it is connected and where it goes ("구독 로그인 · 메인 대화, 새 작업창 외 10");
+     * waited on, the uses waiting ("통역 모델, 음성조작 받아쓰기 외 2"); else how and what it is for.
+     */
+    public static String apiShort(Api a, List<Use> uses) {
+        List<Use> its = usesOf(a.id(), uses);
+        return switch (state(a, uses)) {
+            case USED -> join(a.how(), names(its, 3));
+            case WAITING -> names(its.stream().filter(u -> a.id().equals(u.first())).toList(), 3);
+            case IDLE -> join(a.how(), a.role().isBlank() ? "쓰는 곳 없음" : a.role());
+            case OFF -> a.role();
+            case OPEN -> join(a.role(), its.isEmpty() ? "" : names(its, 2));
+        };
+    }
+    /** How many go to it: "12곳", "12곳 · 대신 3" ("" when none). */
+    public static String count(Api a, List<Use> uses) {
+        int all = usesOf(a.id(), uses).size(), now = leading(a.id(), uses);
+        if (all == 0) return "";
+        // Public data is read beside the AI (the radar's prices), never in its stead.
+        if (OPEN.equals(a.kind())) return all + "곳";
+        return now == 0 ? "대신 " + all : now + "곳" + (all > now ? " · 대신 " + (all - now) : "");
+    }
+    private static String join(String a, String b) { return a.isBlank() ? b : b.isBlank() ? a : a + " · " + b; }
     /** Whether this use waits on an API that is not connected (its first, the phone aside): the map says so in red. */
     public static boolean waiting(Use u, List<Api> apis) {
         String first = u.first();
@@ -122,6 +189,14 @@ public final class ApiMap {
     public static Api find(String id, List<Api> apis) {
         for (Api a : apis) if (a.id().equals(id)) return a;
         return null;
+    }
+    /** {connected, uses, paid, waiting}: the page's first line, as numbers. */
+    public static int[] counts(List<Api> apis, List<Use> uses) {
+        int connected = 0;
+        for (Api a : apis) if (a.connected() && !DEVICE.equals(a.id()) && !OPEN.equals(a.kind())) connected++;
+        int paid = 0, waiting = 0;
+        for (Use u : uses) { if (paid(u, apis)) paid++; if (waiting(u, apis)) waiting++; }
+        return new int[]{connected, uses.size(), paid, waiting};
     }
     /** "연결 9곳 · 기능 24곳 · 유료로 도는 곳 2 · 연결이 필요한 곳 1": the page's first line. */
     public static String summary(List<Api> apis, List<Use> uses) {

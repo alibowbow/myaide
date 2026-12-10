@@ -33,7 +33,7 @@ public final class ApiMapRegression {
         same(2, ApiMap.leading("grok", uses) + ApiMap.leading("claude", uses), "leading counts the first API only");
 
         // The names under an API, cut after max.
-        same("퍼레 두뇌 · 메인 대화 외 1", ApiMap.names(ApiMap.usesOf("grok", uses), 2), "names, then how many more");
+        same("퍼레 두뇌, 메인 대화 외 1", ApiMap.names(ApiMap.usesOf("grok", uses), 2), "names, then how many more");
         same("메인 대화", ApiMap.names(List.of(main), 3), "one name");
         same("", ApiMap.names(List.of(), 3), "none");
 
@@ -55,7 +55,10 @@ public final class ApiMapRegression {
         check(new ApiMap.Api("a", "A", ApiMap.AI, true, null, null, null).role().isEmpty(), "the short form has no role, nulls are empty");
 
         // A use's line.
-        same("Claude · Opus 5.5 · 높음 · 안 되면 다음 큰 모델로 한 번", ApiMap.useLine(main), "now, then who takes over");
+        same("Claude · Opus 5.5 · 높음", ApiMap.useLine(main), "now only: who takes over is not on the row");
+        same("Claude · Opus 5.5 · 높음 · 안 되면 다음 큰 모델로 한 번", ApiMap.useDetail(main), "read out whole");
+        ApiMap.Use follows = new ApiMap.Use("board", ApiMap.TALK, "판서 AI", "Grok · Grok 4.7", "", List.of("grok"), "메인 대화 따라감");
+        same("Grok · Grok 4.7 · 메인 대화 따라감", ApiMap.useLine(follows), "why it is so, in a few words");
         same("휴대폰 음성 인식", ApiMap.useLine(mic), "nothing takes over");
         same("고르지 않음", ApiMap.useLine(radar), "nothing chosen");
 
@@ -64,6 +67,35 @@ public final class ApiMapRegression {
         check(!ApiMap.waiting(mic, apis) && !ApiMap.waiting(main, apis), "the phone and a connected API do not wait");
         check(ApiMap.paid(main, apis) && !ApiMap.paid(buddy, apis) && !ApiMap.paid(ear, apis), "only a connected paid key is paid");
         same("연결 3곳 · 기능 6곳 · 유료 1곳 · 연결 필요 1곳", ApiMap.summary(apis, uses), "the summary (the phone and public data are not connections)");
+        same("[3, 6, 1, 1]", java.util.Arrays.toString(ApiMap.counts(apis, uses)), "the summary's numbers");
+
+        // The dot of a use: red waits, orange a paid key, green there, gray none.
+        same(ApiMap.Health.WAITING, ApiMap.health(ear, apis), "퍼레 귀 waits");
+        same(ApiMap.Health.PAID, ApiMap.health(main, apis), "메인 대화 on a paid key");
+        same(ApiMap.Health.OK, ApiMap.health(buddy, apis), "퍼레 두뇌 on a plan");
+        same(ApiMap.Health.OK, ApiMap.health(mic, apis), "the phone is there");
+        same(ApiMap.Health.NONE, ApiMap.health(new ApiMap.Use("n", ApiMap.TALK, "N", "", "", List.of(), ""), apis), "nothing to go to");
+
+        // The API's sections: used, waited on, connected unused, neither (folded), public data.
+        ApiMap.Api liquid = new ApiMap.Api("liquid", "Liquid AI", ApiMap.VOICE, false, "", ApiMap.Cost.PAID, "liquid", "디시전 모델");
+        List<ApiMap.Api> all = List.of(nasdaq, claude, grok, groq, gemini, phone, openrouter, liquid);
+        same(ApiMap.State.USED, ApiMap.state(grok, uses), "Grok is used");
+        same(ApiMap.State.WAITING, ApiMap.state(gemini, uses), "Gemini is waited on");
+        same(ApiMap.State.IDLE, ApiMap.state(openrouter, uses), "OpenRouter is there, unused");
+        same(ApiMap.State.OFF, ApiMap.state(liquid, uses), "Liquid is neither");
+        same(ApiMap.State.OPEN, ApiMap.state(nasdaq, uses), "public data");
+        same(List.of(ApiMap.State.USED, ApiMap.State.WAITING, ApiMap.State.IDLE, ApiMap.State.OFF, ApiMap.State.OPEN), List.copyOf(ApiMap.byState(all, uses).keySet()), "sections in order");
+        same(List.of("grok", "groq", "claude", "device"), ApiMap.byState(all, uses).get(ApiMap.State.USED).stream().map(ApiMap.Api::id).toList(), "used, the most used first (ties as given)");
+        same("1곳", ApiMap.count(nasdaq, uses), "public data is read beside, not in its stead");
+        // Their one lines and counts.
+        same("구독 로그인 · 퍼레 두뇌, 메인 대화, 메타 레이더", ApiMap.apiShort(grok, uses), "how, then where");
+        same("1곳 · 대신 2", ApiMap.count(grok, uses), "now and taking over");
+        same("대신 2", ApiMap.count(new ApiMap.Api("x", "X", ApiMap.AI, true, "", ApiMap.Cost.NONE, ""), List.of(
+            new ApiMap.Use("a", ApiMap.TALK, "A", "", "", List.of("y", "x"), ""), new ApiMap.Use("b", ApiMap.TALK, "B", "", "", List.of("y", "x"), ""))), "only taking over");
+        same("퍼레 귀", ApiMap.apiShort(gemini, uses), "waited on: who waits (the stand-ins are not)");
+        same("API 키 ••••1c96 · 쓰는 곳 없음", ApiMap.apiShort(openrouter, uses), "unused");
+        same("디시전 모델", ApiMap.apiShort(liquid, uses), "neither: what it is for");
+        same("", ApiMap.count(liquid, uses), "nothing goes to it");
         same("연결 0곳 · 기능 0곳", ApiMap.summary(List.of(), List.of()), "an empty map");
 
         // Groups in the page's order, each API once, an unknown group last.

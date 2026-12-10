@@ -49,38 +49,71 @@ final class ApiMapUi {
     LinearLayout page() {
         LinearLayout page = ui.column();
         List<ApiMap.Api> apis = apis(); List<ApiMap.Use> uses = uses();
-        // The summary, and the switcher at its end (CLAUDE.md: a few choices at the end of a line that is there anyway).
-        LinearLayout head = ui.row(); head.setGravity(android.view.Gravity.CENTER_VERTICAL); head.setPadding(ui.dp(16), ui.dp(10), ui.dp(12), ui.dp(4));
-        TextView summary = ui.text(ApiMap.summary(apis, uses), 13, 500, Ui.MUTED);
+        // The counts with their colours (the same dots as the rows), and the switcher at the line's end (CLAUDE.md: a few
+        // choices at the end of a line that is there anyway).
+        LinearLayout head = ui.row(); head.setGravity(android.view.Gravity.CENTER_VERTICAL); head.setPadding(ui.dp(16), ui.dp(10), ui.dp(12), ui.dp(2));
+        int[] n = ApiMap.counts(apis, uses);
+        android.text.SpannableStringBuilder sum = new android.text.SpannableStringBuilder();
+        dot(sum, Ui.GREEN); sum.append("연결 ").append(String.valueOf(n[0])).append("곳");
+        if (n[3] > 0) { sum.append("   "); dot(sum, Ui.RED); sum.append("연결 필요 ").append(String.valueOf(n[3])).append("곳"); }
+        if (n[2] > 0) { sum.append("   "); dot(sum, Ui.ORANGE); sum.append("유료 ").append(String.valueOf(n[2])).append("곳"); }
+        TextView summary = ui.text("", 13.5f, 600, Ui.TEXT); summary.setText(sum);
         head.addView(summary, new LinearLayout.LayoutParams(0, -2, 1));
         head.addView(ui.switcher(VIEWS, view, i -> { view = i; redraw.run(); }));
         page.addView(head);
         if (view == 0) byApi(page, apis, uses); else byUse(page, apis, uses);
-        page.addView(ui.footer("지금 저장된 설정을 읽어 보여 줘요. 줄을 누르면 그 자리에서 바꾸거나 바꾸는 곳이 열려요. 키·로그인은 이 기기 안에만 암호화해 보관하고, 여기에는 키를 보여 주지 않아요."));
+        page.addView(ui.footer((view == 0 ? "줄의 숫자는 지금 그 API로 가는 기능 수, ‘대신’은 고른 것이 안 될 때 넘겨받는 곳이에요. "
+            : "점: 초록은 연결된 곳으로, 주황은 돈이 드는 키로, 빨강은 연결이 없어서 기다리는 곳이에요. ")
+            + "줄을 누르면 그 자리에서 바꾸거나 바꾸는 곳이 열려요. 키·로그인은 이 기기 안에만 암호화해 보관하고 여기에는 보여 주지 않아요."));
         return page;
+    }
+    /** A coloured dot and a space, at the end of b. */
+    private static void dot(android.text.SpannableStringBuilder b, int color) {
+        int at = b.length(); b.append("● ");
+        b.setSpan(new android.text.style.ForegroundColorSpan(color), at, at + 1, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
     }
 
     // ── API별 ──
 
+    /** Whether the APIs neither connected nor used show one by one (folded into one row at first). */
+    private static boolean offOpen;
+
+    /**
+     * By where each API stands (준: "APi맵이 가독성이 많이 떨어져": every API in its kind, each with two or three gray lines): 쓰는
+     * 중, 연결이 필요해요, 연결됐지만 쓰는 곳 없음, 연결 안 됨 (one row until opened), 키 없이 읽는 데이터; a row is its name, one
+     * line (how and where) and how many go to it.
+     */
     private void byApi(LinearLayout page, List<ApiMap.Api> apis, List<ApiMap.Use> uses) {
-        for (Map.Entry<String, List<ApiMap.Api>> kind : ApiMap.byKind(apis).entrySet()) {
-            page.addView(ui.sectionHeader(kind.getKey()));
+        for (Map.Entry<ApiMap.State, List<ApiMap.Api>> section : ApiMap.byState(apis, uses).entrySet()) {
+            ApiMap.State st = section.getKey(); List<ApiMap.Api> list = section.getValue();
+            page.addView(ui.sectionHeader(st.title + " · " + list.size()));
             LinearLayout group = ui.group();
-            List<ApiMap.Api> list = kind.getValue();
+            if (st == ApiMap.State.OFF && !offOpen) {
+                StringBuilder names = new StringBuilder();
+                for (int i = 0; i < list.size() && i < 4; i++) names.append(i == 0 ? "" : ", ").append(list.get(i).name());
+                if (list.size() > 4) names.append(" 외 ").append(list.size() - 4);
+                ui.addRow(group, lines(ui.listRow(0, 0, "연결 안 된 API " + list.size() + "개 보기", names.toString(), ui.chevron(), () -> { offOpen = true; redraw.run(); })), false);
+                page.addView(group);
+                continue;
+            }
             for (int i = 0; i < list.size(); i++) {
                 ApiMap.Api a = list.get(i);
                 List<ApiMap.Use> its = ApiMap.usesOf(a.id(), uses);
-                String line = ApiMap.apiLine(a, uses);
-                String names = ApiMap.names(its, 4);
-                if (!names.isEmpty()) line += "\n" + names;
-                boolean waits = !a.connected() && ApiMap.leading(a.id(), uses) > 0;
-                View trailing = waits ? ui.badge("연결 필요", Ui.RED) : ui.chevron();
+                View trailing = st == ApiMap.State.WAITING ? ui.badge("연결 필요", Ui.RED) : trail(ApiMap.count(a, uses));
                 LinearLayout[] row = {null};
-                row[0] = lines(ui.listRow(0, 0, a.name(), line, trailing, () -> apiMenu(row[0], a, its)));
+                row[0] = lines(ui.listRow(0, 0, a.name(), ApiMap.apiShort(a, uses), trailing, () -> apiMenu(row[0], a, its)));
                 ui.addRow(group, row[0], i < list.size() - 1);
             }
             page.addView(group);
         }
+    }
+    /** A row's end: how many go to it, quiet, and the chevron. */
+    private View trail(String count) {
+        if (count.isEmpty()) return ui.chevron();
+        LinearLayout end = ui.row(); end.setGravity(android.view.Gravity.CENTER_VERTICAL);
+        TextView n = ui.text(count, 13, 600, Ui.MUTED); n.setPadding(0, 0, ui.dp(4), 0);
+        end.addView(n); end.addView(ui.chevron());
+        return end;
     }
     /** An API's small menu: its places (each changed where it is chosen), then its connection's page. */
     private void apiMenu(View anchor, ApiMap.Api a, List<ApiMap.Use> its) {
@@ -94,6 +127,7 @@ final class ApiMapUi {
 
     // ── 기능별 ──
 
+    /** By area: each place, a dot (green there, orange a paid key, red waiting) and what it goes to now, one line. */
     private void byUse(LinearLayout page, List<ApiMap.Api> apis, List<ApiMap.Use> uses) {
         for (Map.Entry<String, List<ApiMap.Use>> area : ApiMap.byArea(uses).entrySet()) {
             page.addView(ui.sectionHeader(area.getKey()));
@@ -101,19 +135,26 @@ final class ApiMapUi {
             List<ApiMap.Use> list = area.getValue();
             for (int i = 0; i < list.size(); i++) {
                 ApiMap.Use u = list.get(i);
-                String line = ApiMap.useLine(u) + (u.note().isBlank() ? "" : "\n" + u.note());
-                View trailing = ApiMap.waiting(u, apis) ? ui.badge("연결 필요", Ui.RED) : ApiMap.paid(u, apis) ? ui.badge("유료", Ui.ORANGE) : ui.chevron();
+                ApiMap.Health h = ApiMap.health(u, apis);
+                View trailing = h == ApiMap.Health.WAITING ? ui.badge("연결 필요", Ui.RED) : ui.chevron();
                 LinearLayout[] row = {null};
-                row[0] = lines(ui.listRow(0, 0, u.name(), line, trailing, () -> edit(u, row[0])));
+                row[0] = lines(ui.listRow(0, 0, u.name(), ApiMap.useLine(u), trailing, () -> edit(u, row[0])));
+                if (row[0] instanceof Ui.ListRow r && r.parts.subtitle() != null) {
+                    android.text.SpannableStringBuilder line = new android.text.SpannableStringBuilder();
+                    dot(line, switch (h) { case WAITING -> Ui.RED; case PAID -> Ui.ORANGE; case OK -> Ui.GREEN; case NONE -> Ui.GRAY; });
+                    line.append(ApiMap.useLine(u));
+                    r.parts.subtitle().setText(line);
+                }
+                row[0].setContentDescription(u.name() + ", " + ApiMap.useDetail(u) + (h == ApiMap.Health.WAITING ? ", 연결 필요" : h == ApiMap.Health.PAID ? ", 유료" : ""));
                 ui.addRow(group, row[0], i < list.size() - 1);
             }
             page.addView(group);
         }
     }
 
-    /** A row whose line may take a few lines (what it goes to, then its places), never cut. */
+    /** A row whose line may wrap (never cut with …): two lines at most in practice, the line being one short sentence. */
     private static LinearLayout lines(LinearLayout row) {
-        if (row instanceof Ui.ListRow r && r.parts.subtitle() != null) { r.parts.subtitle().setSingleLine(false); r.parts.subtitle().setMaxLines(6); r.parts.subtitle().setEllipsize(null); }
+        if (row instanceof Ui.ListRow r && r.parts.subtitle() != null) { r.parts.subtitle().setSingleLine(false); r.parts.subtitle().setMaxLines(4); r.parts.subtitle().setEllipsize(null); }
         return row;
     }
 
@@ -220,7 +261,7 @@ final class ApiMapUi {
         if (a == null) return use(id, ApiMap.TALK, name, "연결된 AI 없음", then, List.of(), "");
         String own = "";
         try { own = s.engine(); } catch (RuntimeException unreadable) { /* as not chosen */ }
-        String note = !a.fallback() ? "" : own.isBlank() ? "아직 고르지 않아 메인 대화의 AI로 답해요" : WorkBook.author(own) + "이(가) 연결 안 돼 대신 답해요";
+        String note = !a.fallback() ? "" : own.isBlank() ? "메인 대화 따라감" : "고른 " + WorkBook.author(own) + " 연결 안 됨";
         List<String> apis = new ArrayList<>(); apis.add(a.engine());
         for (String e : thenApis(id)) if (!apis.contains(e)) apis.add(e);
         return use(id, ApiMap.TALK, name, modelWords(a.engine(), a.model(), a.source()), then, apis, note);
