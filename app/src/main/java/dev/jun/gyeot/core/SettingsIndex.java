@@ -49,6 +49,7 @@ public final class SettingsIndex {
         page("openrouter", "OpenRouter", "AI 연결", "오픈라우터, 오픈 라우터, 오픈루터, OpenRouter, Open Router, API 키, 키, 크레딧, 잔액, 한도, 남은 한도, 무료 모델, free, 여러 모델"),
         page("decisions", "디시전", "AI 활용", "디시전 모델, 판단 모델, Decision, Decisions, Decision Center, 디시전 센터, OpenRouter 디시전, 오픈라우터 디시전, 고르는 방식, 무료 우선, 무료만, 성능 우선, 속도 우선, 직접 고름, 검증 완료, 디시전 테스트, 벤치마크, AIMultiple, 브라우저 벤치, 성공률, 기대 성공률, 응답 시간, 비용, 자동 유료 호출, 작업별 순위, 최근 판단, 이 폰 결과, 브라우저 디시전, AI 브라우저 디시전, Drex, Jev, Clef, Mercury, Microsoft 디시전, Bison, HeyGen, d1.2-ultra"),
         setting("decisions", "고르는 방식", "AI 활용 › 디시전 › OpenRouter 디시전"),
+        page("apimap", "API 맵", "AI 활용", "API 지도, api map, API map, 연결 한눈에, 어느 API, 어떤 모델을 쓰는지, 기능별 모델, 쓰는 곳, 유료 키, 무료, 구독, 모델 한눈에, 연결 필요, 받아쓰기 모델, 통역 모델, 디시전 모델, 커넥터"),
         setting("decisions", "모델 목록", "AI 활용 › 디시전 › OpenRouter 목록"),
         setting("decisions", "브라우저 디시전", "AI 활용 › 디시전 › 쓰는 곳"),
         setting("decisions", "자동 유료 호출", "AI 활용 › 디시전 › OpenRouter 디시전"),

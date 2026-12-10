@@ -1919,6 +1919,7 @@ public final class MainActivity extends Activity {
             case "liquid" -> { liquidBox = ui.column(); add(liquidBox, 16); lastLiquid = null; refreshLiquid(); }
             case "openrouter" -> { openRouterBox = ui.column(); add(openRouterBox, 16); lastOpenRouter = null; refreshOpenRouter(); }
             case DecisionCenterUi.PAGE -> { decisionsBox = ui.column(); add(decisionsBox, 16); lastDecisions = null; refreshDecisions(); }
+            case ApiMapUi.PAGE -> { apiMapBox = ui.column(); add(apiMapBox, 16); redrawApiMap(); }
             case OPENAI_API_PAGE -> { openAiApiBox = ui.column(); add(openAiApiBox, 16); lastOpenAiApi = ""; refreshOpenAiApi(); }
             case "antigravity" -> pageAntigravity();
             case "claude" -> pageClaude();
@@ -2000,7 +2001,7 @@ public final class MainActivity extends Activity {
         return page != null && !page.isEmpty() && SETTINGS_PAGES.contains(page) ? page : null;
     }
     /** Every settings page id; anything else opens the list. */
-    private static final java.util.Set<String> SETTINGS_PAGES = java.util.Set.of("", "key", "chatgpt", MainActivity.OPENAI_API_PAGE, "grok", "nim", "groq", "typecast", "elevenlabs", "liquid", "openrouter", DecisionCenterUi.PAGE, "antigravity", "claude", "ai", "connectors", "voice",
+    private static final java.util.Set<String> SETTINGS_PAGES = java.util.Set.of("", "key", "chatgpt", MainActivity.OPENAI_API_PAGE, "grok", "nim", "groq", "typecast", "elevenlabs", "liquid", "openrouter", DecisionCenterUi.PAGE, ApiMapUi.PAGE, "antigravity", "claude", "ai", "connectors", "voice",
         "quick", "control", "interpret", "phone", "look", "persona", "routines", "memory", "briefing", "background", "update", "usage", "calendar", "wake", "about", "github", "drive", "gmail", "memories", "backup", "screens");
     /**
      * A page that now lives inside another one (준: "설정메뉴들 정리 좀 해줘 / 흩어진 메뉴 / 중복되는 메뉴 통합"): the page it
@@ -2029,7 +2030,7 @@ public final class MainActivity extends Activity {
         return switch (page) {
             case "grok" -> "Grok";
             case "github" -> "GitHub"; case "drive" -> "Google Drive"; case "gmail" -> "Gmail"; case "memories" -> "기억한 것";
-            case "nim" -> "NVIDIA NIM"; case "groq" -> "Groq"; case "typecast" -> "타입캐스트"; case "elevenlabs" -> "ElevenLabs"; case "liquid" -> "Liquid AI"; case "openrouter" -> "OpenRouter"; case DecisionCenterUi.PAGE -> "디시전"; case "antigravity" -> "Antigravity (Gemini)";
+            case "nim" -> "NVIDIA NIM"; case "groq" -> "Groq"; case "typecast" -> "타입캐스트"; case "elevenlabs" -> "ElevenLabs"; case "liquid" -> "Liquid AI"; case "openrouter" -> "OpenRouter"; case DecisionCenterUi.PAGE -> "디시전"; case ApiMapUi.PAGE -> "API 맵"; case "antigravity" -> "Antigravity (Gemini)";
             case "key" -> "Gemini"; case "chatgpt" -> "ChatGPT"; case OPENAI_API_PAGE -> "OpenAI API"; case "claude" -> "Claude"; case "ai" -> "AI 역할"; case "connectors" -> "커넥터"; case "voice" -> "음성 대화 · 조작"; case "interpret" -> "통역 · 받아쓰기";
             case "quick" -> "바로 부르기"; case "control" -> "음성조작 모드"; case "phone" -> "폰 조작"; case "look" -> "화면 보기"; case "persona" -> "나에 대해"; case "routines" -> "한마디 루틴"; case "memory" -> "기억"; case "briefing" -> "먼저 챙기기"; case "screens" -> "화면별 설정";
             case "background" -> "다른 앱 쓰는 동안"; case "backup" -> "백업 · 복원"; case "update" -> "업데이트"; case "usage" -> "사용량 · 남은 한도"; case "calendar" -> "휴대폰 캘린더"; case "wake" -> "차에서 호출어"; default -> "정보";
@@ -4440,6 +4441,15 @@ public final class MainActivity extends Activity {
         decisionsBox.addView(new DecisionCenterUi(this, ui, store, () -> { lastDecisions = null; refreshDecisions(); }).page());
         if (scroll != null) scroll.post(() -> scroll.scrollTo(0, y));
     }
+    /** 설정 → API 맵 (ApiMapUi), drawn again after a change made from it, at the same place. */
+    private LinearLayout apiMapBox;
+    private void redrawApiMap() {
+        if (apiMapBox == null || !ApiMapUi.PAGE.equals(settingsPage)) return;
+        int y = scroll == null ? 0 : scroll.getScrollY();
+        apiMapBox.removeAllViews();
+        apiMapBox.addView(new ApiMapUi(this, ui, store, (page, jump) -> { settingsJump = jump == null ? "" : jump; openSettings(page); }, this::redrawApiMap).page());
+        if (scroll != null) scroll.post(() -> scroll.scrollTo(0, y));
+    }
     /** 설정 → Liquid AI, drawn again when its key is checked or a notice is said. */
     private LinearLayout liquidBox; private String lastLiquid;
     private void refreshLiquid() {
@@ -4603,6 +4613,8 @@ public final class MainActivity extends Activity {
         // 디시전 (준, 2026-12-10: "디시전화면이란건 숨겨놨는지 못 찾겠어": it was a page under 음성 대화 · 조작): what decides the
         // phone's, the voice's and the AI browser's steps, and on what evidence. Here with the AI's other uses.
         settingsRow(use, DecisionCenterUi.PAGE, "디시전", "작업별 모델 · 브라우저 " + (store.browserDecisions() ? "켜짐" : "꺼짐"), null);
+        // API 맵 (준, 2026-12-10: "Api 맵을 만들어줘"): every API and every place that sends to one, on one page, changed a tap away.
+        settingsRow(use, ApiMapUi.PAGE, "API 맵", "어느 기능이 어느 API를 쓰는지 · 바로 바꾸기", null);
         LinearLayout usageRow = ui.listRow(R.drawable.ic_history, Ui.TEAL, "사용량 · 남은 한도", UsageUi.ABOUT, ui.chevron(), () -> openSettings("usage"));
         ui.addRow(use, usageRow, true);
         // The last seven days are summed off the main thread, then shown in the row.
@@ -4686,6 +4698,7 @@ public final class MainActivity extends Activity {
             case "ai" -> new int[]{R.drawable.ic_tune, Ui.INDIGO};
             case "connectors" -> new int[]{R.drawable.ic_plug, Ui.TEAL};
             case DecisionCenterUi.PAGE -> new int[]{R.drawable.ic_layers, Ui.ORANGE};
+            case ApiMapUi.PAGE -> new int[]{R.drawable.ic_layers, Ui.TEAL};
             case "github" -> new int[]{R.drawable.ic_repo, Ui.INDIGO};
             case "drive" -> new int[]{R.drawable.ic_folder, Ui.BLUE};
             case "gmail" -> new int[]{R.drawable.ic_send, Ui.RED};

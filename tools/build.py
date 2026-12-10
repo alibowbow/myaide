@@ -1018,6 +1018,11 @@ if __name__ == '__main__':
     update_tags.mkdir(parents=True, exist_ok=True)
     javac(['-encoding', 'UTF-8', '-d', update_tags, '-cp', jars[-1], '-sourcepath', ROOT / 'app/src/main/java', ROOT / 'tools/UpdateTagsRegression.java'])
     run(['java', '-ea', '-Dstdout.encoding=UTF-8', '-cp', os.pathsep.join(map(str, (update_tags, jars[-1]))), 'dev.jun.gyeot.core.UpdateTagsRegression'])
+    # API 맵 (core/ApiMap): which use reaches which API, the lines the page says, what waits and what is paid.
+    api_map = BUILD / 'api-map-checks'
+    api_map.mkdir(parents=True, exist_ok=True)
+    javac(['-encoding', 'UTF-8', '-d', api_map, '-cp', jars[-1], '-sourcepath', ROOT / 'app/src/main/java', ROOT / 'tools/ApiMapRegression.java'])
+    run(['java', '-ea', '-Dstdout.encoding=UTF-8', '-cp', os.pathsep.join(map(str, (api_map, jars[-1]))), 'dev.jun.gyeot.core.ApiMapRegression'])
     # Gemini 4 Live · 4 Live Translate (core/GeminiProtocol): the default, its thinking level, 3.8 kept, Translate's 3.5 fallback.
     gemini_live = BUILD / 'gemini-live-checks'
     gemini_live.mkdir(parents=True, exist_ok=True)

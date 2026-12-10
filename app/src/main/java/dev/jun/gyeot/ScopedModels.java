@@ -65,6 +65,11 @@ final class ScopedModels {
         return new ScopedModels(store, "", "kakaoDeskModels");
     }
     static ScopedModels recording(AppStore store) { return new ScopedModels(store, "", RECORDING); }
+    /**
+     * A screen's choice to read only (API 맵: ApiMapUi): its saved selection as it is, nothing made or written when it was never
+     * set (answering() then says the main chat's AI answers for it, as the screen would).
+     */
+    static ScopedModels peek(AppStore store, String setting) { return new ScopedModels(store, "", setting); }
     /** 판서's own choice of the model that prepares its lessons: copied from the main chat's the first time, independent after. */
     static ScopedModels board(AppStore store) {
         synchronized (store) {

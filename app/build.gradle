@@ -145,8 +145,9 @@ android {
         // 0.4.844: 마이튜브가 가끔 흰 화면만 뜨던 것(로그인·재생 안 됨)을 스스로 알아채고 되살림(AI 브라우저의 PagePaint 감시: 다시 붙이기 → 새로 열기 → 말하기), 0.4.843과 함께
         // 0.4.845: 받아쓰기를 모두 Gemini Transcribe Live 1로(음성조작·퍼레 음성 대화·받아쓰기 모드·정밀 자막·입력창 마이크, 고른 받아쓰기는 한 번 기본으로), 이 키로 안 열리면 3.5로 한 번 다시 연결
         // 0.4.846: 녹음 파일 받아쓰기(녹음 요약·첨부 오디오)를 Gemini Transcribe 1로(안 열리거나 한도면 3.5 Transcribe → Flash-Lite)
-        versionCode 871
-        versionName '0.4.846'
+        // 0.4.847: 설정 → AI 활용 → API 맵(어느 기능이 어느 API·모델을 쓰는지 API별·기능별로 한 눈에, 줄을 누르면 그 자리에서 바꾸기)
+        versionCode 872
+        versionName '0.4.847'
     }
     // The APK the phone installs is built from this type and re-signed with the pinned key (tools/build.py): never debuggable,
     // so a computer with USB debugging cannot run-as the app's files, attach a debugger to its keys or feed GeckoView a config
