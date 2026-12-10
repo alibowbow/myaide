@@ -214,10 +214,11 @@ public class SettingsTourTests {
         // It does not grow: on a fresh phone (the two 확인이 필요해요 rows included) it was 2.99 screens and is 2.90 now, a row
         // shorter and no more (eleven of its rows are the AI connections, each with its state: Liquid AI's key, 2026-12-08, is
         // the one row added since, 2.98; OpenRouter's key, 준's ask the same day, the next, 3.06: each connection keeps its own row
-        // with its state, and nothing else may grow it); the fold's two columns fit 2.2.
+        // with its state, and nothing else may grow it); the fold's two columns fit 2.2. 디시전 (2026-12-10, 준: "디시전화면이란건
+        // 숨겨놨는지 못 찾겠어": it was a page inside 음성 대화 · 조작) is the one row added to AI 활용 since: 3.14 and 2.27.
         MainActivity a = open(""); ScrollView scroll = ReflectionHelpers.getField(a, "scroll");
         float screens = scroll.getChildAt(0).getHeight() / (float) scroll.getHeight();
-        assertTrue("the home is " + screens + " screens tall (" + size + ")", screens <= (size.equals("fold") ? 2.2f : 3.1f));
+        assertTrue("the home is " + screens + " screens tall (" + size + ")", screens <= (size.equals("fold") ? 2.28f : 3.15f));
         a.finish();
     }
     @Test @Config(qualifiers = "w411dp-h891dp-xhdpi") public void theHomeListsEveryPageOnceOnThePhone() throws Exception { homeRows("phone"); }

@@ -479,8 +479,16 @@ public final class DecisionsRegression {
         check("t/b".equals(first("browser_action", java.util.List.of(a, measured, c, d))), "this phone's browser trials come before any index");
         var poor = profile("t/b", Map.of("decision_index", 60d), Map.of("browser_action", new ModelIntelligenceProfile.Measure(1, 10, 0, 0)));
         check("t/d".equals(first("browser_action", java.util.List.of(a, poor, c, d))), "a poorly measured model is not lifted by being measured");
+        // A model nothing is published of counts as even (one half): after one the index puts above it, before one it puts below
+        // (a decision index of 60 is right less than half the time with honest confidence: DecisionTaskTypes.asSuccess).
         var noIndex = profile("t/e", Map.of(), none);
-        check(!"t/e".equals(first("browser_action", java.util.List.of(noIndex, b))), "a model with no index comes after one with an index");
+        check(!"t/e".equals(first("browser_action", java.util.List.of(noIndex, a))), "no index after a 70 (.63)");
+        check("t/e".equals(first("browser_action", java.util.List.of(noIndex, b))), "no index before a 60 (.45)");
+        check(Math.abs(DecisionTaskTypes.asSuccess("decision_index", 62.5) - .5) < 1e-6
+                && Math.abs(DecisionTaskTypes.asSuccess("decision_index", 68) - .6) < 1e-6
+                && Math.abs(DecisionTaskTypes.asSuccess("decision_index", 82) - .8) < 1e-6
+                && DecisionTaskTypes.asSuccess("decision_index", 40) == 0
+                && DecisionTaskTypes.asSuccess("aim_browser", 86) == .86, "the decision index read back as an accuracy");
     }
 
     /**
@@ -517,8 +525,55 @@ public final class DecisionsRegression {
         check(order.get(0).reason().startsWith("외부 지수 86 (AIMultiple 브라우저 50작업)"), "the reason says whose result: " + order.get(0).reason());
         var standing = AdaptiveDecisionRouter.standing("browser_action", pool);
         check(standing.get("nace-ai/drex-max") > standing.get("google/gemini-decision-1"), "standing: " + standing);
-        // This phone's web steps still come first: GPT-6 Luna Decisions 9 of 10 here is before Drex Max unmeasured.
-        var measured = profile("openai/gpt-6-luna-decisions", luna.externalIndices(), Map.of("browser_action", new ModelIntelligenceProfile.Measure(9, 10, 0, 0)));
-        check("openai/gpt-6-luna-decisions".equals(first("browser_action", java.util.List.of(measured, gemini, liquid, drex))), "measured before published");
+        evidence(bench, with);
+    }
+
+    /**
+     * 준 (2026-12-10, "제대로된 체계를 구성한게 맞어? 뜬구름 잡는 소리만 하는데"): a published result is evidence, weighed with
+     * this phone's own (DecisionEvidence): AIMultiple's 50 web tasks count 25 trials, so ten good steps here do not outrank a
+     * model that finished 86% of them, while the phone's own measure takes over as it grows; and it is what lets an OpenRouter
+     * model be routed to before this phone has tested it (AdaptiveDecisionRouter.admittedOnEvidence), never for a high-risk task.
+     */
+    private static void evidence(ExternalBench bench,
+            java.util.function.BiFunction<String, Map<String, Double>, Map<String, Double>> with) {
+        Map<String, ModelIntelligenceProfile.Measure> none = Map.of();
+        var drex = profile("nace-ai/drex-max", with.apply("nace-ai/drex-max", Map.of()), none);
+        var e = DecisionEvidence.of(drex, "browser_action");
+        check(e.index().equals("aim_browser") && e.priorTrials() == 25, "Drex Max: AIMultiple's browser tasks as 25 trials: " + e);
+        check(Math.abs(e.mean() - 22.5 / 27) < 1e-9, "Beta(1 + 25·.86, 1 + 25·.14): " + e.mean());
+        check(e.lower() > .74 && e.lower() < .75, "its lower bound, nine times in ten: " + e.lower());
+        check(e.said().equals("기대 83% · 하한 74%"), e.said());
+        var nothing = DecisionEvidence.of(profile("t/x", Map.of(), none), "browser_action");
+        check(nothing.mean() == .5 && nothing.weight() == 0, "nothing known: one half, no weight");
+        check(DecisionEvidence.of(drex, "voice_intent").priorTrials() == 0, "a browser result says nothing of a voice command");
+        // Admitted on evidence: 74% and up of AIMultiple's tasks for the browser (bound .61), not 72% (.59); never security.
+        java.util.function.ToDoubleFunction<String> bound = id -> DecisionEvidence.of(profile(id, with.apply(id, Map.of()), none), "browser_action").lower();
+        for (String in : java.util.List.of("nace-ai/drex-max", "liquid/d1.2-ultra", "baseten/mammoth-1", "liquid/d1-ultra",
+                "perplexity/pplx-decider-v1.3:free"))
+            check(AdaptiveDecisionRouter.admittedOnEvidence(profile(in, with.apply(in, Map.of()), none), "browser_action"),
+                    "admitted for the browser on AIMultiple's result: " + in + " " + bound.applyAsDouble(in));
+        for (String out : java.util.List.of("perplexity/pplx-decider-v1.2", "typesafe/jev-1.14", "microsoft/microsoft-decision-1", "nace-ai/drex-v2.0"))
+            check(!AdaptiveDecisionRouter.admittedOnEvidence(profile(out, with.apply(out, Map.of()), none), "browser_action"),
+                    "not on evidence alone: " + out + " " + bound.applyAsDouble(out));
+        check(!AdaptiveDecisionRouter.admittedOnEvidence(drex, "voice_intent"), "no browser result for a voice command");
+        var allKnown = profile("t/sec", Map.of("cyber_index", 99d, "decision_index", 99d),
+                Map.of("security_classification", new ModelIntelligenceProfile.Measure(40, 40, 0, 0)));
+        check(!AdaptiveDecisionRouter.admittedOnEvidence(allKnown, "security_classification"), "a high-risk task: never on evidence");
+        // This phone's measure weighs in: Drex Max doing 8 of 40 web steps here falls behind Gemini Decision 1 unmeasured (66).
+        var gemini = profile("google/gemini-decision-1", with.apply("google/gemini-decision-1", Map.of("decision_index", 66d)), none);
+        var luna = profile("openai/gpt-6-luna-decisions", with.apply("openai/gpt-6-luna-decisions", Map.of()), none);
+        var poorHere = profile("nace-ai/drex-max", drex.externalIndices(), Map.of("browser_action", new ModelIntelligenceProfile.Measure(8, 40, 0, 0)));
+        check("google/gemini-decision-1".equals(first("browser_action", java.util.List.of(poorHere, gemini))), "measured badly here: behind");
+        check(!AdaptiveDecisionRouter.admittedOnEvidence(poorHere, "browser_action"), "and out of the untested routes: " + DecisionEvidence.of(poorHere, "browser_action"));
+        // Nine of ten good steps of GPT-6 Luna Decisions (44 there) do not outrank 50 published tasks at 86; eighty right of
+        // eighty here do (its own 44 still counts against it: 76 of 80 is .82, short of Drex Max's .83).
+        var ten = profile("openai/gpt-6-luna-decisions", luna.externalIndices(), Map.of("browser_action", new ModelIntelligenceProfile.Measure(9, 10, 0, 0)));
+        check("nace-ai/drex-max".equals(first("browser_action", java.util.List.of(ten, drex))), "ten steps here do not outweigh fifty tasks there");
+        var many = profile("openai/gpt-6-luna-decisions", luna.externalIndices(), Map.of("browser_action", new ModelIntelligenceProfile.Measure(80, 80, 0, 0)));
+        check("openai/gpt-6-luna-decisions".equals(first("browser_action", java.util.List.of(many, drex))), "eighty here do: "
+                + DecisionEvidence.of(many, "browser_action") + " vs " + DecisionEvidence.of(drex, "browser_action"));
+        var route = AdaptiveDecisionRouter.rank(DecisionTaskContext.typical("browser_action", 0, 0, Double.POSITIVE_INFINITY, ""),
+                java.util.List.of(many), DecisionRegistry.AUTO, "", "", false, 0).get(0);
+        check(route.reason().startsWith("기대 ") && route.reason().contains("(외부 44 반영) · 자체 평가 80/80"), "a measured route's reason: " + route.reason());
     }
 }
