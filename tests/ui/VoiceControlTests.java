@@ -853,6 +853,52 @@ public class VoiceControlTests {
         if (desc != null) n.setContentDescription(desc);
         return n;
     }
+    /**
+     * 화면 캡처 by voice (준, 2026-12-10: "음성조작으로 화면 캡쳐 할 수 있게해줘"): "화면 캡처해 줘" over a song too is the phone's own
+     * screenshot at once (no 디시전, no AI), pressed while the voice's bubble is veiled and shown again after, and said as saved
+     * once the picture is in the Screenshots folder; without 폰 조작 it says how. "캡처해서 분석해 줘" is not a screenshot.
+     */
+    @Test public void aScreenshotIsTakenWithTheBubbleOutOfIt() throws Exception {
+        Application app = RuntimeEnvironment.getApplication(); AppStore store = ((GyeotApp) app).store();
+        List<FakeEar> ears = new ArrayList<>(); List<String> keys = java.util.Collections.synchronizedList(new ArrayList<>());
+        VoiceControlService service = startMode(app, store, ears);
+        java.util.function.Predicate<android.content.Context> realPlays = VoiceControlService.plays;
+        GroqWork.Net realNet = GroqWork.net; List<String> llm = java.util.Collections.synchronizedList(new ArrayList<>());
+        java.io.File folder = new java.io.File(app.getCacheDir(), "Screenshots"); folder.mkdirs();
+        boolean[] veiledAtPress = {false};
+        PhoneService.keys = key -> {
+            keys.add(key); veiledAtPress[0] = RecordControl.veiled();
+            try { java.nio.file.Files.write(new java.io.File(folder, "Screenshot_20261210-120000_Chrome.jpg").toPath(), new byte[]{1, 2, 3}); } catch (java.io.IOException e) { throw new RuntimeException(e); }
+            return true;
+        };
+        ScreenShot.folders = List.of(folder);
+        try {
+            VoiceControlService.plays = context -> true;
+            GroqWork.net = (url, type, body, timeoutMs, cancel) -> { llm.add(url); throw new IllegalStateException("no LLM here"); };
+            VoiceControlService.lastTiming = null; ReflectionHelpers.callInstanceMethod(service, "heard", ReflectionHelpers.ClassParameter.from(String.class, "화면 캡처해 줘"));
+            for (int i = 0; i < 400 && VoiceControlService.lastTiming == null; i++) { Thread.sleep(10); shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(40)); }
+            assertNotNull("the utterance ended · " + store.phoneLogText(), VoiceControlService.lastTiming);
+            drained(VoiceControlService.current());
+            assertEquals("the phone's screenshot, once · " + store.phoneLogText(), List.of("screenshot"), keys);
+            assertTrue("the bubble and the model button out of the picture", veiledAtPress[0]);
+            assertTrue("no AI for it", llm.isEmpty());
+            assertTrue("said as saved: " + store.status, store.status.contains("캡처") && store.status.contains("저장"));
+            assertTrue(store.phoneLogText(), store.phoneLogText().contains("✓ 화면 캡처 · Screenshots/Screenshot_20261210-120000_Chrome.jpg"));
+            shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(RecordControl.SHOT_HOLD_MS + 200));
+            assertFalse("shown again after", RecordControl.veiled());
+            // A capture to do something with is not a screenshot by itself.
+            assertNull(dev.jun.gyeot.core.VoiceWords.key("캡처해서 분석해 줘"));
+            // Without 폰 조작 it says how, and presses nothing.
+            keys.clear(); PhoneService.keys = null;
+            VoiceControlService.lastTiming = null; ReflectionHelpers.callInstanceMethod(service, "heard", ReflectionHelpers.ClassParameter.from(String.class, "스크린샷 찍어 줘"));
+            for (int i = 0; i < 400 && VoiceControlService.lastTiming == null; i++) { Thread.sleep(10); shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(40)); }
+            drained(VoiceControlService.current());
+            assertTrue("says how: " + store.status, store.status.contains("폰 조작"));
+            assertFalse(RecordControl.veiled());
+        } finally {
+            VoiceControlService.plays = realPlays; GroqWork.net = realNet; PhoneService.keys = null; ScreenShot.folders = null; service.onDestroy();
+        }
+    }
     @Test public void aKeyIsNeverAskedAbout() throws Exception {
         Application app = RuntimeEnvironment.getApplication(); AppStore store = ((GyeotApp) app).store();
         List<FakeEar> ears = new ArrayList<>(); List<String> keys = java.util.Collections.synchronizedList(new ArrayList<>());

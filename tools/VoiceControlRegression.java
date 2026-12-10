@@ -663,6 +663,29 @@ final class VoiceControlRegression {
      * the press: "‘새 탭’ 못 눌렀어요 · 폰 조작이 중지되어 이전 요청을 취소했어요." Each press now holds (core/OneHold): only the last
      * to let go switches off, and only what was switched on here.
      */
+    /** 화면 캡처 by voice (준, 2026-12-10: "음성조작으로 화면 캡쳐 할 수 있게해줘"): the word with its verb, at once, while music plays too. */
+    private static void shot1210() {
+        for (String w : new String[]{"화면 캡처해 줘", "캡쳐해", "캡처 좀 해 줘", "지금 화면 캡처해 줘", "스크린샷 찍어 줘", "스샷 하나 찍어 줘", "캡처 떠 줘",
+                "화면 찍어 줘", "스크린샷 해 줄래?", "화면캡쳐 부탁해", "내 폰 화면 캡처해", "캡처하자", "얼른 캡처해 줘", "스크린 캡처 해 주세요"}) {
+            String[] k = VoiceWords.key(w);
+            check(k != null && "phone_key".equals(k[0]) && "screenshot".equals(k[2]), "a screenshot: " + w + " → " + (k == null ? null : String.join(",", k)));
+            for (boolean playing : new boolean[]{false, true}) {
+                VoiceWords.Local l = VoiceWords.local(w, false, playing, false, List.of(), null);
+                check(l.act() != null && "phone_key".equals(l.act().optString("tool")) && "screenshot".equals(l.act().optString("key")), "at once" + (playing ? " over music" : "") + ": " + w + " → " + l);
+            }
+        }
+        // Not a screenshot: the name alone, a question, what was captured, a capture to do something with, the camera.
+        for (String w : new String[]{"화면 캡처", "캡처", "스크린샷 어디 있어?", "캡처한 거 보여 줘", "캡처해서 분석해 줘", "캡처 기능 어떻게 써?", "사진 찍어 줘", "셀카 찍어 줘",
+                "화면 녹화해 줘", "캡처 화면 지워 줘"}) {
+            String[] k = VoiceWords.key(w);
+            check(k == null || !"screenshot".equals(k[2]), "not a screenshot: " + w);
+        }
+        JSONObject shot = obj("tool", "phone_key", "key", "screenshot");
+        check(VoiceControl.harmless(shot), "a screenshot is not asked about");
+        check(VoiceWords.namesAct(shot, "화면 캡처") && VoiceWords.namesAct(shot, "스샷") && !VoiceWords.namesAct(shot, "홈 화면"), "names it");
+        check(VoiceControl.dropped(shot, true, "오늘 날씨 좋다") && !VoiceControl.dropped(shot, false, "화면 캡처"), "a model's screenshot for other words is dropped; named, done");
+        check(VoiceDecision.options("화면 캡처해 줘", List.of(), null, List.of(), false, "", false).criteria().containsKey("take_screenshot"), "디시전 can pick it");
+    }
     private static void hold0919() {
         dev.jun.gyeot.core.PhoneGate gate = new dev.jun.gyeot.core.PhoneGate();
         dev.jun.gyeot.core.OneHold hold = new dev.jun.gyeot.core.OneHold(gate);
@@ -744,7 +767,7 @@ final class VoiceControlRegression {
         drive1202();
         review1202();
         drive1203();
-        drive1204(); neon1204(); brief1204(); ask1204(); record0129(); reach1204(); dial1205(); day1205(); quiet1205(); front1205(); noise1205(); reroute1205(); lp1206(); chart1206(); web1206(); hints1206(); scribe1626(); selfControl1207(); record1208(); talk1909(); width1909(); room1930(); record1932(); width2139(); log2139(); record0233(); screen1209(); hold0919();
+        drive1204(); neon1204(); brief1204(); ask1204(); record0129(); reach1204(); dial1205(); day1205(); quiet1205(); front1205(); noise1205(); reroute1205(); lp1206(); chart1206(); web1206(); hints1206(); scribe1626(); selfControl1207(); record1208(); talk1909(); width1909(); room1930(); record1932(); width2139(); log2139(); record0233(); screen1209(); hold0919(); shot1210();
         System.out.println("Voice control regression checks passed: " + checked);
     }
 

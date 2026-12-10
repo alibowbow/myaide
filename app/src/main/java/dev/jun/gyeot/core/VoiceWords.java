@@ -180,6 +180,12 @@ public final class VoiceWords {
     private static final Pattern BACK = Pattern.compile(LEAD + "(?:뒤로가기(?:버튼)?(?:을|를|좀)*(?:눌러|해)?" + P + "|백버튼(?:을|좀)*눌러" + P + "|(?:이전화면|전화면)(?:으로)?(?:좀)?(?:가|돌아가|이동해)" + P + ")$");
     private static final Pattern RECENTS = Pattern.compile(LEAD + PHONE + "(?:최근앱|최근실행앱|최근에쓴앱|최근화면|실행중인앱|멀티태스킹|앱전환)(?:목록|화면)?(?:을|를|좀)*(?:보여|열어|띄워|눌러|켜|해)" + P + "$");
     private static final Pattern NOTICES = Pattern.compile(LEAD + PHONE + "(?:알림창|알림패널|알림센터|상태바|상단바)(?:을|를|좀)*(?:내려|열어|보여|띄워|펼쳐)" + P + "$");
+    // 화면 캡처 (준, 2026-12-10: "음성조작으로 화면 캡쳐 할 수 있게해줘"): the phone's own screenshot, as power + volume down. The
+    // word with its verb ("화면 캡처해 줘", "캡쳐 떠 줘", "스크린샷 찍어", "스샷 하나 찍어 줘", "화면 찍어 줘"); "캡처한 거 보여 줘",
+    // "캡처해서 분석해 줘" and the name alone are not: those go on to the screen's picture (VoiceBrief.onScreen) or the model.
+    private static final String SHOT_NAME = "(?:화면|스크린)?(?:캡처|캡쳐|캡춰|스크린샷|스샷|스크린캡처|스크린캡쳐)";
+    private static final Pattern SHOT = Pattern.compile(LEAD + PHONE + "(?:지금|이)?(?:" + SHOT_NAME + "(?:을|를|좀|한장|하나|한번)*(?:해|떠|찍어|따|해놔|떠놔|찍어놔|하자|하죠|합시다|해주라|부탁해|좀해)"
+        + "|화면(?:을|를|좀|한장|하나|한번)*(?:찍어|찍어놔|찍자|찍죠))" + P + "$");
     private static final Pattern SHUT_AND_HOME = Pattern.compile("^(?:저기|좀)?\\s*([가-힣a-zA-Z0-9 ._+&-]{1,24}?)\\s*(?:앱|어플)?\\s*(?:을|를)?\\s*(?:좀\\s*)?(?:끄고|닫고|종료하고)\\s*(?:홈\\s*화면|바탕\\s*화면|홈)(?:으로|로|에)?\\s*(?:가|가자|가죠|이동해|돌아가|나가)\\s*(?:줘|줘요|주세요|줄래|봐|라|죠|자|요)?[.!?。]*$");
     private static final Pattern TURN = Pattern.compile(LEAD + PHONE + "(?:홈하면|홈화면|화면)?(?:을|를|좀)*(가로|세로|(?:아로|바로|새로)(?=모드|방향|화면|고정))(?:(?:모드|방향|화면|고정)(?:으로|로)?|으로|로)(?:화면(?:을|를)?)?(?:좀)?(?:바꾸죠|돌리죠|바꿉시다|돌립시다|바꿔|돌려|전환해|변경해|고정해|해놔|해|눕혀|세워)" + P + "$");
     private static final Pattern AUTO = Pattern.compile(LEAD + PHONE + "(?:화면)?자동회전(?:을|를|으로|로|좀)*(?:켜|해놔|해|바꿔)" + P + "$");
@@ -207,6 +213,7 @@ public final class VoiceWords {
         if (BACK.matcher(t).matches()) return new String[]{"phone_key", "key", "back", "뒤로 갔어요"};
         if (RECENTS.matcher(t).matches()) return new String[]{"phone_key", "key", "recents", "최근 앱을 열었어요"};
         if (NOTICES.matcher(t).matches()) return new String[]{"phone_key", "key", "notifications", "알림창을 내렸어요"};
+        if (SHOT.matcher(t).matches()) return new String[]{"phone_key", "key", "screenshot", ""};
         Matcher m = TURN.matcher(t);
         if (m.matches()) {
             String dir = m.group(1);
@@ -700,6 +707,7 @@ public final class VoiceWords {
     }
     private static final Pattern NAMES_HOME = Pattern.compile("홈|바탕화면|메인화면|첫화면"), NAMES_BACK = Pattern.compile("뒤로|이전화면|전화면|백버튼"),
         NAMES_RECENTS = Pattern.compile("최근앱|최근실행|최근에쓴|최근화면|실행중인앱|멀티태스킹|앱전환"), NAMES_NOTICES = Pattern.compile("알림창|알림패널|알림센터|상태바|상단바"),
+        NAMES_SHOT = Pattern.compile("캡처|캡쳐|캡춰|스크린샷|스샷|화면찍"),
         NAMES_TURN = Pattern.compile("가로|세로|회전|방향|눕혀|세워"), NAMES_FULL = Pattern.compile(FULL_WORDS + "|원래화면|작은화면|크게");
     /**
      * Whether the words name what the act does, verb or not: the key's own name ("홈 화면", "뒤로", "최근 앱", "알림창"; the home
@@ -715,6 +723,7 @@ public final class VoiceWords {
                 case "back" -> NAMES_BACK.matcher(t).find();
                 case "recents" -> NAMES_RECENTS.matcher(t).find();
                 case "notifications" -> NAMES_NOTICES.matcher(t).find();
+                case "screenshot" -> NAMES_SHOT.matcher(t).find();
                 default -> NAMES_HOME.matcher(t).find() || awayOnly(words);
             };
             case "rotation" -> NAMES_TURN.matcher(t).find();

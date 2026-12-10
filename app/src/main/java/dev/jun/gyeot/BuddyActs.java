@@ -742,6 +742,7 @@ final class BuddyActs {
      * what to turn on.
      */
     private static BuddyVoice.Outcome phoneKey(Context context, String key, boolean overlay) {
+        if ("screenshot".equals(key)) return screenshot(context);
         if (!java.util.Set.of("home", "back", "recents", "notifications").contains(key)) return fail("어떤 버튼인지 모르겠어.", "");
         if (PhoneService.key(key)) return said("");
         if ("home".equals(key)) {
@@ -749,6 +750,20 @@ final class BuddyActs {
             return started(context, DeviceActionRunner.start(context, home, overlay), "", true);
         }
         return fail(PhoneService.connected() ? "버튼을 누르지 못했어." : "그건 접근성에서 ‘" + dev.jun.gyeot.core.Brand.NAME + " 폰 조작’을 켜 주면 바로 할게.", PhoneService.connected() ? "" : "accessibility");
+    }
+    /**
+     * 화면 캡처 (준, 2026-12-10: "음성조작으로 화면 캡쳐 할 수 있게해줘"): the phone's own screenshot with the voice's bubble out of
+     * it (ScreenShot), said once taken and, where the Screenshots folder can be read, once the picture is there.
+     */
+    private static BuddyVoice.Outcome screenshot(Context context) {
+        if (android.os.Looper.myLooper() == android.os.Looper.getMainLooper()) { ScreenShot.take(context, r -> { }); return said("화면 캡처할게."); }
+        ScreenShot.Result[] got = {null};
+        java.util.concurrent.CountDownLatch done = new java.util.concurrent.CountDownLatch(1);
+        ScreenShot.take(context, r -> { got[0] = r; done.countDown(); });
+        try { done.await(ScreenShot.LOOK_MS + 4000, java.util.concurrent.TimeUnit.MILLISECONDS); } catch (InterruptedException stop) { Thread.currentThread().interrupt(); }
+        ScreenShot.Result r = got[0];
+        if (r == null) return said("화면 캡처를 눌렀어.");
+        return r.ok() ? said(r.line()) : fail(r.line(), r.fix());
     }
     /**
      * The video in front in full screen or out of it (PhoneService.videoFullScreen, core/VideoScreen; 2026-12-03 기록: "유튜브

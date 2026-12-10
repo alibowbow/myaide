@@ -151,6 +151,7 @@ public final class VoiceDecision {
         put(c, acts, "go_back", "Press Back once (뒤로, 뒤로 가기, 이전 화면)", act("phone_key", "key", "back"));
         put(c, acts, "recent_apps", "Show the recent apps (최근 앱)", act("phone_key", "key", "recents"));
         put(c, acts, "notification_panel", "Pull down the notification panel (알림창)", act("phone_key", "key", "notifications"));
+        put(c, acts, "take_screenshot", "Take a screenshot of the screen now with the phone's own capture, kept in the gallery (화면 캡처, 캡쳐, 스크린샷, 스샷, 화면 찍어)", act("phone_key", "key", "screenshot"));
         // A video made to fill the screen is not the screen's direction (2026-12-03 18:06: "유튜브 화면 전체 크기로 해 줘" was
         // rotate_landscape 83%, there being no such option).
         put(c, acts, "video_fullscreen", "Make the video in front fill the whole screen (유튜브·영상 전체 화면, 전체 크기로, 꽉 차게, 크게): not the screen's direction", obj("act", "do", "tool", "video_fullscreen", "on", true));

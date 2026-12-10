@@ -52,8 +52,8 @@ final class BuddyTools {
         .put(fn("rotation", "화면 방향: 가로 고정, 세로 고정, 자동 회전, 반대로.", props("mode", new String[]{"landscape", "portrait", "auto", "toggle"}, "방향"), "mode"))
         .put(fn("video_fullscreen", "앞의 영상(유튜브 등)을 전체 화면으로 하거나 나온다(화면 방향 아님). '유튜브 전체 화면으로 해 줘', '영상 화면 전체 크기로 키워 줘'(on true), '전체 화면 꺼 줘'(on false).",
             props("on", "boolean", "전체 화면으로 true, 나오기 false")))
-        .put(fn("phone_key", "휴대폰의 버튼을 누른다: 홈 화면으로(home), 뒤로(back), 최근 앱(recents), 알림창 내리기(notifications). '홈 화면 가 줘', '뒤로 가기'처럼 말할 때(길안내 아님).",
-            props("key", new String[]{"home", "back", "recents", "notifications"}, "누를 버튼"), "key"))
+        .put(fn("phone_key", "휴대폰의 버튼을 누른다: 홈 화면으로(home), 뒤로(back), 최근 앱(recents), 알림창 내리기(notifications), 화면 캡처(screenshot: 휴대폰 자체 캡처, 갤러리에 저장). '홈 화면 가 줘', '뒤로 가기', '화면 캡처해 줘'처럼 말할 때(길안내 아님).",
+            props("key", new String[]{"home", "back", "recents", "notifications", "screenshot"}, "누를 버튼"), "key"))
         .put(fn("volume", "미디어 소리 크기를 바꾼다.", props("direction", new String[]{"up", "down", "mute", "unmute"}, "올리기·내리기·음소거·음소거 풀기", "level", "integer", "0~100으로 정할 때")))
         .put(fn("brightness", "화면 밝기를 바꾼다(밝게 해 줘, 어둡게 해 줘: 묻지 말고 바로).", props("direction", new String[]{"up", "down"}, "밝게·어둡게", "level", "integer", "0~100으로 정할 때")))
         .put(fn("show_alarms", "맞춰 둔 알람 목록을 보여 준다.", null))
@@ -232,7 +232,7 @@ final class BuddyTools {
         "places", java.util.regex.Pattern.compile("길|가는|가자|갈래|갈게|내비|네비|안내|지도|어디|근처|맛집|카페|식당|병원|약국|주유소|편의점|도착|출발|경유|들렀|집으로|집에|회사로|회사에|역으로|공항|운전|걸어서|지하철|버스|자전거|택시|몇 ?분 ?걸"),
         "talk", java.util.regex.Pattern.compile("전화|통화|문자|메시지|카톡|카카오톡|보내|공유|메일|이메일|답장|번역|영어로|일본어로|중국어로"),
         "plan", java.util.regex.Pattern.compile("일정|캘린더|달력|약속|스케줄|예약|[가-힣]면(\\s|$|,)|마다|매번|매일|매주|매달|내일|모레|다음 ?주|주말|기념일|생일|회의|미팅|리마인드|잊지 ?않게|알려 ?줘|알림"),
-        "device", java.util.regex.Pattern.compile("손전등|플래시|가로|세로|회전|전체 ?화면|전체 ?크기|꽉 ?차게|풀 ?스크린|홈 ?화면|바탕 ?화면|홈으로|뒤로|이전 ?화면|최근 ?앱|알림 ?창|밝기|어둡|밝게|볼륨|소리|무음|진동|음소거|설정|와이파이|wifi|블루투스|다크|절전|비행기|방해 ?금지|핫스팟|nfc|데이터|위치|블루라이트|편안하게|켜|꺼|끄", java.util.regex.Pattern.CASE_INSENSITIVE),
+        "device", java.util.regex.Pattern.compile("손전등|플래시|캡처|캡쳐|스크린샷|스샷|가로|세로|회전|전체 ?화면|전체 ?크기|꽉 ?차게|풀 ?스크린|홈 ?화면|바탕 ?화면|홈으로|뒤로|이전 ?화면|최근 ?앱|알림 ?창|밝기|어둡|밝게|볼륨|소리|무음|진동|음소거|설정|와이파이|wifi|블루투스|다크|절전|비행기|방해 ?금지|핫스팟|nfc|데이터|위치|블루라이트|편안하게|켜|꺼|끄", java.util.regex.Pattern.CASE_INSENSITIVE),
         "jobs", java.util.regex.Pattern.compile("검색|찾아|알아봐|조사|연구|분석|보고서|정리하|정리해|문서|회의록|만들어|써 ?줘|작성|코드|코딩|프로그램|사이트|홈페이지|웹|주소|링크|url|업로드|올려|받아|pdf|파일|읽어|공지|단톡|배민|쿠팡|요기요|주문|담아|장바구니|매크로|녹화|스튜디오|자동으로|대신 ?해|해 ?놔|해 ?둬|여러 ?단계|인터넷", java.util.regex.Pattern.CASE_INSENSITIVE));
     /** The groups said and the last exchange (before) are about: always the answers; 퍼레's own when the words are about 퍼레. */
     static java.util.Set<String> groups(String said, String before) {
@@ -578,7 +578,7 @@ final class BuddyTools {
             case "translate" -> "번역해 볼게!";
             case "make_music" -> "음악 만들어 볼게!";
             case "close_app" -> a.optString("app").isBlank() ? "끌게!" : a.optString("app").strip() + " 끌게!";
-            case "phone_key" -> switch (a.optString("key")) { case "back" -> "뒤로 갈게!"; case "recents" -> "최근 앱 열게!"; case "notifications" -> "알림창 내릴게!"; default -> "홈 화면으로 갈게!"; };
+            case "phone_key" -> switch (a.optString("key")) { case "back" -> "뒤로 갈게!"; case "recents" -> "최근 앱 열게!"; case "notifications" -> "알림창 내릴게!"; case "screenshot" -> "화면 캡처할게!"; default -> "홈 화면으로 갈게!"; };
             case "navigate_end" -> "길안내 끌게!";
             case "home_page" -> "넘길게!";
             case "self_open" -> { String lbl = dev.jun.gyeot.core.SelfControl.label(a.optString("screen")); yield (lbl.isEmpty() ? "화면" : lbl) + " 열게!"; }

@@ -199,7 +199,7 @@ public final class VoiceControl {
             + "- 휴대폰으로 못 하는 일(에어컨·창문·자동차), 무엇을 할지 모를 말. 헷갈리면 무시한다: 무시한 말은 다시 말하면 되지만 잘못한 조작은 되돌리기 어렵다.\n\n"
             + "조작 (do): 휴대폰에게 하는 분명한 명령이고 도구 하나로 되는 일.\n"
             + "- [상황]의 자주 가는 곳 + 가자·가 줘·안내해 줘(\"집으로 가자\")는 navigate, destination은 그 이름 그대로(몇 글자만 같은 곳은 들은 그대로: 사천역 ≠ 사천집). \"집에 갈래?\"는 사람에게 하는 말.\n"
-            + "- 홈·홈 화면·바탕화면은 phone_key home, 뒤로는 phone_key back(길안내 아님). 시키는 말 없이 이름만 들린 \"홈으로\", \"세로 화면\", \"알림창\"은 조각이라 무시.\n"
+            + "- 홈·홈 화면·바탕화면은 phone_key home, 뒤로는 phone_key back(길안내 아님), 화면 캡처·스크린샷은 phone_key screenshot. 시키는 말 없이 이름만 들린 \"홈으로\", \"세로 화면\", \"알림창\"은 조각이라 무시.\n"
             + "- 길안내 중의 막연한 \"종료해 줘\"·\"꺼 줘\"는 navigate_end, 음악만 나오면 media pause.\n"
             + "- 최근에 들린 말과 한 일로 '그거'·'다시'·'하나 더'·'반대로'를 푼다.\n"
             + "- say: 한 일을 해요체 한 줄로(\"카카오톡 열었어요\").\n\n"
@@ -490,7 +490,7 @@ public final class VoiceControl {
             case "navigate" -> { String to = cut(act.optString("destination").strip(), 14); yield (to.isEmpty() ? "길" : to + ro(to)) + " 안내할까요?"; }
             case "navigate_end" -> "길안내를 끌까요?";
             case "close_app" -> (app.isEmpty() ? "지금 앱을" : "‘" + cut(app, 14) + "’") + " 닫을까요?";
-            case "phone_key" -> switch (act.optString("key")) { case "back" -> "뒤로 갈까요?"; case "recents" -> "최근 앱을 열까요?"; case "notifications" -> "알림창을 내릴까요?"; default -> "홈 화면으로 갈까요?"; };
+            case "phone_key" -> switch (act.optString("key")) { case "back" -> "뒤로 갈까요?"; case "recents" -> "최근 앱을 열까요?"; case "notifications" -> "알림창을 내릴까요?"; case "screenshot" -> "화면을 캡처할까요?"; default -> "홈 화면으로 갈까요?"; };
             case "rotation" -> switch (act.optString("mode")) { case "landscape" -> "화면을 가로로 돌릴까요?"; case "portrait" -> "화면을 세로로 돌릴까요?"; default -> "자동 회전을 켤까요?"; };
             case "video_fullscreen" -> act.optBoolean("on", true) ? "영상을 전체 화면으로 할까요?" : "전체 화면에서 나올까요?";
             default -> (app.isEmpty() ? "" : app + ro(app) + " ") + "보낼까요?";

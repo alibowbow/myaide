@@ -53,7 +53,7 @@ final class VoiceControlPrompt {
         {"torch", "손전등", "on", ""},
         {"rotation", "화면 방향: 가로·세로 고정, 자동 회전, 반대로", "mode", ""},
         {"video_fullscreen", "앞 영상을 전체 화면으로(true: 전체 화면·꽉 차게·크게) 하거나 나온다(false). 화면 방향 아님", "on", ""},
-        {"phone_key", "폰 버튼: 홈 화면·뒤로·최근 앱·알림창(홈은 길안내 아님)", "key", ""},
+        {"phone_key", "폰 버튼: 홈 화면·뒤로·최근 앱·알림창·화면 캡처(홈은 길안내 아님)", "key", ""},
         {"volume", "미디어 소리", "level", "0~100", "direction", ""},
         {"brightness", "화면 밝기", "level", "0~100", "direction", ""},
         {"show_alarms", "알람 목록"},

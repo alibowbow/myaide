@@ -179,7 +179,8 @@ public final class PhoneService extends AccessibilityService {
     static boolean key(String key) {
         PhoneService s = instance;
         Integer action = switch (key == null ? "" : key) {
-            case "home" -> GLOBAL_ACTION_HOME; case "back" -> GLOBAL_ACTION_BACK; case "recents" -> GLOBAL_ACTION_RECENTS; case "notifications" -> GLOBAL_ACTION_NOTIFICATIONS; default -> null;
+            case "home" -> GLOBAL_ACTION_HOME; case "back" -> GLOBAL_ACTION_BACK; case "recents" -> GLOBAL_ACTION_RECENTS; case "notifications" -> GLOBAL_ACTION_NOTIFICATIONS;
+            case "screenshot" -> GLOBAL_ACTION_TAKE_SCREENSHOT; default -> null;
         };
         if (keys != null && action != null) return keys.test(key);
         return s != null && action != null && s.performGlobalAction(action);
