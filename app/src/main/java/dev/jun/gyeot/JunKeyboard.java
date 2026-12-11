@@ -1,6 +1,10 @@
 package dev.jun.gyeot;
 
+import android.content.ClipData;
+import android.content.ClipDescription;
+import android.content.ClipboardManager;
 import android.content.Intent;
+import android.os.Build;
 import android.inputmethodservice.InputMethodService;
 import android.text.InputType;
 import android.view.KeyEvent;
@@ -9,6 +13,7 @@ import android.view.inputmethod.EditorInfo;
 import android.view.inputmethod.InputConnection;
 import android.view.inputmethod.InputMethodManager;
 
+import dev.jun.gyeot.core.ClipHistory;
 import dev.jun.gyeot.core.Hangul;
 import dev.jun.gyeot.core.ImeCursor;
 import dev.jun.gyeot.core.KeyLayout;
@@ -31,6 +36,47 @@ public final class JunKeyboard extends InputMethodService implements KeyboardVie
     private int typedKeys, deletes, breaks;
     private boolean secret;
     private String app = "";
+
+    /** 복사한 글(메모리에만, 자판이 고른 입력기로 사는 동안). */
+    static final ClipHistory CLIPS = new ClipHistory();
+    private ClipboardManager clipboard;
+    private final ClipboardManager.OnPrimaryClipChangedListener copied = this::takeClip;
+
+    @Override public void onCreate() {
+        super.onCreate();
+        clipboard = getSystemService(ClipboardManager.class);
+        if (clipboard != null) { clipboard.addPrimaryClipChangedListener(copied); takeClip(); }
+    }
+
+    @Override public void onDestroy() {
+        if (clipboard != null) clipboard.removePrimaryClipChangedListener(copied);
+        super.onDestroy();
+    }
+
+    /** 지금 클립보드의 글을 기록에 더한다(안드로이드 13의 민감한 클립은 빼고). */
+    private void takeClip() {
+        try {
+            if (clipboard == null || !clipboard.hasPrimaryClip()) return;
+            ClipData clip = clipboard.getPrimaryClip();
+            if (clip == null || clip.getItemCount() == 0) return;
+            ClipDescription about = clip.getDescription();
+            boolean sensitive = about != null && about.getExtras() != null && about.getExtras().getBoolean(
+                Build.VERSION.SDK_INT >= 33 ? ClipDescription.EXTRA_IS_SENSITIVE : "android.content.extra.IS_SENSITIVE");
+            CharSequence text = clip.getItemAt(0).coerceToText(this);
+            if (CLIPS.add(text == null ? null : text.toString(), sensitive) && view != null) view.clipsChanged();
+        } catch (RuntimeException notAllowed) { /* 앞에 있지 않을 때 읽기가 막힌 폰 */ }
+    }
+
+    @Override public java.util.List<String> clips() { takeClip(); return CLIPS.all(); }
+
+    @Override public void paste(String text) {
+        InputConnection ic = getCurrentInputConnection();
+        if (ic == null || text == null) return;
+        finishComposing();
+        commit(ic, text);
+    }
+
+    @Override public void forgetClip(String text) { if (text == null) CLIPS.clear(); else CLIPS.remove(text); }
 
     @Override public View onCreateInputView() {
         view = new KeyboardView(this, this);
@@ -57,7 +103,7 @@ public final class JunKeyboard extends InputMethodService implements KeyboardVie
         else if (latin) { letters = KeyLayout.Sheet.ENGLISH; sheet = letters; }
         else sheet = letters == KeyLayout.Sheet.ENGLISH || letters == KeyLayout.Sheet.ENGLISH_SHIFT ? KeyLayout.Sheet.ENGLISH : KeyLayout.Sheet.HANGUL;
         if (sheet != KeyLayout.Sheet.SYMBOLS) letters = sheet;
-        if (view != null) view.reloadSettings();
+        if (view != null) { view.reloadSettings(); view.closePanel(); }
         if (KeyboardSettings.tracing()) KeyboardSettings.TRACE.add(System.currentTimeMillis(), secret ? "── 비밀번호 칸 · 기록 안 함" : "── 새 입력창 · " + app + " · " + sheet);
         refresh();
     }

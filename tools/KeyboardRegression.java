@@ -21,6 +21,8 @@ public final class KeyboardRegression {
         trace();
         edges();
         deadBand();
+        clipsAndEmoji();
+        freePads();
         System.out.println("Keyboard regression checks passed: " + checks);
     }
 
@@ -242,6 +244,48 @@ public final class KeyboardRegression {
         check(t.resolve(keys, h.right - 0.03f * u, h.centerY(), Hangul.Expect.VOWEL, null) == o, "모음 경계 고침이 먼저");
         t.dead = 0;
         check(t.resolve(keys, d.right - 0.03f * u, d.centerY(), Hangul.Expect.EITHER, null) == d, "끄면 전처럼");
+    }
+
+    /** 클립보드·이모지(준: "클립보드가 없어", "이모지 넣는것도 없어"). */
+    private static void clipsAndEmoji() {
+        ClipHistory h = new ClipHistory();
+        check(!h.add("  ", false) && !h.add(null, false) && !h.add("비밀", true), "빈 글·민감한 클립은 안 남김");
+        h.add("하나", false); h.add("둘", false); h.add("하나", false);
+        check(h.all().equals(java.util.List.of("하나", "둘")), "같은 글은 맨 위로 " + h.all());
+        for (int i = 0; i < 40; i++) h.add("글 " + i, false);
+        check(h.all().size() == ClipHistory.MAX && h.all().get(0).equals("글 39"), "최근 30개");
+        h.remove("글 39"); check(!h.all().contains("글 39"), "하나 지우기");
+        h.clear(); check(h.all().isEmpty(), "모두 지우기");
+        check(ClipHistory.shown("가\n  나\t다", 10).equals("가 나 다") && ClipHistory.shown("가나다라마바", 4).equals("가나다…"), "카드 한 줄");
+        int all = 0;
+        for (int g = 0; g < Emojis.GROUPS.length; g++) {
+            java.util.List<String> list = Emojis.of(g);
+            check(list.size() >= 20 && new java.util.HashSet<>(list).size() == list.size(), "이모지 묶음 " + Emojis.GROUPS[g][1]);
+            all += list.size();
+        }
+        check(all > 300, "이모지 " + all);
+        java.util.List<String> recent = new java.util.ArrayList<>();
+        for (int i = 0; i < 40; i++) Emojis.used(recent, "e" + i);
+        Emojis.used(recent, "e39");
+        check(recent.size() == Emojis.RECENT && recent.get(0).equals("e39") && new java.util.HashSet<>(recent).size() == recent.size(), "최근 이모지");
+    }
+
+    /** 여백은 dp 그대로(준: "여백 크기는 임의로 조정가능하게"), 합쳐 화면 30%까지. */
+    private static void freePads() {
+        List<KeyLayout.Key> keys = KeyLayout.keys(KeyLayout.Sheet.HANGUL, false);
+        KeyLayout.place(keys, KeyLayout.Mode.WIDE, PHONE_W, 0, D, 1, 1, 40 * D, 5 * D);
+        float lo = Float.MAX_VALUE, hi = -Float.MAX_VALUE;
+        for (KeyLayout.Key k : keys) { lo = Math.min(lo, k.drawLeft); hi = Math.max(hi, k.drawRight); }
+        check(Math.abs(lo - 40 * D) < 0.5f && Math.abs(PHONE_W - hi - 5 * D) < 0.5f, "왼 40·오른 5dp");
+        KeyLayout.place(keys, KeyLayout.Mode.WIDE, PHONE_W, 0, D, 1, 1, 300 * D, 300 * D);
+        lo = Float.MAX_VALUE; hi = -Float.MAX_VALUE;
+        for (KeyLayout.Key k : keys) { lo = Math.min(lo, k.drawLeft); hi = Math.max(hi, k.drawRight); }
+        check(lo + (PHONE_W - hi) <= KeyLayout.MOST_PAD * PHONE_W + 1, "합쳐 30%까지");
+        List<KeyLayout.Key> fold = KeyLayout.keys(KeyLayout.Sheet.HANGUL, true);
+        KeyLayout.place(fold, KeyLayout.Mode.SPLIT, FOLD_W, 0, D, 1, 1, 120 * D, 120 * D);
+        float gapL = 0, gapR = FOLD_W;
+        for (KeyLayout.Key k : fold) if (k.row == 1) { if (k.side == 0) gapL = Math.max(gapL, k.drawRight); else gapR = Math.min(gapR, k.drawLeft); }
+        check(gapR - gapL >= KeyLayout.unit(KeyLayout.Mode.SPLIT, FOLD_W, D, 1) * 0.99f, "나눔은 가운데 한 키 폭을 남김");
     }
 
     /** 터치 기록(준: "어느구역이 터치됐는지 뭘로 출력이 됐는지 동시에 두구역이 터치됐는지"): 닿은 키·자리, 손버릇·경계 고침, 동시 손가락, 들어간 글자. */

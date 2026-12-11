@@ -121,8 +121,25 @@ public final class KeyLayout {
 
     /** edge: 가장자리 여백 설정(곱). */
     public static void place(List<Key> keys, Mode mode, float width, float top, float density, float scale, float tall, float edge) {
+        place(keys, mode, width, top, density, scale, tall, padLeft(mode, density, edge), padRight(mode, density, edge));
+    }
+
+    /**
+     * padL·padR: 왼쪽·오른쪽 여백(픽셀; 준: "여백 크기는 임의로 조정가능하게"). 키가 너무 작아지지 않게 두 여백은 합쳐 화면 폭의
+     * {@link #MOST_PAD}까지만 쓴다(넘으면 같은 비율로 줄임). 가운데 배치는 양옆이 이미 비어 쓰지 않는다.
+     */
+    public static final float MOST_PAD = 0.3f;
+    public static void place(List<Key> keys, Mode mode, float width, float top, float density, float scale, float tall, float padL, float padR) {
         float u = unit(mode, width, density, scale), h = rowHeight(mode, density, scale) * tall;
-        float padL = padLeft(mode, density, edge), padR = padRight(mode, density, edge);
+        if (mode == Mode.CENTER) { padL = padLeft(mode, density); padR = padRight(mode, density); }
+        padL = Math.max(0, padL); padR = Math.max(0, padR);
+        float most = MOST_PAD * width;
+        if (padL + padR > most) { float k = most / (padL + padR); padL *= k; padR *= k; }
+        if (mode == Mode.SPLIT) {
+            // 나눔은 두 덩어리 사이 한 키 폭은 남긴다.
+            float room = width - 11.5f * u;
+            if (padL + padR > room) { float k = Math.max(0, room) / (padL + padR); padL *= k; padR *= k; }
+        }
         if (mode == Mode.WIDE) u = (width - padL - padR) / 10f;
         float origin = mode == Mode.CENTER ? (width - 10 * u) / 2 : padL;
         for (Key k : keys) {

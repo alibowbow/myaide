@@ -35,6 +35,17 @@ final class KeyboardSettings {
     static int deadIndex(Context context) { return Math.max(0, Math.min(3, prefs(context).getInt(DEAD, 2))); }
     static float dead(Context context) { return DEADS[deadIndex(context)]; }
     static void setDead(Context context, int index) { prefs(context).edit().putInt(DEAD, Math.max(0, Math.min(3, index))).apply(); }
+    /** 왼쪽·오른쪽 여백(dp, 준이 슬라이더로 고른 값; 없으면 -1 = 배치마다 기본값). */
+    static final int PAD_MOST = 120;
+    static int padDp(Context context, boolean left) { return prefs(context).getInt(left ? "padLeft" : "padRight", -1); }
+    static void setPadDp(Context context, boolean left, int dp) { prefs(context).edit().putInt(left ? "padLeft" : "padRight", Math.max(0, Math.min(PAD_MOST, dp))).apply(); }
+    static void resetPads(Context context) { prefs(context).edit().remove("padLeft").remove("padRight").apply(); }
+    /** 그 배치에서 실제 쓰는 여백(dp). */
+    static int padShown(Context context, boolean left, dev.jun.gyeot.core.KeyLayout.Mode mode) {
+        int dp = padDp(context, left);
+        if (dp >= 0) return dp;
+        return Math.round(left ? dev.jun.gyeot.core.KeyLayout.padLeft(mode, 1, edge(context)) : dev.jun.gyeot.core.KeyLayout.padRight(mode, 1, edge(context)));
+    }
     static void setEdge(Context context, int index) { prefs(context).edit().putInt(EDGE, Math.max(0, Math.min(3, index))).apply(); }
     static final String[] MODE_IDS = {"split", "center", "wide"};
     static final String[] MODE_LABELS = {"나눔 · 양손 엄지", "가운데 · 좁게", "넓게 · 화면 가득"};

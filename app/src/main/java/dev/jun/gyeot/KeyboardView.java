@@ -17,6 +17,8 @@ import android.view.WindowInsets;
 import java.util.ArrayList;
 import java.util.List;
 
+import dev.jun.gyeot.core.ClipHistory;
+import dev.jun.gyeot.core.Emojis;
 import dev.jun.gyeot.core.Hangul;
 import dev.jun.gyeot.core.KeyLayout;
 import dev.jun.gyeot.core.KeyTouch;
@@ -37,6 +39,12 @@ final class KeyboardView extends View {
         void pickKeyboard();
         /** 터치 기록을 남겨도 되는 칸인지(비밀번호 칸은 아님). */
         default boolean traceable() { return true; }
+        /** 클립보드 기록(최근 것부터). */
+        default List<String> clips() { return new ArrayList<>(); }
+        /** 글을 그대로 넣는다(클립·이모지). */
+        default void paste(String text) { }
+        /** 클립 하나 지우기, null이면 모두. */
+        default void forgetClip(String text) { }
     }
 
     private final Keys keys;
@@ -106,7 +114,8 @@ final class KeyboardView extends View {
         scale = KeyboardSettings.scale(getContext());
         mode = KeyboardSettings.mode(getContext(), width, density);
         layout = KeyLayout.keys(sheet, mode == KeyLayout.Mode.SPLIT);
-        KeyLayout.place(layout, mode, width, stripHeight(), density, scale, KeyboardSettings.tall(getContext()), KeyboardSettings.edge(getContext()));
+        KeyLayout.place(layout, mode, width, stripHeight(), density, scale, KeyboardSettings.tall(getContext()),
+            KeyboardSettings.padShown(getContext(), true, mode) * density, KeyboardSettings.padShown(getContext(), false, mode) * density);
     }
 
     @Override protected void onMeasure(int widthSpec, int heightSpec) {
@@ -140,6 +149,7 @@ final class KeyboardView extends View {
         int text = dark ? 0xfff2f2f4 : 0xff17171a, muted = dark ? 0xff9a9aa0 : 0xff6b6e76, accent = 0xffd9774b;
         canvas.drawColor(background);
         drawStrip(canvas, text, muted);
+        if (panel != null) { drawPanel(canvas, dark, text, muted, letter, function, accent); return; }
         float inset = 2.5f * density, radius = 7 * density;
         for (KeyLayout.Key k : layout) {
             boolean pressed = pressed(k);
@@ -202,7 +212,17 @@ final class KeyboardView extends View {
     // ── 위의 얇은 줄 ─────────────────────────────────────────────────────
 
     /** 줄의 단추: 배치 바꾸기(넓은 화면에서만), 설정, 내리기. */
-    private final RectF stripMode = new RectF(), stripSettings = new RectF(), stripHide = new RectF();
+    private final RectF stripMode = new RectF(), stripSettings = new RectF(), stripHide = new RectF(), stripClip = new RectF(), stripEmoji = new RectF();
+
+    private void drawStripButton(Canvas canvas, RectF r, String glyph, boolean on, int muted) {
+        if (on) {
+            paint.setColor(dark() ? 0xff3a3a3d : 0xffd3d6dc);
+            box.set(r.left + 4 * density, 4 * density, r.right - 4 * density, r.bottom - 4 * density);
+            canvas.drawRoundRect(box, 8 * density, 8 * density, paint);
+        }
+        paint.setTextSize(17 * density); paint.setColor(muted); paint.setTextAlign(Paint.Align.CENTER);
+        canvas.drawText(glyph, r.centerX(), r.centerY() - (paint.descent() + paint.ascent()) / 2, paint);
+    }
 
     private boolean wideScreen() { return getWidth() / density >= 600; }
 
@@ -219,6 +239,11 @@ final class KeyboardView extends View {
         }
         stripHide.set(w - 52 * density, 0, w - 4 * density, h);
         stripSettings.set(w - 100 * density, 0, w - 52 * density, h);
+        stripClip.set(w - 148 * density, 0, w - 100 * density, h);
+        stripEmoji.set(w - 196 * density, 0, w - 148 * density, h);
+        paint.setTextSize(17 * density); paint.setColor(muted);
+        drawStripButton(canvas, stripEmoji, "☺", "emoji".equals(panel), muted);
+        drawStripButton(canvas, stripClip, "📋", "clip".equals(panel), muted);
         paint.setTextSize(17 * density); paint.setColor(muted);
         canvas.drawText("⚙", stripSettings.centerX(), h / 2 - (paint.descent() + paint.ascent()) / 2, paint);
         canvas.drawText("⌄", stripHide.centerX(), h / 2 - (paint.descent() + paint.ascent()) / 2 - 3 * density, paint);
@@ -228,6 +253,8 @@ final class KeyboardView extends View {
         if (y > stripHeight()) return null;
         if (stripMode.contains(x, y)) return "mode";
         if (stripSettings.contains(x, y)) return "settings";
+        if (stripClip.contains(x, y)) return "clip";
+        if (stripEmoji.contains(x, y)) return "emoji";
         if (stripHide.contains(x, y)) return "hide";
         return "";
     }
@@ -260,6 +287,14 @@ final class KeyboardView extends View {
         Press p = new Press(); p.x = x; p.y = y;
         String strip = stripAt(x, y);
         if (strip != null) { p.strip = strip; presses.put(id, p); return; }
+        if (panel != null) {
+            p.strip = "#panel"; presses.put(id, p);
+            Hit hit = hitAt(x, y);
+            if (hit != null && hit.repeats) { hit.run.run(); main.postDelayed(() -> repeatHit(id, hit), 420); }
+            if (haptic && hit != null) performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP);
+            invalidate();
+            return;
+        }
         // 다른 손가락이 아직 떠 있으면 그 글자를 먼저 넣는다(양손으로 빨리 칠 때 순서).
         int others = presses.size();
         for (int i = presses.size() - 1; i >= 0; i--) {
@@ -275,8 +310,8 @@ final class KeyboardView extends View {
         p.finger = ++fingers;
         if (tracing() && !told) {
             told = true;
-            trace(String.format(java.util.Locale.ROOT, "배치 %s · 폭 %ddp · 키 크기 %.2f · 높이 %.2f · 여백 %.1f · 손버릇 왼 %+.0f%%,%+.0f%% 오른 %+.0f%%,%+.0f%%", mode, Math.round(getWidth() / density), scale,
-                KeyboardSettings.tall(getContext()), KeyboardSettings.edge(getContext()), touch.dx[0] * 100, touch.dy[0] * 100, touch.dx[1] * 100, touch.dy[1] * 100));
+            trace(String.format(java.util.Locale.ROOT, "배치 %s · 폭 %ddp · 키 크기 %.2f · 높이 %.2f · 여백 왼 %ddp 오른 %ddp · 손버릇 왼 %+.0f%%,%+.0f%% 오른 %+.0f%%,%+.0f%%", mode, Math.round(getWidth() / density), scale,
+                KeyboardSettings.tall(getContext()), KeyboardSettings.padShown(getContext(), true, mode), KeyboardSettings.padShown(getContext(), false, mode), touch.dx[0] * 100, touch.dy[0] * 100, touch.dx[1] * 100, touch.dy[1] * 100));
         }
         if (tracing()) trace(dev.jun.gyeot.core.KeyTrace.down(p.finger, others, x, y, touch.lastRaw, touch.lastShifted, p.key, touch.lastBoundary, touch.lastDead, layout));
         if (p.key == null) return;
@@ -295,8 +330,14 @@ final class KeyboardView extends View {
         Press p = presses.get(id);
         if (p == null) return;
         presses.remove(id);
-        if (p.strip != null) {
-            if (!p.strip.isEmpty() && p.strip.equals(stripAt(x, y))) keys.toolbar(p.strip);
+        if ("#panel".equals(p.strip)) {
+            Hit start = hitAt(p.x, p.y), end = hitAt(x, y);
+            if (start != null && start == end && !start.repeats) start.run.run();
+        } else if (p.strip != null) {
+            if (!p.strip.isEmpty() && p.strip.equals(stripAt(x, y))) {
+                if (p.strip.equals("clip") || p.strip.equals("emoji")) open(p.strip.equals(panel) ? null : p.strip);
+                else keys.toolbar(p.strip);
+            }
         } else if (p.key != null && !p.key.code.equals(KeyLayout.DEL) && !p.longFired) {
             if (tracing()) trace(dev.jun.gyeot.core.KeyTrace.up(p.finger, p.key, x - p.x, y - p.y, false, layout));
             fire(p);
@@ -326,4 +367,150 @@ final class KeyboardView extends View {
     }
 
     @Override protected void onDetachedFromWindow() { main.removeCallbacksAndMessages(null); presses.clear(); super.onDetachedFromWindow(); }
+
+    // ── 이모지·클립보드 판(키 자리에) ──────────────────────────────────────
+
+    /** 열린 판: null(키), "emoji", "clip". */
+    private String panel;
+    private int page, emojiGroup = -1;
+    private List<String> clipList = new ArrayList<>();
+    /** 최근 쓴 이모지(메모리에만). */
+    private static final List<String> recentEmoji = new ArrayList<>();
+    private static final class Hit { final RectF r; final Runnable run; final boolean repeats; Hit(RectF r, Runnable run, boolean repeats) { this.r = r; this.run = run; this.repeats = repeats; } }
+    private final List<Hit> hits = new ArrayList<>();
+
+    void open(String which) {
+        panel = which; page = 0;
+        if ("clip".equals(which)) clipList = keys.clips();
+        if ("emoji".equals(which) && emojiGroup < 0) emojiGroup = recentEmoji.isEmpty() ? 1 : 0;
+        invalidate();
+    }
+    /** 판을 닫는다(새 입력창·키보드로). */
+    void closePanel() { if (panel != null) { panel = null; invalidate(); } }
+    /** 클립보드가 바뀜(서비스가 부른다). */
+    void clipsChanged() { if ("clip".equals(panel)) { clipList = keys.clips(); invalidate(); } }
+    String panel() { return panel; }
+
+    private Hit hitAt(float x, float y) {
+        for (Hit h : hits) if (h.r.contains(x, y)) return h;
+        return null;
+    }
+    private void repeatHit(int id, Hit hit) {
+        Press held = presses.get(id);
+        if (held == null || hitAt(held.x, held.y) != hit) return;
+        hit.run.run();
+        main.postDelayed(() -> repeatHit(id, hit), 55);
+    }
+    private void hit(float l, float t, float r, float b, Runnable run) { hits.add(new Hit(new RectF(l, t, r, b), run, false)); }
+
+    private void drawPanel(Canvas canvas, boolean dark, int text, int muted, int letter, int function, int accent) {
+        hits.clear();
+        float top = stripHeight(), bottom = getHeight() - bottomInset - 3 * density, w = getWidth();
+        float side = Math.max(8 * density, Math.min(KeyboardSettings.padShown(getContext(), true, mode), 60) * density);
+        float sideR = Math.max(8 * density, Math.min(KeyboardSettings.padShown(getContext(), false, mode), 60) * density);
+        float barH = 44 * density, barTop = bottom - barH;
+        // 아래 줄: 키보드로 · ‹ · 쪽 · › · (⌫ 또는 모두 지우기)
+        int pages = 1;
+        float areaTop = top, areaBottom = barTop - 4 * density;
+        if ("emoji".equals(panel)) {
+            float tabH = 40 * density;
+            int tabs = Emojis.GROUPS.length + 1;
+            float tw = (w - side - sideR) / tabs;
+            for (int i = 0; i < tabs; i++) {
+                float l = side + i * tw;
+                String label = i == 0 ? "🕘" : Emojis.GROUPS[i - 1][0];
+                if (i == emojiGroup) { paint.setColor(function); box.set(l + 2 * density, top + 3 * density, l + tw - 2 * density, top + tabH - 3 * density); canvas.drawRoundRect(box, 8 * density, 8 * density, paint); }
+                paint.setTextSize(19 * density); paint.setTextAlign(Paint.Align.CENTER); paint.setColor(text);
+                canvas.drawText(label, l + tw / 2, top + tabH / 2 - (paint.descent() + paint.ascent()) / 2, paint);
+                final int g = i;
+                hit(l, top, l + tw, top + tabH, () -> { emojiGroup = g; page = 0; invalidate(); });
+            }
+            areaTop = top + tabH + 2 * density;
+            List<String> list = emojiGroup == 0 ? new ArrayList<>(recentEmoji) : Emojis.of(emojiGroup - 1);
+            float cell = 46 * density;
+            int cols = Math.max(1, (int) ((w - side - sideR) / cell)), rows = Math.max(1, (int) ((areaBottom - areaTop) / cell));
+            float cw = (w - side - sideR) / cols, ch = (areaBottom - areaTop) / rows;
+            int per = cols * rows;
+            pages = Math.max(1, (list.size() + per - 1) / per);
+            page = Math.min(page, pages - 1);
+            if (list.isEmpty()) {
+                paint.setTextSize(14 * density); paint.setColor(muted);
+                canvas.drawText("최근 쓴 이모지가 여기 모여요", w / 2, (areaTop + areaBottom) / 2, paint);
+            }
+            paint.setTextSize(Math.min(28 * density, ch * 0.62f));
+            for (int i = page * per; i < Math.min(list.size(), (page + 1) * per); i++) {
+                int at = i - page * per;
+                float l = side + (at % cols) * cw, t = areaTop + (at / cols) * ch;
+                String e = list.get(i);
+                paint.setColor(text);
+                canvas.drawText(e, l + cw / 2, t + ch / 2 - (paint.descent() + paint.ascent()) / 2, paint);
+                hit(l, t, l + cw, t + ch, () -> { keys.paste(e); Emojis.used(recentEmoji, e); if (emojiGroup == 0) invalidate(); });
+            }
+        } else {
+            List<String> list = clipList;
+            float gap = 6 * density, cardH = 54 * density;
+            int cols = w / density >= 600 ? 3 : 2, rows = Math.max(1, (int) ((areaBottom - areaTop - gap) / (cardH + gap)));
+            float cw = (w - side - sideR - gap * (cols - 1)) / cols;
+            int per = cols * rows;
+            pages = Math.max(1, (list.size() + per - 1) / per);
+            page = Math.min(page, pages - 1);
+            if (list.isEmpty()) {
+                paint.setTextSize(14 * density); paint.setColor(muted); paint.setTextAlign(Paint.Align.CENTER);
+                canvas.drawText("복사한 글이 여기 쌓여요", w / 2, (areaTop + areaBottom) / 2 - 8 * density, paint);
+                paint.setTextSize(12 * density);
+                canvas.drawText("들퍼레 자판을 쓰는 동안 복사한 것 · 앱을 닫으면 사라져요", w / 2, (areaTop + areaBottom) / 2 + 14 * density, paint);
+            }
+            for (int i = page * per; i < Math.min(list.size(), (page + 1) * per); i++) {
+                int at = i - page * per;
+                float l = side + (at % cols) * (cw + gap), t = areaTop + gap + (at / cols) * (cardH + gap);
+                box.set(l, t, l + cw, t + cardH);
+                paint.setColor(letter); canvas.drawRoundRect(box, 9 * density, 9 * density, paint);
+                String clip = list.get(i);
+                paint.setTextSize(13.5f * density); paint.setColor(text); paint.setTextAlign(Paint.Align.LEFT);
+                String one = ClipHistory.shown(clip, 200);
+                float inner = cw - 20 * density;
+                int n1 = paint.breakText(one, true, inner, null);
+                String line1 = one.substring(0, n1), rest = one.substring(n1).trim();
+                canvas.drawText(line1, l + 10 * density, t + 22 * density, paint);
+                if (!rest.isEmpty()) {
+                    int n2 = paint.breakText(rest, true, inner - paint.measureText("…"), null);
+                    String line2 = n2 < rest.length() ? rest.substring(0, n2) + "…" : rest;
+                    canvas.drawText(line2, l + 10 * density, t + 42 * density, paint);
+                }
+                hit(l, t, l + cw, t + cardH, () -> { keys.paste(clip); open(null); });
+            }
+        }
+        // 아래 줄
+        paint.setTextAlign(Paint.Align.CENTER);
+        float bw = Math.min(110 * density, (w - side - sideR) / 5);
+        float y = barTop + 4 * density, yb = bottom;
+        String back = backLabel == null || backLabel.isEmpty() ? "가" : backLabel;
+        drawBarKey(canvas, side, y, side + bw, yb, back.equals("가") ? "가" : "ABC", function, text);
+        hit(side, y, side + bw, yb, () -> open(null));
+        float mid = w / 2;
+        if (pages > 1) {
+            drawBarKey(canvas, mid - bw * 1.5f, y, mid - bw * 0.5f, yb, "‹", function, text);
+            hit(mid - bw * 1.5f, y, mid - bw * 0.5f, yb, () -> { page = Math.max(0, page - 1); invalidate(); });
+            drawBarKey(canvas, mid + bw * 0.5f, y, mid + bw * 1.5f, yb, "›", function, text);
+            final int last = pages - 1;
+            hit(mid + bw * 0.5f, y, mid + bw * 1.5f, yb, () -> { page = Math.min(last, page + 1); invalidate(); });
+            paint.setTextSize(13 * density); paint.setColor(muted);
+            canvas.drawText((page + 1) + " / " + pages, mid, (y + yb) / 2 - (paint.descent() + paint.ascent()) / 2, paint);
+        }
+        float rl = w - sideR - bw;
+        if ("emoji".equals(panel)) {
+            drawBarKey(canvas, rl, y, w - sideR, yb, "⌫", function, text);
+            hits.add(new Hit(new RectF(rl, y, w - sideR, yb), keys::delete, true));
+        } else if (!clipList.isEmpty()) {
+            drawBarKey(canvas, rl, y, w - sideR, yb, "모두 지우기", function, muted);
+            hit(rl, y, w - sideR, yb, () -> { keys.forgetClip(null); clipList = keys.clips(); page = 0; invalidate(); });
+        }
+    }
+
+    private void drawBarKey(Canvas canvas, float l, float t, float r, float b, String label, int fill, int color) {
+        box.set(l + 2 * density, t, r - 2 * density, b - 2 * density);
+        paint.setColor(fill); canvas.drawRoundRect(box, 8 * density, 8 * density, paint);
+        paint.setTextSize((label.length() > 3 ? 13 : 17) * density); paint.setColor(color); paint.setTextAlign(Paint.Align.CENTER);
+        canvas.drawText(label, box.centerX(), box.centerY() - (paint.descent() + paint.ascent()) / 2, paint);
+    }
 }
