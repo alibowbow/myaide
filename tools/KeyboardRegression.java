@@ -189,6 +189,22 @@ public final class KeyboardRegression {
         check(habit.dy[0] > 0.2f, "기능 키는 배우지 않음");
         for (int round = 0; round < 2000; round++) habit.learn(d, d.centerX(), d.centerY() + 0.29f * (d.bottom - d.top), wide);
         check(habit.dy[0] <= 0.3f, "손버릇은 키 높이의 30%까지만 " + habit.dy[0]);
+
+        // "손버릇 업데이트가 안 돼": 가운데에서 30% 넘게 아래를 누르는 손은 하나도 배우지 못했고, 처음 몇십 글자로는 거의 안 움직였다.
+        KeyTouch low = new KeyTouch();
+        for (int round = 0; round < 30; round++) {
+            KeyLayout.Key k = letters.get(round % letters.size());
+            low.learn(k, k.centerX(), k.centerY() + 0.38f * (k.bottom - k.top), wide);
+        }
+        check(low.seen[0] == 30, "키 높이의 38% 아래도 배움 " + low.seen[0]);
+        check(low.dy[0] > 0.25f, "글자 30개면 눈에 보이게 배움 " + low.dy[0]);
+        KeyTouch noisy = new KeyTouch();
+        noisy.learn(d, d.centerX(), d.centerY() + 0.2f * (d.bottom - d.top), wide);
+        check(noisy.dy[0] > 0.015f && noisy.dy[0] < 0.05f, "첫 글자 하나로는 조금만 " + noisy.dy[0]);
+        check(KeyTouch.rate(1000) == 0.04f && KeyTouch.rate(0) == 0.125f, "배우는 빠르기");
+        int before = noisy.seen[0];
+        noisy.learn(d, d.centerX(), d.bottom + 2f * (d.bottom - d.top), wide);
+        check(noisy.seen[0] == before, "키에서 먼 손가락은 배우지 않음");
     }
 
     /** 입력창이 커서 알림을 늦게 보내도(주소창·웹뷰) 조합이 끊기지 않는다: 한국어가 한ㄱㅜㄱ어가 되던 것. */

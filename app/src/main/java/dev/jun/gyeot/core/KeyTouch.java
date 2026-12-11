@@ -25,6 +25,8 @@ public final class KeyTouch {
 
     /** 쪽(0 왼쪽·한 덩어리, 1 오른쪽)마다 배운 어긋남(키 폭·높이 비율). 저장·복원은 자판 서비스가 한다. */
     public final float[] dx = new float[2], dy = new float[2];
+    /** 쪽마다 배운 손가락 수(처음 몇십 개는 빨리 배우고 그 뒤로는 {@link #LEARN}만큼). */
+    public final int[] seen = new int[2];
     /** 고침이 일어난 횟수(시험·기록용). */
     public int corrected;
 
@@ -57,10 +59,17 @@ public final class KeyTouch {
         if (key == null || key.function()) return;
         float u = unitWidth(keys), h = key.bottom - key.top;
         float ox = (x - key.centerX()) / u, oy = (y - key.centerY()) / h;
-        if (Math.abs(ox) > 0.3f || Math.abs(oy) > 0.3f) return;
-        dx[key.side] = clamp(dx[key.side] + (ox - dx[key.side]) * LEARN, 0.25f);
-        dy[key.side] = clamp(dy[key.side] + (oy - dy[key.side]) * LEARN, 0.3f);
+        // 이미 배운 어긋남에서 본다: 가운데에서만 보면 키 높이의 30%보다 아래를 늘 누르는 손은 하나도 배우지 못했다.
+        int s = key.side;
+        if (Math.abs(ox - dx[s]) > 0.45f || Math.abs(oy - dy[s]) > 0.45f || Math.abs(ox) > 0.5f || Math.abs(oy) > 0.55f) return;
+        float rate = rate(seen[s]);
+        dx[s] = clamp(dx[s] + (ox - dx[s]) * rate, 0.25f);
+        dy[s] = clamp(dy[s] + (oy - dy[s]) * rate, 0.3f);
+        if (seen[s] < Integer.MAX_VALUE) seen[s]++;
     }
+
+    /** n번째 손가락의 몫: 처음엔 평균(1/(n+8))처럼 빨리, 그 뒤 {@link #LEARN}. */
+    public static float rate(int n) { return Math.max(LEARN, 1f / (n + 8)); }
 
     private static float clamp(float v, float limit) { return Math.max(-limit, Math.min(limit, v)); }
 

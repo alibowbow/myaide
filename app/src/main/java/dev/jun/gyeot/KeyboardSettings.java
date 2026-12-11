@@ -56,33 +56,35 @@ final class KeyboardSettings {
     static boolean haptic(Context context) { return prefs(context).getBoolean(HAPTIC, true); }
     static void setHaptic(Context context, boolean on) { prefs(context).edit().putBoolean(HAPTIC, on).apply(); }
 
-    /** 배운 손버릇(쪽마다 x·y 어긋남, 키 폭·높이 비율). */
-    static void loadHabit(Context context, float[] dx, float[] dy) {
+    /** 배운 손버릇(쪽마다 x·y 어긋남, 키 폭·높이 비율, 배운 손가락 수). */
+    static void loadHabit(Context context, float[] dx, float[] dy, int[] seen) {
         SharedPreferences p = prefs(context);
-        for (int i = 0; i < 2; i++) { dx[i] = p.getFloat("dx" + i, 0); dy[i] = p.getFloat("dy" + i, 0); }
+        for (int i = 0; i < 2; i++) { dx[i] = p.getFloat("dx" + i, 0); dy[i] = p.getFloat("dy" + i, 0); seen[i] = p.getInt("seen" + i, 0); }
     }
-    static void saveHabit(Context context, float[] dx, float[] dy, int corrected) {
+    /** 손버릇을 지운 횟수: 떠 있는 자판이 지운 뒤의 손버릇을 옛 값으로 덮지 않게. */
+    static int habitClears(Context context) { return prefs(context).getInt("habitClears", 0); }
+    static void saveHabit(Context context, float[] dx, float[] dy, int[] seen, int corrected) {
         SharedPreferences.Editor e = prefs(context).edit();
-        for (int i = 0; i < 2; i++) { e.putFloat("dx" + i, dx[i]); e.putFloat("dy" + i, dy[i]); }
+        for (int i = 0; i < 2; i++) { e.putFloat("dx" + i, dx[i]); e.putFloat("dy" + i, dy[i]); e.putInt("seen" + i, seen[i]); }
         if (corrected > 0) e.putInt("corrected", prefs(context).getInt("corrected", 0) + corrected);
         e.apply();
     }
     static void clearHabit(Context context) {
         SharedPreferences.Editor e = prefs(context).edit();
-        for (int i = 0; i < 2; i++) { e.remove("dx" + i); e.remove("dy" + i); }
-        e.remove("corrected").apply();
+        for (int i = 0; i < 2; i++) { e.remove("dx" + i); e.remove("dy" + i); e.remove("seen" + i); }
+        e.remove("corrected").putInt("habitClears", habitClears(context) + 1).apply();
     }
-    /** 배운 손버릇 한 줄(설정 페이지): 왼손·오른손이 키 가운데보다 얼마나 아래(위)를 누르는지. */
+    /** 배운 손버릇 한 줄(설정 페이지): 왼손·오른손이 키 가운데보다 얼마나 아래(위)를 누르는지, 배운 손가락 수. */
     static String habitLine(Context context) {
-        float[] dx = new float[2], dy = new float[2]; loadHabit(context, dx, dy);
-        int corrected = prefs(context).getInt("corrected", 0);
-        String left = side(dy[0]), right = side(dy[1]);
-        String line = "왼손 " + left + " · 오른손 " + right;
+        float[] dx = new float[2], dy = new float[2]; int[] seen = new int[2]; loadHabit(context, dx, dy, seen);
+        int corrected = prefs(context).getInt("corrected", 0), total = seen[0] + seen[1];
+        if (total == 0) return "아직 배운 손가락이 없어요 · 지우지 않은 글자마다 배워요";
+        String line = (seen[1] == 0 ? side(dy[0]) : "왼손 " + side(dy[0]) + " · 오른손 " + side(dy[1])) + " · 글자 " + total + "개로 배움";
         return corrected > 0 ? line + " · 경계 고침 " + corrected + "번" : line;
     }
     private static String side(float dy) {
         int percent = Math.round(Math.abs(dy) * 100);
-        return percent < 3 ? "가운데" : "키 높이의 " + percent + "% " + (dy > 0 ? "아래" : "위");
+        return percent < 1 ? "가운데" : "키 높이의 " + percent + "% " + (dy > 0 ? "아래" : "위");
     }
 
     static ComponentName component(Context context) { return new ComponentName(context, JunKeyboard.class); }

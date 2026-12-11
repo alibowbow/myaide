@@ -6229,12 +6229,29 @@ public final class MainActivity extends Activity {
         add(tryIt, 0);
         add(ui.sectionHeader("손버릇"), 0);
         LinearLayout habit = ui.group();
-        ui.addRow(habit, ui.listRow(0, 0, "배운 손버릇", KeyboardSettings.habitLine(this), null, null), false);
+        LinearLayout learned = ui.listRow(0, 0, "배운 손버릇", KeyboardSettings.habitLine(this), null, null);
+        ui.addRow(habit, learned, false);
+        // 써 보기 칸에서 치는 동안에도 바뀌는 대로(자판이 12글자마다 남긴다).
+        Runnable[] watch = new Runnable[1];
+        watch[0] = () -> {
+            if (!learned.isAttachedToWindow()) return;
+            TextView sub = subtitleOf(learned);
+            String line = KeyboardSettings.habitLine(this);
+            if (sub != null && !line.contentEquals(sub.getText())) sub.setText(line);
+            learned.postDelayed(watch[0], 1500);
+        };
+        learned.postDelayed(watch[0], 1500);
         ui.addRow(habit, ui.dangerRow("손버릇 지우기", "처음부터 다시 배워요", () -> { KeyboardSettings.clearHabit(this); showTab(2); }), false);
         add(habit, 0);
         add(ui.footer("넓은 화면에서는 자음은 왼손, 모음은 오른손 쪽으로 나눠 엄지로 쳐요. 키 사이 틈을 눌러도 가장 가까운 키가 들어가고, "
             + "ㄱ처럼 자음만 쳤을 때 자음·모음 경계를 누르면 모음으로 읽어요. 지우지 않은 글자마다 손가락이 키 가운데에서 얼마나 비켜 누르는지 배워 맞춰요. "
             + "쓴 글은 어디에도 보내지 않고, 손버릇 숫자만 이 폰에 남아요."), 16);
+    }
+    /** listRow의 아래 줄. */
+    private static TextView subtitleOf(LinearLayout row) {
+        for (int i = 0; i < row.getChildCount(); i++)
+            if (row.getChildAt(i) instanceof LinearLayout words && words.getChildCount() > 1 && words.getChildAt(1) instanceof TextView t) return t;
+        return null;
     }
     private void pagePersona() {
         LinearLayout persona = ui.card();

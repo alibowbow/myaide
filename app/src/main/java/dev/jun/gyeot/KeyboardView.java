@@ -60,7 +60,7 @@ final class KeyboardView extends View {
         super(context);
         this.keys = keys;
         density = context.getResources().getDisplayMetrics().density;
-        KeyboardSettings.loadHabit(context, touch.dx, touch.dy);
+        loadHabit();
         setHapticFeedbackEnabled(true);
     }
 
@@ -76,7 +76,19 @@ final class KeyboardView extends View {
     }
 
     /** 설정이 바뀌었을 때(배치·크기·진동). 높이가 바뀔 수 있다. */
-    void reloadSettings() { laidWidth = -1; haptic = KeyboardSettings.haptic(getContext()); requestLayout(); invalidate(); }
+    void reloadSettings() {
+        laidWidth = -1; haptic = KeyboardSettings.haptic(getContext());
+        if (clears != KeyboardSettings.habitClears(getContext())) loadHabit();
+        requestLayout(); invalidate();
+    }
+
+    /** 이 자판이 읽은 손버릇이 몇 번째 지우기 뒤의 것인지. */
+    private int clears, unsaved;
+    private void loadHabit() {
+        clears = KeyboardSettings.habitClears(getContext());
+        KeyboardSettings.loadHabit(getContext(), touch.dx, touch.dy, touch.seen);
+        unsaved = 0;
+    }
 
     KeyTouch touch() { return touch; }
 
@@ -272,7 +284,11 @@ final class KeyboardView extends View {
 
     private void fire(Press p) {
         // 손버릇은 다음 키가 지우기가 아닐 때 배운다(지운 글자의 손가락은 틀린 자리였다).
-        if (pendingKey != null) touch.learn(pendingKey, pendingX, pendingY, layout);
+        if (pendingKey != null) {
+            touch.learn(pendingKey, pendingX, pendingY, layout);
+            // 입력이 끝날 때만 남기면 그 전에 프로세스가 닫히거나 설정에서 보면 배운 것이 안 보였다.
+            if (++unsaved >= 12) saveHabit();
+        }
         pendingKey = null;
         if (p.key.letter() && !p.key.code.equals(KeyLayout.SPACE) && touch.corrected == p.correctedBefore) { pendingKey = p.key; pendingX = p.x; pendingY = p.y; }
         lastKey = p.key;
@@ -280,7 +296,11 @@ final class KeyboardView extends View {
     }
 
     /** 배운 손버릇과 고친 횟수를 남긴다(입력이 끝날 때). */
-    void saveHabit() { KeyboardSettings.saveHabit(getContext(), touch.dx, touch.dy, touch.corrected); touch.corrected = 0; }
+    void saveHabit() {
+        // 설정에서 지웠으면 옛 손버릇으로 덮지 않고 처음부터 다시.
+        if (clears != KeyboardSettings.habitClears(getContext())) { loadHabit(); touch.corrected = 0; return; }
+        KeyboardSettings.saveHabit(getContext(), touch.dx, touch.dy, touch.seen, touch.corrected); touch.corrected = 0; unsaved = 0;
+    }
 
     @Override protected void onDetachedFromWindow() { main.removeCallbacksAndMessages(null); presses.clear(); super.onDetachedFromWindow(); }
 }

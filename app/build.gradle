@@ -159,8 +159,8 @@ android {
         // 0.4.861: 퍼레 답 속도 3: 누구 목소리인지 말이 멈출 때 미리 판단, 고른 AI(ChatGPT·Grok) 연결은 말하는 동안 미리 열고 이어 씀, 생각 깊이를 고르지 않았으면 음성은 낮음, 폰 기록에 첫 글자까지 시간
         // 0.4.862: 폰 조작에서 유튜브 댓글은 묻지 않고 바로 엶(댓글·쇼츠 댓글 버튼, "유튜브 댓글 열어 줘"), 댓글 달기·답글·좋아요와 다른 앱 댓글은 전처럼 물음
         // 0.4.863: 0.4.862와 같음(유튜브 댓글 바로 열기) · v0.4.862-test는 0.4.861 없이 0.4.860 위에서 먼저 나가 0.4.861과 합친 판으로 다시
-        versionCode 890
-        versionName '0.4.865'
+        versionCode 891
+        versionName '0.4.866'
     }
     // The APK the phone installs is built from this type and re-signed with the pinned key (tools/build.py): never debuggable,
     // so a computer with USB debugging cannot run-as the app's files, attach a debugger to its keys or feed GeckoView a config
