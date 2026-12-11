@@ -2,6 +2,8 @@ package dev.jun.gyeot.core;
 
 import java.util.List;
 import java.util.Locale;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 /**
  * What the Live2D-style avatar is made of and what each picture asks for (준, 2026-12-11: "캐릭터를 gpt로 이용해 만들고",
@@ -101,4 +103,50 @@ public final class LiveAvatarPlan {
     public static final double BAD = 40;
     /** How many tries each step gets at most (준 may ask for more: "이미지 장수는 제한없이"). */
     public static int tries(int asked) { return Math.max(1, Math.min(8, asked)); }
+
+    // ── Antigravity's image quota (준, 0.4.904: every part came back "image generation quota exceeded … HTTP 429") ──────────
+    // The parts are asked for one at a time. A 429 with a reset of a minute or less is waited out and the same try asked again;
+    // a longer or unnamed one stops the avatar at once, with one line saying when Antigravity draws again. The parts already
+    // drawn stay; drawing again asks only for the rest.
+    /** The longest reset the maker waits out by itself (a per-minute limit); a longer one stops and says when. */
+    public static final long QUOTA_WAIT = 90_000;
+    /** How many short waits one try may take before the maker stops and says so. */
+    public static final int QUOTA_WAITS = 6;
+    private static final Pattern QUOTA = Pattern.compile("(?i)(\\b429\\b|resource_?exhausted|quota (?:was )?exceeded|exhausted your capac|rate_?limit_?exceeded|too many requests)");
+    private static final Pattern AFTER = Pattern.compile("(?i)reset (?:after|in)\\s*((?:\\d+(?:\\.\\d+)?\\s*(?:ms|h|m|s)\\s*)+)");
+    private static final Pattern DELAY = Pattern.compile("(?i)\"?(?:quotaResetDelay|retryDelay)\"?\\s*[:=]\\s*\"?((?:\\d+(?:\\.\\d+)?\\s*(?:ms|h|m|s)\\s*)+)");
+    private static final Pattern UNIT = Pattern.compile("(?i)(\\d+(?:\\.\\d+)?)\\s*(ms|h|m|s)");
+    /** True when an error says the image quota or rate limit ran out. */
+    public static boolean quota(String error) { return error != null && QUOTA.matcher(error).find(); }
+    /** How long until Antigravity draws again, as the error says it (milliseconds); -1 when it names no time. */
+    public static long resetAfter(String error) {
+        if (error == null) return -1;
+        long best = -1;
+        for (Pattern p : List.of(AFTER, DELAY)) {
+            Matcher m = p.matcher(error);
+            while (m.find()) { long v = span(m.group(1)); if (v >= 0) best = Math.max(best, v); }
+        }
+        return best;
+    }
+    private static long span(String text) {
+        Matcher u = UNIT.matcher(text); double ms = 0; boolean any = false;
+        while (u.find()) {
+            any = true; double v = Double.parseDouble(u.group(1));
+            switch (u.group(2).toLowerCase(Locale.ROOT)) { case "h" -> ms += v * 3_600_000; case "m" -> ms += v * 60_000; case "s" -> ms += v * 1000; default -> ms += v; }
+        }
+        return any ? Math.round(ms) : -1;
+    }
+    /** The one line the making sheet shows: when Antigravity draws again, at the hour, in 준's time (at: epoch ms; -1 unknown). */
+    public static String quotaLine(long at, long now, java.time.ZoneId zone) {
+        String head = "안티그래비티 그림 쿼터가 다 찼어요";
+        if (at <= 0) return head + " · 다시 되는 시각은 오류에 나오지 않았어요";
+        long left = Math.max(0, at - now);
+        if (left < 60_000) return head + " · 1분 안에 다시 돼요";
+        java.time.ZonedDateTime t = java.time.Instant.ofEpochMilli(at).atZone(zone), n = java.time.Instant.ofEpochMilli(now).atZone(zone);
+        int h = t.getHour(); String clock = (h < 12 ? "오전 " : "오후 ") + (h % 12 == 0 ? 12 : h % 12) + ":" + String.format(Locale.ROOT, "%02d", t.getMinute());
+        long days = java.time.temporal.ChronoUnit.DAYS.between(n.toLocalDate(), t.toLocalDate());
+        String day = days == 0 ? "" : days == 1 ? "내일 " : t.getMonthValue() + "월 " + t.getDayOfMonth() + "일 ";
+        long min = (left + 59_999) / 60_000; String in = min < 60 ? min + "분 뒤" : min < 48 * 60 ? (min / 60) + "시간" + (min % 60 == 0 ? "" : " " + (min % 60) + "분") + " 뒤" : (min / 1440) + "일 뒤";
+        return head + " · " + day + clock + "쯤 다시 돼요 (" + in + ")";
+    }
 }

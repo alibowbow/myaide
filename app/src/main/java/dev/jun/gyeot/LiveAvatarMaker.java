@@ -154,6 +154,7 @@ final class LiveAvatarMaker {
         j.key = about.optInt("key", -1);
         String phase = about.optString("phase", "drawing");
         j.phase = "done".equals(phase) ? "done" : new File(j.work, "base.png").isFile() ? "paused" : "drawing";
+        if ("quota".equals(phase) && "paused".equals(j.phase)) { j.phase = "quota"; j.error = quotaError(j); }
         job = j;
         return j;
     }
@@ -218,13 +219,31 @@ final class LiveAvatarMaker {
         j.about.put("tries", LiveAvatarPlan.tries(tries));
         resume(j);
     }
-    /** Runs the steps not done yet (a failed step again from its first try), then builds the rig when every part is there. */
+    /** Antigravity said its image quota ran out: the try it was on is given back, and the avatar stops (not each part with it). */
+    static final class OutOfQuota extends Exception {
+        final long at; final String text;
+        OutOfQuota(long at, String text) { super(text); this.at = at; this.text = text; }
+    }
+    /** The one line for a quota stop: when Antigravity draws again, and what stays. */
+    private static String quotaError(Job j) {
+        int have = 0; for (StepState s : j.steps.values()) if ("ok".equals(s.state) || "weak".equals(s.state)) have++;
+        int left = j.steps.size() - have;
+        return LiveAvatarPlan.quotaLine(j.about.optLong("quotaUntil", -1), System.currentTimeMillis(), java.time.ZoneId.systemDefault())
+            + (have > 0 ? " · 받은 부위 " + have + "개는 그대로 두고" : "") + " · 다시 그리면 남은 " + left + "개만 이어서 받아요";
+    }
+    private static void quotaStop(Job j, OutOfQuota q) {
+        try { j.about.put("quotaUntil", q.at).put("quotaText", q.text.length() > 4000 ? q.text.substring(0, 4000) : q.text).put("quotaAt", System.currentTimeMillis()); }
+        catch (Exception ignored) { /* the line still says it ran out */ }
+        j.phase = "quota"; j.note = ""; j.error = quotaError(j);
+        report(j); j.save(); tell(j);
+    }
+    /** Runs the steps not done yet, one at a time (a failed step again from its first try), then builds the rig when every
+     *  part is there. Antigravity's image quota is shared: asking for every part at once spent it in a moment (0.4.904). */
     static void resume(Job j) {
         Job fresh = j.pool.isShutdown() ? reopen(j) : j;
         fresh.phase = "layering"; fresh.error = ""; fresh.note = ""; fresh.stopped.set(false); fresh.save(); tell(fresh);
         List<StepState> left = new ArrayList<>();
         for (StepState s : fresh.steps.values()) if (!"ok".equals(s.state) && !"weak".equals(s.state)) { if ("failed".equals(s.state)) s.clear(); left.add(s); }
-        AtomicInteger open = new AtomicInteger(left.size());
         Runnable finish = () -> fresh.pool.execute(() -> {
             List<String> failed = fresh.failed();
             if (failed.isEmpty()) { build(fresh); return; }
@@ -232,12 +251,21 @@ final class LiveAvatarMaker {
             fresh.error = "나노바나나3로 그리지 못한 부위가 있어요 · " + String.join(", ", failed) + " · 다시 그리면 그 부위만 다시 그려요";
             report(fresh); fresh.save(); tell(fresh);
         });
+        fresh.about.remove("quotaUntil"); fresh.about.remove("quotaText");
         if (left.isEmpty()) { finish.run(); return; }
-        for (StepState s : left) fresh.pool.execute(() -> {
-            try { runStep(fresh, s); }
-            catch (java.util.concurrent.CancellationException stopped) { s.state = "wait"; }
-            catch (Exception e) { s.state = "failed"; s.why = "나노바나나3 호출이 실패했어요 · " + message(e); }
-            finally { fresh.save(); tell(fresh); if (open.decrementAndGet() == 0 && !fresh.stopped.get()) finish.run(); }
+        fresh.pool.execute(() -> {
+            for (StepState s : left) {
+                if (fresh.stopped.get()) return;
+                try { runStep(fresh, s); }
+                catch (java.util.concurrent.CancellationException stopped) { s.state = "wait"; return; }
+                catch (OutOfQuota q) {
+                    s.state = s.usable() ? (s.best <= LiveAvatarPlan.GOOD ? "ok" : "weak") : "wait"; s.why = ""; s.note = "";
+                    quotaStop(fresh, q); return;
+                }
+                catch (Exception e) { s.state = "failed"; s.why = "나노바나나3 호출이 실패했어요 · " + message(e); }
+                finally { fresh.save(); tell(fresh); }
+            }
+            if (!fresh.stopped.get()) finish.run();
         });
     }
     private static Job reopen(Job j) { job = null; Job k = open(j.app, j.store, j.id); return k == null ? j : k; }
@@ -245,7 +273,7 @@ final class LiveAvatarMaker {
     private static void runStep(Job j, StepState s) throws Exception {
         Img base = j.base();
         s.state = "run"; s.why = ""; tell(j);
-        int max = j.tries(); String last = "";
+        int max = j.tries(), waits = 0; String last = "";
         while (s.tries < max && !j.stopped.get()) {
             int n = ++s.tries; s.note = n > 1 ? n + "번째 그리는 중" : ""; tell(j);
             JSONObject raw = new JSONObject().put("prompt", LiveAvatarPlan.partPrompt(s.step, j.key)).put("aspect", "portrait").put("edit", true).put("renderer", WorkBook.ANTIGRAVITY);
@@ -256,6 +284,22 @@ final class LiveAvatarMaker {
                 picture = PictureMaker.draw(j.store, Drawing.directArguments(raw.toString()), sources, cancel, () -> { if (j.stopped.get()) throw new java.util.concurrent.CancellationException(); }, false);
             } catch (java.util.concurrent.CancellationException stopped) { throw stopped; }
             catch (Exception e) {
+                String full = full(e);
+                if (LiveAvatarPlan.quota(full)) {
+                    // the quota ran out: this try is given back; a short limit is waited out, a long one stops the avatar
+                    s.tries--; long delay = LiveAvatarPlan.resetAfter(full);
+                    if (delay >= 0 && delay <= LiveAvatarPlan.QUOTA_WAIT && waits++ < LiveAvatarPlan.QUOTA_WAITS) {
+                        long until = System.currentTimeMillis() + delay + 1500;
+                        while (System.currentTimeMillis() < until) {
+                            if (j.stopped.get()) throw new java.util.concurrent.CancellationException();
+                            s.note = "쿼터 대기 · " + Math.max(1, (until - System.currentTimeMillis() + 999) / 1000) + "초"; tell(j);
+                            try { Thread.sleep(Math.min(1000, Math.max(1, until - System.currentTimeMillis()))); }
+                            catch (InterruptedException stopped) { throw new java.util.concurrent.CancellationException(); }
+                        }
+                        s.note = ""; continue;
+                    }
+                    s.note = ""; throw new OutOfQuota(delay < 0 ? -1 : System.currentTimeMillis() + delay, full);
+                }
                 last = "나노바나나3 호출이 실패했어요 · " + message(e);
                 tried(s, "", "", "", Double.NaN, last); continue;
             } finally { j.cancels.remove(cancel); }
@@ -301,7 +345,7 @@ final class LiveAvatarMaker {
     /** The report (each step's tries, scores, the model and why), and the original, in the 들퍼레 folder. */
     static void report(Job j) {
         try {
-            JSONObject r = new JSONObject().put("avatar", j.id).put("name", j.name()).put("key", j.key).put("phase", j.phase).put("error", j.error)
+            JSONObject r = new JSONObject().put("avatar", j.id).put("name", j.name()).put("key", j.key).put("phase", j.phase).put("error", j.error).put("quota", j.about.optString("quotaText"))
                 .put("model", j.model()).put("made", System.currentTimeMillis());
             JSONObject st = new JSONObject();
             for (Map.Entry<String, StepState> e : j.steps.entrySet()) st.put(e.getKey(), e.getValue().json());
@@ -383,6 +427,12 @@ final class LiveAvatarMaker {
         return new Img(px, w, h);
     }
     private static JSONObject source(byte[] bytes) throws Exception { return new JSONObject().put("data", Base64.getEncoder().encodeToString(bytes)).put("mime", "image/png"); }
+    /** The whole error, causes included (message() cuts it for the screen; the reset time is at its end). */
+    private static String full(Throwable e) {
+        StringBuilder b = new StringBuilder();
+        for (Throwable t = e; t != null && b.length() < 8000; t = t.getCause()) { String m = t.getMessage(); if (m != null) b.append(b.length() > 0 ? " · " : "").append(m); }
+        return b.toString();
+    }
     static String message(Throwable e) { String m = e.getMessage(); return m == null || m.isBlank() ? e.getClass().getSimpleName() : m.length() > 160 ? m.substring(0, 160) + "…" : m; }
     static byte[] png(Bitmap b) { ByteArrayOutputStream out = new ByteArrayOutputStream(); b.compress(Bitmap.CompressFormat.PNG, 100, out); return out.toByteArray(); }
 }

@@ -848,10 +848,10 @@ public final class LiveAvatarActivity extends Activity {
     }
     private void job(Ui.Sheet sheet, LinearLayout body, LiveAvatarMaker.Job j) {
         boolean based = new File(j.work, "base.png").isFile();
-        boolean layering = "layering".equals(j.phase), paused = "paused".equals(j.phase), failed = "failed".equals(j.phase);
+        boolean layering = "layering".equals(j.phase), paused = "paused".equals(j.phase), quota = "quota".equals(j.phase), failed = "failed".equals(j.phase) || quota;
         int total = Math.max(1, j.steps.size()), done = j.done();
         java.util.List<String> redo = j.failed();
-        String headline = layering ? "부위를 나누는 중 · " + done + "/" + total
+        String headline = layering ? "부위를 나누는 중 · " + done + "/" + total : quota ? "그림 쿼터가 다 찼어요 · " + done + "/" + total
             : failed && !redo.isEmpty() ? "다시 그려야 할 부위 " + redo.size() + "개" : failed ? "멈췄어요" : paused ? "잠시 멈춤 · " + done + "/" + total
             : j.drawing.get() > 0 ? "후보 " + j.drawing.get() + "장 그리는 중" : "마음에 드는 그림을 골라 주세요";
         sheet.heading.setText(j.name());
@@ -896,6 +896,7 @@ public final class LiveAvatarActivity extends Activity {
             body.addView(triesRow);
             View more = ui.pill("후보 2장 더", R.drawable.ic_add, false, () -> { LiveAvatarMaker.more(j, 2); refreshJob(); });
             View second = j.drawing.get() > 0 ? ui.pill("그리기 멈추기", R.drawable.ic_stop, false, () -> LiveAvatarMaker.stop(j))
+                : based && quota ? ui.pill("이어서 그리기", R.drawable.ic_play, true, () -> resume(j))
                 : based && failed && !redo.isEmpty() ? ui.pill("실패한 부위 다시 그리기", R.drawable.ic_play, true, () -> resume(j))
                 : based && !"done".equals(j.phase) ? ui.pill("이어서 나누기", R.drawable.ic_play, true, () -> resume(j)) : null;
             body.addView(ui.pills(more, second));
@@ -993,10 +994,10 @@ public final class LiveAvatarActivity extends Activity {
         LiveAvatarMaker.Job j = LiveAvatarMaker.job;
         boolean show = active(j);
         if (show) {
-            boolean layering = "layering".equals(j.phase), paused = "paused".equals(j.phase), failed = "failed".equals(j.phase);
+            boolean layering = "layering".equals(j.phase), paused = "paused".equals(j.phase), quota = "quota".equals(j.phase), failed = "failed".equals(j.phase) || quota;
             int total = Math.max(1, j.steps.size()), done = j.done();
             int redo = j.failed().size();
-            String where = layering ? "부위 나누는 중 " + done + "/" + total : failed && redo > 0 ? "다시 그릴 부위 " + redo + "개" : failed ? "멈췄어요" : paused ? "잠시 멈춤 " + done + "/" + total
+            String where = layering ? "부위 나누는 중 " + done + "/" + total : quota ? "그림 쿼터 참 " + done + "/" + total : failed && redo > 0 ? "다시 그릴 부위 " + redo + "개" : failed ? "멈췄어요" : paused ? "잠시 멈춤 " + done + "/" + total
                 : j.drawing.get() > 0 ? "후보 그리는 중" : "후보를 골라 주세요";
             jobPillText.setText(j.name() + " · " + where);
             jobPill.setContentDescription(j.name() + ", " + where + ", 열기");

@@ -14,7 +14,7 @@ public final class LiveAvatarRegression {
     private static void ok(boolean c, String what) { checks++; if (!c) throw new AssertionError(what); }
 
     public static void main(String[] args) throws Exception {
-        lips(); looks(); motion(); layers(); plan(); chat(); rig(); parts();
+        lips(); looks(); motion(); layers(); plan(); quota(); chat(); rig(); parts();
         System.out.println("Live avatar checks passed: " + checks);
     }
 
@@ -212,6 +212,28 @@ public final class LiveAvatarRegression {
         ok(pout > 0.8f, "a pout held");
     }
 
+    /** Antigravity's 429: noticed, its reset read (a short one is waited out, a long one says when), never a plain failure. */
+    static void quota() {
+        String seen = "Antigravity 이미지 도구가 작업을 마치지 못했어요. image generation quota exceeded, try again later: transport error (ResourceExhausted, HTTP 429): You have exhausted your capacity on this model. Your quota will reset after 2h14m30s.";
+        ok(LiveAvatarPlan.quota(seen), "the 0.4.904 error is a quota stop");
+        ok(LiveAvatarPlan.resetAfter(seen) == (2 * 3600 + 14 * 60 + 30) * 1000L, "2h14m30s: " + LiveAvatarPlan.resetAfter(seen));
+        ok(LiveAvatarPlan.resetAfter("Your quota will reset after 3s.") == 3000, "3s");
+        ok(LiveAvatarPlan.resetAfter("\"quotaResetDelay\": \"167.621173ms\"") == 168, "ms is not minutes: " + LiveAvatarPlan.resetAfter("\"quotaResetDelay\": \"167.621173ms\""));
+        ok(LiveAvatarPlan.resetAfter("reset after 3s. quotaResetDelay: 3.643589217s") == 3644, "the longer of two");
+        ok(LiveAvatarPlan.resetAfter("You have exhausted your capac") == -1, "a cut message names no time");
+        ok(LiveAvatarPlan.quota("You have exhausted your capac"), "even cut, it is the quota");
+        ok(!LiveAvatarPlan.quota("Antigravity가 편집 원본을 받지 못했어요. CLI를 업데이트해 주세요."), "another failure is not");
+        ok(!LiveAvatarPlan.quota("부위가 4290px"), "a number with 429 in it is not");
+        ok(LiveAvatarPlan.resetAfter("Your quota will reset after 1h") <= LiveAvatarPlan.QUOTA_WAIT == false, "an hour is not waited out");
+        ok(LiveAvatarPlan.resetAfter("reset after 45s") <= LiveAvatarPlan.QUOTA_WAIT, "45 seconds is waited out");
+        java.time.ZoneId seoul = java.time.ZoneId.of("Asia/Seoul");
+        long now = java.time.ZonedDateTime.of(2026, 12, 12, 4, 8, 0, 0, seoul).toInstant().toEpochMilli();
+        String line = LiveAvatarPlan.quotaLine(now + (2 * 3600 + 14 * 60 + 30) * 1000L, now, seoul);
+        ok(line.equals("안티그래비티 그림 쿼터가 다 찼어요 · 오전 6:22쯤 다시 돼요 (2시간 15분 뒤)"), line);
+        line = LiveAvatarPlan.quotaLine(now + 22 * 3600_000L, now, seoul);
+        ok(line.contains("내일 오전 2:08쯤"), line);
+        ok(LiveAvatarPlan.quotaLine(-1, now, seoul).contains("오류에 나오지 않았어요"), "no time named");
+    }
     static void plan() {
         ok(LiveAvatarPlan.STEPS.size() >= 10, "the steps");
         for (LiveAvatarPlan.Step s : LiveAvatarPlan.STEPS)
