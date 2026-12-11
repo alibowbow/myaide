@@ -13,7 +13,7 @@ import static dev.jun.gyeot.core.Jsons.*;
  */
 public final class MediaTools {
     public static final String PICTURE = "make_picture", VIDEO = "make_video", SPEECH = "make_speech";
-    public static final List<String> NAMES = List.of(PICTURE, VIDEO, SPEECH, VideoEdit.EDIT, VideoEdit.DOWNLOAD);
+    public static final List<String> NAMES = List.of(PICTURE, VIDEO, SPEECH, VideoEdit.EDIT, VideoEdit.DOWNLOAD, Engine3dShot.TOOL);
     public static final int TEXT_LIMIT = 4000, SPEECH_LIMIT = 5000;
     private MediaTools() {}
 
@@ -90,6 +90,12 @@ public final class MediaTools {
     static String id(String value) { String v = value == null ? "" : value.strip(); return WorkBook.safeId(v) ? v : ""; }
     /** A short Korean stage line while a tool runs. */
     public static String stage(String name) {
-        return switch (name) { case PICTURE -> "GPT 이미지로 그리는 중"; case VIDEO -> "Grok으로 영상 만드는 중"; case SPEECH -> "Gemini로 음성 만드는 중"; default -> ""; };
+        return switch (name) {
+            case PICTURE -> "GPT 이미지로 그리는 중";
+            case VIDEO -> "Grok으로 영상 만드는 중";
+            case SPEECH -> "Gemini로 음성 만드는 중";
+            case Engine3dShot.TOOL -> "휴대폰에서 3D 장면을 촬영하는 중";
+            default -> VideoEdit.stage(name);
+        };
     }
 }
