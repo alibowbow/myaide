@@ -6,14 +6,15 @@ import java.util.ArrayDeque;
  * 들퍼레 자판이 커서를 어디로 보냈는지 기억해서, 입력창이 늦게 보낸 커서 알림을 "사용자가 커서를 옮김"으로 읽지 않게 한다
  * (준, 2026-12-11: "받침이 안 쳐져 · 주소창 등에서 한국어가 한ㄱㅜㄱ어가 돼버려"). '한'을 확정하고 'ㄱ'을 조합으로 넣으면
  * 입력창(주소창·웹뷰는 특히)이 그 사이의 알림(조합 없음, 커서는 '한' 뒤)을 뒤늦게 보내는데, 전에는 조합 중에 조합 자리 밖의 알림이
- * 오면 조합을 끝내서 다음 모음이 혼자 남았다(ㄱ + ㅜ → ㄱㅜ). 지금은 자판이 최근에 보낸 커서 자리의 알림은 자판 자신의 것이다.
+ * 오면 조합을 끝내서 다음 모음이 혼자 남았다(ㄱ + ㅜ → ㄱㅜ). 단, 조합 범위가 남아 있는데 커서가 그 끝을 벗어났다면
+ * 방금 지나온 자리라도 실제 이동이다. 옛 조합을 그대로 두면 다음 키가 옛 글자를 바꾸면서 커서까지 그곳으로 되돌아간다.
  * 안드로이드와 무관한 순수 자바라 tools/KeyboardRegression.java가 그대로 돌린다.
  */
 public final class ImeCursor {
     private static final int KEEP = 48;
     /** 자판이 아는 커서 자리(모르면 -1), 조합이 시작한 자리. */
     private int cursor = -1, composeStart = -1;
-    /** 자판이 최근에 보낸 커서 자리들(아직 알림이 안 왔을 수 있음). */
+    /** 아직 늦은 알림이 올 수 있는 자리. 최신 위치가 확인되면 오래된 자리는 버린다. */
     private final ArrayDeque<Integer> recent = new ArrayDeque<>();
 
     /** 새 입력창: 처음 커서(선택이 있으면 모름). */
@@ -47,6 +48,7 @@ public final class ImeCursor {
     public void forget() { cursor = -1; composeStart = -1; recent.clear(); }
 
     private void expect(int at) {
+        if (cursor == at) return; // ㄱ → 가 → 각은 커서가 한 번만 이동한다.
         cursor = at;
         recent.add(at);
         while (recent.size() > KEEP) recent.poll();
@@ -57,15 +59,35 @@ public final class ImeCursor {
      * 조합 중이 아니면 언제나 false이고, 자판이 보낸 자리가 아니면 그 자리를 새로 배운다.
      */
     public boolean moved(boolean composing, int newStart, int newEnd, int candStart, int candEnd) {
-        boolean ours = newStart == newEnd && recent.contains(newEnd);
-        boolean atComposition = candStart >= 0 && newStart == newEnd && newEnd == candEnd;
-        if (ours) return false;
-        if (composing && atComposition) return false;            // 조합 자리 끝: 자판이 모르던 자리여도 맞는 알림
-        if (composing && cursor < 0 && candStart < 0) return false; // 커서를 모를 때 조합 없는 알림은 늦은 알림일 수 있음
-        boolean user = composing;
-        recent.clear(); composeStart = -1;
-        cursor = newStart == newEnd ? newEnd : -1;
-        if (cursor >= 0) recent.add(cursor);
-        return user;
+        if (newStart < 0 || newEnd < 0) return false; // 입력창이 아직 위치를 모른다.
+        boolean hasSpan = candStart >= 0 && candEnd > candStart;
+        // 선택하거나 살아 있는 조합의 끝에서 벗어나면 과거 기록보다 입력창을 우선한다.
+        if (newStart != newEnd || (composing && hasSpan && newEnd != candEnd)) {
+            start(newStart, newEnd);
+            return composing;
+        }
+        if (newEnd == cursor) {
+            // 최신 알림까지 도착했다. 웹뷰에서 확정 직후의 조합 없는 중간 알림이
+            // 뒤늦게 한 번 더 올 수 있어 바로 앞 조합 경계만 한 번 남긴다.
+            boolean boundary = composing && composeStart >= 0 && composeStart != cursor
+                    && recent.contains(composeStart);
+            recent.clear();
+            if (boundary) recent.add(composeStart);
+            recent.add(cursor);
+            return false;
+        }
+        if (recent.contains(newEnd)) {
+            if (!hasSpan) recent.removeFirstOccurrence(newEnd);
+            return false;
+        }
+        if (composing && hasSpan) {
+            // 조합 끝이 맞으면 초기 선택 영역 등으로 몰랐던 위치를 다시 배운다.
+            start(newStart, newEnd);
+            composeStart = candStart;
+            return false;
+        }
+        if (composing && cursor < 0) return false;
+        start(newStart, newEnd);
+        return composing;
     }
 }
