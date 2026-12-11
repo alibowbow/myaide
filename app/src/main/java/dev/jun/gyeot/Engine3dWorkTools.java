@@ -1,0 +1,216 @@
+package dev.jun.gyeot;
+
+import android.content.Context;
+import android.net.Uri;
+import android.os.Looper;
+import dev.jun.gyeot.core.Engine3dShot;
+import dev.jun.gyeot.core.GitHubFunctions;
+import java.io.File;
+import java.io.FileInputStream;
+import java.io.IOException;
+import java.util.Collections;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.UUID;
+import java.util.concurrent.CancellationException;
+import java.util.function.Consumer;
+import org.json.JSONArray;
+import org.json.JSONObject;
+import static dev.jun.gyeot.core.Jsons.*;
+
+/**
+ * 작업창의 전용 3D 촬영 도구. 모델은 장면 이름과 촬영 시각만 정한다.
+ * 고정 커밋의 소스 읽기 → 격리된 장면 준비 → 시간별 프레임 → 인코딩 → 검증된 저장 순서다.
+ * 이전 촬영의 소스 묶음은 같은 작업 실행 안에서만 재사용한다. 계정 간 파일 캐시를 공유하지 않는다.
+ */
+final class Engine3dWorkTools extends WorkTools {
+    private static final String ADDONS = "story/core/lib/three-0.170.0-addons/";
+    private static final String ENGINE = "story/engine3d/";
+    private static final String VISUAL = "story/shorts/viz/";
+    private static final long MAX_BUNDLE_BYTES = 16L * 1024 * 1024;
+
+    /** 고정된 장면의 의존 파일만 읽는다. 모델 인수로 파일을 추가하거나 경로를 바꿀 수 없다. */
+    static final List<String> SOURCES = List.of(
+        Engine3dShot.PAGE,
+        Engine3dShot.VIZ + "turbofan.js",
+        Engine3dShot.VIZ + "reverser.js",
+        Engine3dShot.VIZ + "airflow.js",
+        ENGINE + "engine.js",
+        ENGINE + "shots.js",
+        ENGINE + "shape.js",
+        ENGINE + "world.js",
+        ENGINE + "ocean.js",
+        VISUAL + "studio3d.js",
+        VISUAL + "model3d.js",
+        "story/core/lib/three-0.170.0.module.min.js",
+        ADDONS + "utils/BufferGeometryUtils.js",
+        ADDONS + "loaders/GLTFLoader.js",
+        ADDONS + "loaders/RGBELoader.js",
+        ADDONS + "math/SimplexNoise.js",
+        ADDONS + "postprocessing/Pass.js",
+        ADDONS + "postprocessing/EffectComposer.js",
+        ADDONS + "postprocessing/MaskPass.js",
+        ADDONS + "postprocessing/RenderPass.js",
+        ADDONS + "postprocessing/ShaderPass.js",
+        ADDONS + "postprocessing/UnrealBloomPass.js",
+        ADDONS + "postprocessing/OutputPass.js",
+        ADDONS + "postprocessing/GTAOPass.js",
+        ADDONS + "postprocessing/BokehPass.js",
+        ADDONS + "shaders/BokehShader.js",
+        ADDONS + "shaders/CopyShader.js",
+        ADDONS + "shaders/GTAOShader.js",
+        ADDONS + "shaders/LuminosityHighPassShader.js",
+        ADDONS + "shaders/OutputShader.js",
+        ADDONS + "shaders/PoissonDenoiseShader.js"
+    );
+
+    private final Context app;
+    private final GitHubRunner github;
+    private final Runnable guard;
+    private final Consumer<String> stage;
+    private final Consumer<JSONObject> saved;
+    private Map<String, byte[]> bundle;
+
+    private Engine3dWorkTools(Context context, GitHubRunner github, Runnable guard,
+            Consumer<String> stage, Consumer<JSONObject> saved) {
+        this.app = context.getApplicationContext();
+        this.github = github;
+        this.guard = guard;
+        this.stage = stage;
+        this.saved = saved;
+    }
+
+    /** 일반 작업 중이고 선택한 저장소와 GitHub 읽기 연결이 모두 맞아야 한다. */
+    static Engine3dWorkTools offered(Context context, GitHubRunner github, boolean allowed,
+            Runnable guard, Consumer<String> stage, Consumer<JSONObject> saved) {
+        if (!allowed || github == null || !github.offersEngine3d()) return null;
+        return new Engine3dWorkTools(context, github, guard, stage, saved);
+    }
+
+    @Override JSONArray declarations() { return new JSONArray().put(Engine3dShot.declaration()); }
+    @Override String instructions() { return Engine3dShot.instructions(); }
+    @Override String setup() { return "engine3d " + Engine3dShot.REVISION + ";"; }
+
+    private void check() {
+        guard.run();
+        if (Thread.currentThread().isInterrupted() || !github.offersEngine3d())
+            throw new CancellationException("3D 촬영이 중지됐거나 저장소 연결이 바뀌었어요.");
+    }
+
+    /** 한 컷마다 같은 모듈을 다시 내려받지 않는다. 준비가 끝난 묶음만 보관한다. */
+    private Map<String, byte[]> sources() throws Exception {
+        check();
+        if (bundle != null) return bundle;
+        Map<String, byte[]> loaded = new LinkedHashMap<>();
+        long total = 0;
+        for (String path : SOURCES) {
+            check();
+            if (!Engine3dPage.allowedPath(path) || loaded.containsKey(path))
+                throw new IOException("3D 장면의 모듈 목록이 올바르지 않아요.");
+            stage.accept("3D 장면 준비 중 · " + (loaded.size() + 1) + "/" + SOURCES.size());
+            byte[] bytes;
+            try { bytes = github.engine3dSource(path); }
+            catch (CancellationException stopped) { throw stopped; }
+            catch (Exception failed) {
+                check();
+                throw new IOException("engine 저장소에서 3D 모듈을 읽지 못했어요: " + path, failed);
+            }
+            check();
+            if (bytes == null || bytes.length == 0 || bytes.length > 4 * 1024 * 1024)
+                throw new IOException("3D 모듈의 파일 크기를 확인하지 못했어요: " + path);
+            total += bytes.length;
+            if (total > MAX_BUNDLE_BYTES) throw new IOException("3D 장면의 모듈 용량이 제한을 넘었어요.");
+            loaded.put(path, bytes);
+        }
+        if (loaded.size() != SOURCES.size()) throw new IOException("3D 촬영에 필요한 파일이 부족해요.");
+        check();
+        bundle = Collections.unmodifiableMap(loaded);
+        return bundle;
+    }
+
+    @Override synchronized JSONObject run(String name, Object arguments) {
+        if (!Engine3dShot.TOOL.equals(name)) return GitHubFunctions.failure("허용하지 않은 촬영 도구예요.");
+        if (Looper.myLooper() == Looper.getMainLooper()) return GitHubFunctions.failure("3D 촬영은 작업 스레드에서만 실행할 수 있어요.");
+        check();
+        Engine3dShot.Shot shot;
+        try {
+            JSONObject args = arguments instanceof JSONObject object ? object : new JSONObject(String.valueOf(arguments));
+            shot = Engine3dShot.check(args);
+        } catch (IllegalArgumentException bad) {
+            return GitHubFunctions.failure(bad.getMessage() == null ? "3D 촬영 설정을 확인해 주세요." : bad.getMessage());
+        } catch (Exception invalid) { return GitHubFunctions.failure("3D 촬영 인수를 읽지 못했어요."); }
+        try { return render(shot); }
+        catch (CancellationException stopped) { throw stopped; }
+        catch (InterruptedException stopped) {
+            Thread.currentThread().interrupt();
+            throw new CancellationException("3D 촬영을 멈췄어요.");
+        } catch (Exception failed) {
+            check();
+            String reason = failed instanceof IOException || failed instanceof IllegalStateException
+                    ? failed.getMessage() : "휴대폰 그래픽 장치와 영상 인코더의 호환성을 확인해 주세요.";
+            if (reason == null || reason.isBlank()) reason = "장면 준비 또는 영상 저장에 실패했어요.";
+            if (reason.length() > 400) reason = reason.substring(0, 400);
+            return GitHubFunctions.failure("3D 촬영을 완료하지 못했어요. " + reason);
+        }
+    }
+
+    private JSONObject render(Engine3dShot.Shot shot) throws Exception {
+        check();
+        // 긴 촬영 뒤 저장 위치가 없다는 것을 알게 되지 않도록 먼저 확인한다.
+        Uri tree = SharedOutputFolder.selectedTree(app);
+        Map<String, byte[]> modules = sources();
+        check();
+        stage.accept("3D 엔진의 조명과 재질을 준비하는 중");
+        File output = null;
+        try {
+            try (Engine3dPage page = Engine3dPage.open(app, shot, modules, this::check)) {
+                check();
+                output = Engine3dEncoder.render(app, shot, page, this::check, percent -> {
+                    check();
+                    stage.accept(shot.still() ? "3D 미리보기 촬영 중" : "3D 영상 촬영 중 · " + Math.min(99, percent) + "%");
+                });
+            }
+            check();
+            if (output == null || !output.isFile() || output.length() <= 0)
+                throw new IOException("3D 촬영 결과가 없어요.");
+            if (!tree.equals(SharedOutputFolder.selectedTree(app)))
+                throw new IOException("촬영 중 저장 위치가 바뀌어 다른 폴더에 저장하지 않았어요.");
+            stage.accept(shot.still() ? "3D 미리보기 저장과 확인 중" : "3D 영상 저장과 확인 중");
+            String unique = UUID.randomUUID().toString();
+            String fileName = "engine3d-" + shot.view + "-" + unique.substring(0, 12) + (shot.still() ? ".png" : ".mp4");
+            String mime = shot.still() ? "image/png" : "video/mp4";
+            long size = output.length();
+            Uri uri;
+            try (FileInputStream input = new FileInputStream(output)) {
+                uri = SharedMediaOutput.save(app, "tool-engine3d-" + unique,
+                        shot.still() ? "이미지" : "영상", fileName, mime, input, this::check);
+            }
+            if (uri == null) throw new IOException("저장한 3D 파일의 문서 주소가 없어요.");
+            SharedOutputFolder.requireContentAccess(app, uri);
+            String address = uri.toString();
+            JSONObject file = obj("name", fileName, "uri", address, "size", size);
+            if (!shot.still()) put(file, "durationMs", shot.durationMs());
+            // 같은 실행의 edit_video가 즉시 쓸 수 있게 하고, 기존 작업의 파일 목록에 연결한다.
+            saved.accept(file);
+            check();
+            JSONObject result = obj("ok", true, "id", address, "uri", address, "name", fileName,
+                    "kind", shot.still() ? "image" : "video", "mime", mime, "size", size,
+                    "scene", Engine3dShot.SCENE, "view", shot.view, "source_revision", Engine3dShot.REVISION,
+                    "width", Engine3dShot.WIDTH, "height", Engine3dShot.HEIGHT,
+                    "frames", shot.frames, "audio", false, "offset", shot.offset);
+            if (shot.still()) {
+                put(result, "still_at", shot.stillAt);
+                put(result, "note", "장면 확인용 정지 화면이에요. 본편 영상 렌더링이나 화질 검수를 마친 것은 아니에요.");
+            } else {
+                put(result, "fps", Engine3dShot.FPS);
+                put(result, "seconds", shot.frames / (double) Engine3dShot.FPS);
+                put(result, "durationMs", shot.durationMs());
+                put(result, "note", "프레임 수와 시각을 확인한 무음 3D 컷이에요. edit_video의 scenes[].source에 id를 그대로 사용하세요. 음성·자막·배경음악과 최종 검수는 별도예요.");
+            }
+            return result;
+        } finally {
+            if (output != null && output.exists() && !output.delete()) output.deleteOnExit();
+        }
+    }
+}
