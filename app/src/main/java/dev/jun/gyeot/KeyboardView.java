@@ -53,6 +53,10 @@ final class KeyboardView extends View {
         default void pasteSystem() { }
         /** 클립보드를 못 읽은 까닭(읽었으면 null). */
         default String clipWhy() { return null; }
+        /** AI 문장 교정(✦): 시작(입력창 안에서 바로 고침), 그만, 되돌리기. */
+        default void fixStart() { }
+        default void fixCancel() { }
+        default void fixUndo() { }
     }
 
     private final Keys keys;
@@ -237,7 +241,7 @@ final class KeyboardView extends View {
     // ── 위의 얇은 줄 ─────────────────────────────────────────────────────
 
     /** 줄의 단추: 배치 바꾸기(넓은 화면에서만), 설정, 내리기. */
-    private final RectF stripMode = new RectF(), stripSettings = new RectF(), stripHide = new RectF(), stripClip = new RectF(), stripEmoji = new RectF();
+    private final RectF stripMode = new RectF(), stripSettings = new RectF(), stripHide = new RectF(), stripClip = new RectF(), stripEmoji = new RectF(), stripFix = new RectF();
 
     private void drawStripButton(Canvas canvas, RectF r, String glyph, boolean on, int muted) {
         if (on) {
@@ -321,15 +325,16 @@ final class KeyboardView extends View {
 
     /** 클립보드 판의 머리(삼성 키보드처럼): ⌨ | 클립보드 ……… 휴지통. */
     private final RectF stripKbd = new RectF(), stripTrash = new RectF();
-    private void drawClipHeader(Canvas canvas, int text, int muted) {
+    private void drawClipHeader(Canvas canvas, int text, int muted) { drawPanelHeader(canvas, text, muted, "클립보드", !clipList.isEmpty()); }
+    private void drawPanelHeader(Canvas canvas, int text, int muted, String title, boolean trash) {
         float h = stripHeight(), w = getWidth();
         stripKbd.set(8 * density, 0, 60 * density, h);
         drawKbdIcon(canvas, stripKbd.centerX(), h / 2, 20 * density, muted);
         paint.setColor(muted); paint.setAlpha(90); canvas.drawRect(66 * density, h * 0.28f, 67 * density, h * 0.72f, paint); paint.setAlpha(255);
         paint.setTextSize(15.5f * density); paint.setTextAlign(Paint.Align.LEFT); paint.setColor(text);
-        canvas.drawText("클립보드", 80 * density, h / 2 - (paint.descent() + paint.ascent()) / 2, paint);
+        canvas.drawText(title, 80 * density, h / 2 - (paint.descent() + paint.ascent()) / 2, paint);
         stripTrash.setEmpty();
-        if (!clipList.isEmpty()) {
+        if (trash) {
             stripTrash.set(w - 56 * density, 0, w - 8 * density, h);
             drawTrashIcon(canvas, stripTrash.centerX(), h / 2, 20 * density, muted);
         }
@@ -372,12 +377,46 @@ final class KeyboardView extends View {
         stripSettings.set(w - 100 * density, 0, w - 52 * density, h);
         stripClip.set(w - 148 * density, 0, w - 100 * density, h);
         stripEmoji.set(w - 196 * density, 0, w - 148 * density, h);
+        stripFix.set(w - 244 * density, 0, w - 196 * density, h);
         // 삼성 키보드처럼: 옅은 동그라미 위에 선 아이콘.
         float is = 20 * density;
+        stripDot(canvas, stripFix, false); drawSparkIcon(canvas, stripFix.centerX(), h / 2, is, muted);
         stripDot(canvas, stripEmoji, "emoji".equals(panel)); drawSmileIcon(canvas, stripEmoji.centerX(), h / 2, is, muted);
         stripDot(canvas, stripClip, "clip".equals(panel)); drawClipIcon(canvas, stripClip.centerX(), h / 2, is, muted);
         stripDot(canvas, stripSettings, false); drawGearIcon(canvas, stripSettings.centerX(), h / 2, is, muted);
         drawChevronIcon(canvas, stripHide.centerX(), h / 2, is, muted);
+        stripNote.setEmpty();
+        if (fixState != 0) drawFixNote(canvas, h, text, muted);
+    }
+
+    /** 위 띠 왼쪽(✦ 앞까지)에 교정 한 줄. */
+    private void drawFixNote(Canvas canvas, float h, int text, int muted) {
+        float l = 8 * density, r = stripFix.left - 6 * density;
+        if (r - l < 80 * density) return;
+        boolean dark = dark();
+        String act = fixState == FIX_BUSY ? "그만" : fixState == FIX_DONE ? "되돌리기" : "";
+        String line = switch (fixState) {
+            case FIX_BUSY -> "✦ 고치는 중…";
+            case FIX_DONE -> "✦ 고쳤어요";
+            case FIX_SAME -> "✦ 고칠 곳이 없어요";
+            default -> fixText.isEmpty() ? "교정하지 못했어요" : fixText;
+        };
+        paint.setTextSize(13.5f * density); paint.setTextAlign(Paint.Align.LEFT);
+        float actW = act.isEmpty() ? 0 : paint.measureText(act) + 22 * density;
+        float textW = Math.min(paint.measureText(line), r - l - actW - 20 * density);
+        float pillR = Math.min(r, l + 14 * density + textW + actW + 6 * density);
+        box.set(l, 4 * density, pillR, h - 4 * density);
+        paint.setColor(dark ? 0xff2f2f33 : 0xffffffff); canvas.drawRoundRect(box, (h - 8 * density) / 2, (h - 8 * density) / 2, paint);
+        stripNote.set(box);
+        float cy = h / 2 - (paint.descent() + paint.ascent()) / 2;
+        paint.setColor(fixState == FIX_ERROR ? 0xffd9534f : text);
+        int n = paint.breakText(line, true, textW, null);
+        canvas.drawText(n < line.length() ? line.substring(0, Math.max(1, n - 1)) + "…" : line, l + 12 * density, cy, paint);
+        if (!act.isEmpty()) {
+            paint.setColor(0xffd9774b); paint.setTextAlign(Paint.Align.RIGHT);
+            canvas.drawText(act, pillR - 12 * density, cy, paint);
+            paint.setTextAlign(Paint.Align.LEFT);
+        }
     }
 
     private void stripDot(Canvas canvas, RectF r, boolean on) {
@@ -416,6 +455,19 @@ final class KeyboardView extends View {
         canvas.drawCircle(cx, cy, 3 * u, paint);
         endIcon();
     }
+    /** ✦ AI 교정: 네 갈래 별 하나와 작은 별. */
+    private void drawSparkIcon(Canvas canvas, float cx, float cy, float size, int color) {
+        float u = size / 24f;
+        strokeIcon(u, color);
+        icon.reset();
+        float x = cx - 1.5f * u, y = cy + 1 * u, r = 8 * u, k = 2.2f * u;
+        icon.moveTo(x, y - r); icon.quadTo(x + k * 0.4f, y - k * 0.4f, x + r, y); icon.quadTo(x + k * 0.4f, y + k * 0.4f, x, y + r);
+        icon.quadTo(x - k * 0.4f, y + k * 0.4f, x - r, y); icon.quadTo(x - k * 0.4f, y - k * 0.4f, x, y - r); icon.close();
+        canvas.drawPath(icon, paint);
+        float sx = cx + 6.5f * u, sy = cy - 6.5f * u, sr = 2.6f * u;
+        canvas.drawLine(sx, sy - sr, sx, sy + sr, paint); canvas.drawLine(sx - sr, sy, sx + sr, sy, paint);
+        endIcon();
+    }
     private void drawChevronIcon(Canvas canvas, float cx, float cy, float size, int color) {
         float u = size / 24f;
         strokeIcon(u, color);
@@ -427,6 +479,8 @@ final class KeyboardView extends View {
     private String stripAt(float x, float y) {
         if (y > stripHeight()) return null;
         if ("clip".equals(panel)) return stripKbd.contains(x, y) ? "kbd" : stripTrash.contains(x, y) ? "trash" : "";
+        if (fixState != 0 && stripNote.contains(x, y)) return "fixnote";
+        if (stripFix.contains(x, y)) return "fix";
         if (stripMode.contains(x, y)) return "mode";
         if (stripSettings.contains(x, y)) return "settings";
         if (stripClip.contains(x, y)) return "clip";
@@ -534,6 +588,12 @@ final class KeyboardView extends View {
             if (!p.strip.isEmpty() && p.strip.equals(stripAt(x, y))) {
                 if (p.strip.equals("clip") || p.strip.equals("emoji")) open(p.strip.equals(panel) ? null : p.strip);
                 else if (p.strip.equals("kbd")) open(null);
+                else if (p.strip.equals("fix")) { if (fixState == FIX_BUSY) keys.fixCancel(); else keys.fixStart(); }
+                else if (p.strip.equals("fixnote")) {
+                    if (fixState == FIX_BUSY) keys.fixCancel();
+                    else if (fixState == FIX_DONE) keys.fixUndo();
+                    else fixShow(0, null, null);
+                }
                 else if (p.strip.equals("trash")) { keys.forgetClip(null); clipList = keys.clips(); clipScroll = 0; }
                 else keys.toolbar(p.strip);
             }
@@ -574,6 +634,21 @@ final class KeyboardView extends View {
     private int page, emojiGroup = -1;
     /** 클립보드 판은 위아래로 넘긴다(쪽 대신). */
     private float clipScroll, clipScrollMax;
+    /**
+     * AI 교정(✦)은 입력창 안에서 바로 고친다(준: "입력창 안에서 바로 수정되어서 들어가는 방식"): 판 없이 위 띠에 한 줄만 —
+     * 고치는 중(누르면 그만), 고쳤어요 · 되돌리기(6초), 고칠 곳 없음·못 한 까닭(4초). 0이면 줄 없음.
+     */
+    static final int FIX_BUSY = 1, FIX_DONE = 2, FIX_SAME = 3, FIX_ERROR = 4;
+    private int fixState; private String fixText = "";
+    private final RectF stripNote = new RectF();
+    private final Runnable fixClear = () -> { if (fixState != FIX_BUSY) { fixState = 0; invalidate(); } };
+    void fixShow(int state, String text, String model) {
+        fixState = state; fixText = text == null ? "" : text;
+        main.removeCallbacks(fixClear);
+        if (state == FIX_DONE) main.postDelayed(fixClear, 6000);
+        else if (state == FIX_SAME || state == FIX_ERROR) main.postDelayed(fixClear, 4500);
+        invalidate();
+    }
     /** 길게 눌러 관리 중인 클립(그 카드에 고정 | 삭제). */
     private String managing;
     private List<String> clipList = new ArrayList<>();

@@ -22,6 +22,7 @@ public final class KeyboardRegression {
         edges();
         deadBand();
         habitStaysInLetters();
+        textFix();
         splitGap();
         clipsAndEmoji();
         freePads();
@@ -258,6 +259,17 @@ public final class KeyboardRegression {
         check(t.resolve(keys, e.centerX(), e.top + 0.03f * h, Hangul.Expect.VOWEL, null) == e, "ㅔ 윗부분은 ㅔ");
         KeyLayout.Key g = key(keys, "ㄱ");
         check(t.resolve(keys, g.centerX(), g.bottom - 0.02f * (g.bottom - g.top) + 0.3f * h, Hangul.Expect.EITHER, null) != null, "아래로 옮기는 건 그대로");
+    }
+
+    /** AI 교정 답 다듬기(준: "말투는 유지하고 오타와 문법적 어색함을 교정"): 고친 글만 남기고, 원래 글에 있던 것은 떼지 않는다. */
+    private static void textFix() {
+        check(TextFix.clean("```\n오늘 뭐 해?\n```", "오늘 머 해?").equals("오늘 뭐 해?"), "울타리");
+        check(TextFix.clean("교정: 밥 먹었어?", "밥 먹엇어?").equals("밥 먹었어?"), "머리말");
+        check(TextFix.clean("\"알겠어 ㅋㅋ\"", "알겟어 ㅋㅋ").equals("알겠어 ㅋㅋ"), "감싼 따옴표");
+        check(TextFix.clean("\"인용\"", "\"인용\"").equals("\"인용\""), "원래 따옴표는 그대로");
+        check(TextFix.clean("<글>\n첫 줄\n둘째 줄\n</글>", "첫줄\n둘째줄").equals("첫 줄\n둘째 줄"), "줄바꿈 그대로");
+        check(!TextFix.changed("그대로야", "그대로야") && TextFix.changed("그대로야", "그대로 야"), "바뀐 것");
+        check(TextFix.INSTRUCTIONS.contains("말투는 그대로") && TextFix.input("x").contains("<글>"), "지시");
     }
 
     /** 클립보드·이모지(준: "클립보드가 없어", "이모지 넣는것도 없어"). */

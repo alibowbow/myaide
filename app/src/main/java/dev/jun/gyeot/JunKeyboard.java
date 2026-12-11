@@ -17,6 +17,7 @@ import dev.jun.gyeot.core.ClipHistory;
 import dev.jun.gyeot.core.Hangul;
 import dev.jun.gyeot.core.ImeCursor;
 import dev.jun.gyeot.core.KeyLayout;
+import dev.jun.gyeot.core.TextFix;
 
 /**
  * 들퍼레 자판(입력기). 한글은 두벌식 조합(core/Hangul)으로 조합 중 글자를 밑줄로 보여 주고, 키 고르기는 KeyboardView가 한다.
@@ -179,6 +180,7 @@ public final class JunKeyboard extends InputMethodService implements KeyboardVie
         else sheet = letters == KeyLayout.Sheet.ENGLISH || letters == KeyLayout.Sheet.ENGLISH_SHIFT ? KeyLayout.Sheet.ENGLISH : KeyLayout.Sheet.HANGUL;
         if (sheet != KeyLayout.Sheet.SYMBOLS) letters = sheet;
         if (view != null) { view.reloadSettings(); view.closePanel(); }
+        if (!restarting) { fixCancel(); undoFrom = null; }
         if (KeyboardSettings.tracing()) KeyboardSettings.TRACE.add(System.currentTimeMillis(), secret ? "── 비밀번호 칸 · 기록 안 함" : "── 새 입력창 · " + app + " · " + sheet);
         refresh();
     }
@@ -278,6 +280,86 @@ public final class JunKeyboard extends InputMethodService implements KeyboardVie
         try { ((GyeotApp) getApplicationContext()).store().phoneLog("들퍼레 자판 · " + line + (app.isEmpty() ? "" : " · " + app)); }
         catch (RuntimeException noStore) { /* tests */ }
     }
+
+    // ── AI 문장 교정(✦) ─────────────────────────────────────────────
+    /** 고칠 글과 그 자리(입력창 전체 글에서), 고친 글. 다른 입력창으로 가거나 다시 누르면 앞의 것은 버린다. */
+    private String fixFrom, fixTo; private int fixStart = -1, fixEnd = -1, fixRun;
+    private final java.util.concurrent.atomic.AtomicReference<Runnable> fixCancel = new java.util.concurrent.atomic.AtomicReference<>();
+
+    @Override public void fixStart() {
+        if (view == null) return;
+        int run = ++fixRun; fixTo = null; undoFrom = null; stopFix();
+        if (secret) { view.fixShow(KeyboardView.FIX_ERROR, "비밀번호 칸은 읽지 않아요", null); return; }
+        InputConnection ic = getCurrentInputConnection();
+        if (ic == null) { view.fixShow(KeyboardView.FIX_ERROR, "입력창을 찾지 못했어요", null); return; }
+        finishComposing();
+        String text = null; int start = -1, end = -1;
+        android.view.inputmethod.ExtractedText et = null;
+        try { et = ic.getExtractedText(new android.view.inputmethod.ExtractedTextRequest(), 0); } catch (RuntimeException ignored) { }
+        if (et != null && et.text != null) {
+            String all = et.text.toString();
+            int a = Math.max(0, Math.min(all.length(), Math.min(et.selectionStart, et.selectionEnd))), b = Math.max(0, Math.min(all.length(), Math.max(et.selectionStart, et.selectionEnd)));
+            if (a < b) { text = all.substring(a, b); start = et.startOffset + a; end = et.startOffset + b; }
+            else { text = all; start = et.startOffset; end = et.startOffset + all.length(); }
+        } else {
+            CharSequence before = ic.getTextBeforeCursor(TextFix.MOST + 1, 0), after = ic.getTextAfterCursor(TextFix.MOST + 1, 0);
+            String b = before == null ? "" : before.toString(), f = after == null ? "" : after.toString();
+            int at = Math.max(selStart, 0);
+            text = b + f; start = at - b.length(); end = at + f.length();
+            if (start < 0) text = null;
+        }
+        if (text == null || text.isBlank()) { view.fixShow(KeyboardView.FIX_ERROR, "고칠 글이 없어요", null); return; }
+        if (text.length() > TextFix.MOST) { view.fixShow(KeyboardView.FIX_ERROR, TextFix.MOST + "자까지 고쳐요 · 부분을 골라 주세요", null); return; }
+        fixFrom = text; fixStart = start; fixEnd = end;
+        AppStore store;
+        try { store = ((GyeotApp) getApplicationContext()).store(); } catch (RuntimeException e) { view.fixShow(KeyboardView.FIX_ERROR, "AI 연결을 읽지 못했어요", null); return; }
+        if (KeyboardFix.modelName(store) == null) { view.fixShow(KeyboardView.FIX_ERROR, "메인 대화의 AI를 연결해 주세요", null); return; }
+        view.fixShow(KeyboardView.FIX_BUSY, null, null);
+        String asked = text;
+        KeyboardFix.ask(store, asked, fixCancel,
+            fixed -> {
+                if (run != fixRun || view == null) return;
+                if (!TextFix.changed(asked, fixed)) { view.fixShow(KeyboardView.FIX_SAME, null, null); return; }
+                fixTo = fixed;
+                String why = replace(fixStart, fixEnd, asked, fixed);
+                if (why != null) { view.fixShow(KeyboardView.FIX_ERROR, why, null); return; }
+                undoFrom = fixed; undoTo = asked; undoStart = fixStart; undoEnd = fixStart + fixed.length();
+                view.fixShow(KeyboardView.FIX_DONE, null, null);
+            },
+            why -> { if (run != fixRun || view == null) return; view.fixShow(KeyboardView.FIX_ERROR, why, null); });
+    }
+
+    /** 입력창의 [start, end)가 아직 was이면 to로 바꾼다. 못 하면 까닭. */
+    private String replace(int start, int end, String was, String to) {
+        InputConnection ic = getCurrentInputConnection();
+        if (ic == null) return "입력창이 닫혔어요";
+        android.view.inputmethod.ExtractedText et = null;
+        try { et = ic.getExtractedText(new android.view.inputmethod.ExtractedTextRequest(), 0); } catch (RuntimeException ignored) { }
+        if (et != null && et.text != null) {
+            int a = start - et.startOffset, b = end - et.startOffset;
+            String all = et.text.toString();
+            if (a < 0 || b > all.length() || !all.substring(a, b).equals(was)) return "그사이 글이 바뀌어 고치지 않았어요";
+        }
+        finishComposing();
+        cursor.forget();
+        ic.beginBatchEdit();
+        try { ic.setSelection(start, end); ic.commitText(to, 1); }
+        finally { ic.endBatchEdit(); }
+        return null;
+    }
+
+    private String undoFrom, undoTo; private int undoStart = -1, undoEnd = -1;
+    @Override public void fixUndo() {
+        if (view == null) return;
+        if (undoFrom == null) { view.fixShow(0, null, null); return; }
+        String why = replace(undoStart, undoEnd, undoFrom, undoTo);
+        undoFrom = null;
+        view.fixShow(why == null ? 0 : KeyboardView.FIX_ERROR, why, null);
+    }
+
+
+    @Override public void fixCancel() { ++fixRun; stopFix(); fixTo = null; fixFrom = null; if (view != null) view.fixShow(0, null, null); }
+    private void stopFix() { Runnable stop = fixCancel.getAndSet(null); if (stop != null) try { stop.run(); } catch (RuntimeException ignored) { } }
 
     private void commit(InputConnection ic, String text) { if (ic != null) { cursor.committed(text); ic.commitText(text, 1); } }
 
