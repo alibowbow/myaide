@@ -17,12 +17,12 @@ import android.view.View;
  */
 final class EdgeHandleView extends View {
     private final float density;
-    private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG), rim = new Paint(Paint.ANTI_ALIAS_FLAG), halo = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG), rim = new Paint(Paint.ANTI_ALIAS_FLAG);
     /**
      * 은은한 웜 그래파이트(준, 2026-12-11: "색상을 좀 더 고급스럽고 은은하게": 전에는 반투명 테라코타 한 색): 위아래로 살짝 밝아졌다
      * 어두워지는 그라데이션, 둘레에 얇은 샴페인 골드 선(밝은 바탕에서는 몸이, 어두운 바탕에서는 선이 보인다).
      */
-    private static final int TOP = 0xd9524c47, MID = 0xe03a3633, BOTTOM = 0xd92c2926, RIM = 0xe6d8c3a0;
+    private static final int TOP = 0xd9524c47, MID = 0xe03a3633, BOTTOM = 0xd92c2926, RIM = 0xff9a7d55;
     private float shadedFor = -1;
     private final Path path = new Path();
     private boolean right = true;
@@ -34,9 +34,7 @@ final class EdgeHandleView extends View {
         super(context);
         density = context.getResources().getDisplayMetrics().density;
         paint.setColor(color); paint.setStyle(Paint.Style.FILL); paint.setPathEffect(new CornerPathEffect(4 * density));
-        rim.setColor(RIM); rim.setStyle(Paint.Style.STROKE); rim.setStrokeWidth(Math.max(1.5f, 1.4f * density)); rim.setPathEffect(new CornerPathEffect(4 * density));
-        // 흰 바탕에서도 보이게 테두리 밑에 옅은 어두운 선(준: "흰 배경일때 조금 잘 안 보여").
-        halo.setColor(0x4d000000); halo.setStyle(Paint.Style.STROKE); halo.setStrokeWidth(Math.max(3f, 3.2f * density)); halo.setPathEffect(new CornerPathEffect(4 * density));
+        rim.setColor(RIM); rim.setStyle(Paint.Style.STROKE); rim.setStrokeWidth(Math.max(2f, 1.7f * density)); rim.setPathEffect(new CornerPathEffect(4 * density));
     }
     private float dp(float value) { return value * density; }
     void side(boolean right) { this.right = right; invalidate(); }
@@ -86,7 +84,6 @@ final class EdgeHandleView extends View {
         path.cubicTo(x(c2x, w), lerp(tipBottom + span / 3, tipBottom, k), x(c1x, w), lerp(tipBottom + 2 * span / 3, bottom - span * 0.85f, k), x(0, w), bottom);
         // 화면 가장자리 쪽 변은 닫지 않는다(그 선은 안 보이게: 준 "우변과 닿는부분 선은 없애줘").
         // 안은 투명, 테두리만(준, 2026-12-11: "음성조작바 테두리만 보이게하고 내부색상은 투명하게").
-        canvas.drawPath(path, halo);
         canvas.drawPath(path, rim);
     }
     private static float lerp(float a, float b, float t) { return a + (b - a) * t; }
