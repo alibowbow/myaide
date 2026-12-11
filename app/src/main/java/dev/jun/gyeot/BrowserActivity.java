@@ -1145,14 +1145,13 @@ public final class BrowserActivity extends Activity {
         String action = state.isBlank() ? open : state + " · " + open;
         progressAction = action; paneToggle.setTooltipText(action);
         paneToggle.setStateDescription(state); paneToggle.setSelected(paneVisible || hasAiAttention());
-        // The AI mark drawn in code (AiMark), light like the toolbar's other icons; the 확인/오류 mark in its place when needed.
-        if (attention || failed) paneToggle.setImageResource(R.drawable.ic_info);
-        else if (!(paneToggle.getDrawable() instanceof AiMark)) paneToggle.setImageDrawable(new AiMark(getResources().getDisplayMetrics().density));
-        int tint = failed ? ERROR : paneVisible || hasAiAttention() ? ACCENT : TEXT;
+        // The AI mark drawn in code (AiMark) always stays; 확인 필요 and 오류 show as a small dot on its corner, never a swapped icon.
+        if (!(paneToggle.getDrawable() instanceof AiMark)) paneToggle.setImageDrawable(new AiMark(getResources().getDisplayMetrics().density));
+        int tint = paneVisible || hasAiAttention() ? ACCENT : TEXT;
         paneToggle.setImageTintList(android.content.res.ColorStateList.valueOf(tint));
         // No disc behind it: open is told by its color alone, as the toolbar's other icons.
         paneToggle.setBackground(null);
-        if (paneToggle instanceof BrowserProgressUi.Indicator indicator) indicator.running(running);
+        if (paneToggle instanceof BrowserProgressUi.Indicator indicator) { indicator.running(running); indicator.badge(failed ? ERROR : attention ? WARNING : 0); }
         refreshProgressUiTimes();
     }
     private void refreshProgressUiTimes() {
