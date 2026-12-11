@@ -1,0 +1,184 @@
+package dev.jun.gyeot.core;
+
+import java.util.ArrayList;
+import java.util.List;
+
+/**
+ * 들퍼레 자판 (core/Hangul, KeyLayout, KeyTouch; 준, 2026-12-11: "이 자판 쓰는데 오타가 어마어마"): 두벌식 조합(모든 11,172자를
+ * 자판 순서대로 쳐서 그 글자, 받침 넘기기, 겹받침·겹모음, 자모 하나씩 지우기), 배치(폰·펼친 폴드에서 칸이 겹치지 않고, 나눔은
+ * 자음이 왼쪽·모음이 오른쪽, 가운데 틈은 아무 키도 아님), 손가락 고르기(키 가운데는 그 키, ㄱ 다음 경계는 모음, 같은 키 되풀이는
+ * 그대로, 손버릇 배우기).
+ */
+public final class KeyboardRegression {
+    private static int checks;
+
+    public static void main(String[] args) {
+        composing();
+        everySyllable();
+        layouts();
+        touches();
+        System.out.println("Keyboard regression checks passed: " + checks);
+    }
+
+    private static void check(boolean ok, String what) { checks++; if (!ok) throw new AssertionError(what); }
+    private static void same(String expected, String actual, String what) { check(expected.equals(actual), what + ": expected " + expected + " but was " + actual); }
+
+    private static void composing() {
+        same("가", Hangul.typeAll("ㄱㅏ"), "ㄱㅏ");
+        same("한글", Hangul.typeAll("ㅎㅏㄴㄱㅡㄹ"), "한글");
+        same("안녕", Hangul.typeAll("ㅇㅏㄴㄴㅕㅇ"), "안녕");
+        same("있어", Hangul.typeAll("ㅇㅣㅆㅇㅓ"), "있어: ㅆ 받침");
+        same("값", Hangul.typeAll("ㄱㅏㅂㅅ"), "겹받침");
+        same("값이", Hangul.typeAll("ㄱㅏㅂㅅㅇㅣ"), "겹받침 뒤 ㅇ");
+        same("갑사", Hangul.typeAll("ㄱㅏㅂㅅㅏ"), "겹받침의 뒤쪽이 다음 초성");
+        same("가바", Hangul.typeAll("ㄱㅏㅂㅏ"), "받침이 다음 초성");
+        same("닭이", Hangul.typeAll("ㄷㅏㄹㄱㅇㅣ"), "닭이");
+        same("달가", Hangul.typeAll("ㄷㅏㄹㄱㅏ"), "ㄺ + ㅏ");
+        same("와", Hangul.typeAll("ㅇㅗㅏ"), "겹모음 ㅘ");
+        same("원", Hangul.typeAll("ㅇㅜㅓㄴ"), "겹모음 ㅝ");
+        same("의", Hangul.typeAll("ㅇㅡㅣ"), "겹모음 ㅢ");
+        same("왜", Hangul.typeAll("ㅇㅗㅐ"), "겹모음 ㅙ");
+        same("깍두기", Hangul.typeAll("ㄲㅏㄱㄷㅜㄱㅣ"), "깍두기");
+        same("깍뚜기", Hangul.typeAll("ㄲㅏㄱㄸㅜㄱㅣ"), "ㄸ은 받침이 안 됨");
+        same("ㅋㅋㅋ", Hangul.typeAll("ㅋㅋㅋ"), "자음만");
+        same("ㅠㅠ", Hangul.typeAll("ㅠㅠ"), "모음만");
+        same("ㅘ", Hangul.typeAll("ㅗㅏ"), "모음만 겹모음");
+        same("ㅏㄱ", Hangul.typeAll("ㅏㄱ"), "모음 뒤 자음");
+        same("가.ㄴ", Hangul.typeAll("ㄱㅏ.ㄴ"), "기호는 조합을 끝냄");
+        same("갑", Hangul.typeAll("ㄱㅏㅂㅅ⌫"), "지우기: 겹받침 → 받침");
+        same("가", Hangul.typeAll("ㄱㅏㅂㅅ⌫⌫"), "지우기 두 번");
+        same("ㄱ", Hangul.typeAll("ㄱㅏ⌫"), "지우기: 가 → ㄱ");
+        same("", Hangul.typeAll("ㄱㅏ⌫⌫"), "지우기: 다 지움");
+        same("고", Hangul.typeAll("ㄱㅗㅏ⌫"), "지우기: 과 → 고");
+        same("가ㄴ", Hangul.typeAll("ㄱㅏㄴㅏ⌫"), "지우기: 가나 → 가ㄴ");
+        same("", Hangul.typeAll("ㄱㅏ⌫⌫⌫"), "지울 게 없으면 앞 글자(입력창)");
+        Hangul h = new Hangul();
+        check(h.expects() == Hangul.Expect.EITHER, "빈 상태는 고치지 않음");
+        h.type('ㄱ'); check(h.expects() == Hangul.Expect.VOWEL, "ㄱ 다음은 모음");
+        h.type('ㅏ'); check(h.expects() == Hangul.Expect.EITHER, "가 다음은 아무거나");
+        h.type('ㄴ'); check(h.expects() == Hangul.Expect.EITHER, "간 다음은 아무거나");
+        h.finish(); same("간", h.takeCommitted(), "끝내기"); check(!h.isComposing(), "끝낸 뒤 비어 있음");
+    }
+
+    /** 모든 한글 음절을 두벌식 자판 순서(겹모음·겹받침은 두 키)로 치면 그 글자, 뒤에 'ㅇㅏ'를 치면 그 글자 + 아. */
+    private static void everySyllable() {
+        String[] jungKeys = {"ㅏ", "ㅐ", "ㅑ", "ㅒ", "ㅓ", "ㅔ", "ㅕ", "ㅖ", "ㅗ", "ㅗㅏ", "ㅗㅐ", "ㅗㅣ", "ㅛ", "ㅜ", "ㅜㅓ", "ㅜㅔ", "ㅜㅣ", "ㅠ", "ㅡ", "ㅡㅣ", "ㅣ"};
+        String[] jongKeys = {"", "ㄱ", "ㄲ", "ㄱㅅ", "ㄴ", "ㄴㅈ", "ㄴㅎ", "ㄷ", "ㄹ", "ㄹㄱ", "ㄹㅁ", "ㄹㅂ", "ㄹㅅ", "ㄹㅌ", "ㄹㅍ", "ㄹㅎ", "ㅁ", "ㅂ", "ㅂㅅ", "ㅅ", "ㅆ", "ㅇ", "ㅈ", "ㅊ", "ㅋ", "ㅌ", "ㅍ", "ㅎ"};
+        int n = 0;
+        for (int l = 0; l < 19; l++) for (int v = 0; v < 21; v++) for (int t = 0; t < 28; t++) {
+            String syllable = String.valueOf((char) (0xAC00 + (l * 21 + v) * 28 + t));
+            String keys = Hangul.CHO.charAt(l) + jungKeys[v] + jongKeys[t];
+            same(syllable, Hangul.typeAll(keys), "음절 " + keys);
+            same(syllable + "아", Hangul.typeAll(keys + "ㅇㅏ"), "음절 + 아 " + keys);
+            n++;
+        }
+        check(n == 11172, "11,172자");
+    }
+
+    static final float PHONE_W = 412 * 2.625f, FOLD_W = 884 * 2.625f, D = 2.625f;
+
+    private static List<KeyLayout.Key> placed(KeyLayout.Sheet sheet, KeyLayout.Mode mode, float width, float scale) {
+        List<KeyLayout.Key> keys = KeyLayout.keys(sheet, mode == KeyLayout.Mode.SPLIT);
+        KeyLayout.place(keys, mode, width, 40 * D, D, scale);
+        return keys;
+    }
+
+    private static void layouts() {
+        check(!KeyLayout.splitFits(PHONE_W, D, 1), "폰 화면에는 나눔이 안 들어감");
+        check(KeyLayout.splitFits(FOLD_W, D, 1), "펼친 폴드에는 나눔");
+        check(KeyLayout.splitFits(FOLD_W, D, 1.1f), "펼친 폴드에는 크게도 나눔");
+        for (KeyLayout.Sheet sheet : KeyLayout.Sheet.values()) for (KeyLayout.Mode mode : KeyLayout.Mode.values()) for (float width : new float[]{PHONE_W, FOLD_W}) {
+            if (mode == KeyLayout.Mode.SPLIT && !KeyLayout.splitFits(width, D, 1)) continue;
+            List<KeyLayout.Key> keys = placed(sheet, mode, width, 1);
+            String where = sheet + " " + mode + " " + (int) width;
+            check(keys.size() >= 37, where + ": 키 수 " + keys.size());
+            for (KeyLayout.Key a : keys) {
+                check(a.left >= 0 && a.right <= width + 0.5f, where + ": 화면 안 " + a);
+                check(a.right - a.left >= 30 * D, where + ": 너무 좁은 키 " + a);
+                check(a.drawLeft >= a.left - 0.5f && a.drawRight <= a.right + 0.5f, where + ": 보이는 키는 누르는 칸 안 " + a);
+                float unitPx = mode == KeyLayout.Mode.WIDE ? (width - 12 * D) / 10f : KeyLayout.unit(mode, width, D, 1);
+                check(Math.abs((a.drawRight - a.drawLeft) - (float) a.unitW * unitPx) < 1, where + ": 보이는 키 폭은 단위 그대로 " + a);
+                for (KeyLayout.Key b : keys) if (a != b) {
+                    boolean overlap = a.left < b.right - 0.5f && b.left < a.right - 0.5f && a.top < b.bottom - 0.5f && b.top < a.bottom - 0.5f;
+                    check(!overlap, where + ": 겹침 " + a + " " + b);
+                }
+            }
+            if (mode == KeyLayout.Mode.SPLIT) {
+                float leftEnd = 0, rightStart = Float.MAX_VALUE, u = KeyLayout.unit(mode, width, D, 1);
+                for (KeyLayout.Key k : keys) if (k.side == 0) leftEnd = Math.max(leftEnd, k.right); else rightStart = Math.min(rightStart, k.left);
+                check(rightStart - leftEnd >= u * 0.9f, where + ": 나눔의 가운데 틈 " + (rightStart - leftEnd));
+                check(u >= 44 * D * 0.99f && u <= 60 * D * 1.01f, where + ": 엄지에 맞는 키 폭 " + u / D + "dp");
+                if (sheet == KeyLayout.Sheet.HANGUL || sheet == KeyLayout.Sheet.HANGUL_SHIFT)
+                    for (KeyLayout.Key k : keys) {
+                        if (KeyTouch.isConsonant(k)) check(k.side == 0, where + ": 자음은 왼손 " + k);
+                        if (KeyTouch.isVowel(k)) check(k.side == 1, where + ": 모음은 오른손 " + k);
+                    }
+                int spaces = 0, deletes = 0;
+                for (KeyLayout.Key k : keys) { if (k.code.equals(KeyLayout.SPACE)) spaces++; if (k.code.equals(KeyLayout.DEL)) deletes++; }
+                check(spaces == 2 && deletes == 1, where + ": 띄어쓰기는 양손, 지우기는 오른손");
+            }
+            if (mode == KeyLayout.Mode.CENTER) check(KeyLayout.unit(mode, width, D, 1) <= 44 * D + 0.5f, where + ": 가운데는 좁게");
+        }
+        // 펼친 폴드의 넓게는 삼성 자판처럼 키가 넓고(오타의 원인), 나눔은 키가 그보다 좁고 엄지 밑에 모인다.
+        float wide = KeyLayout.unit(KeyLayout.Mode.WIDE, FOLD_W, D, 1), split = KeyLayout.unit(KeyLayout.Mode.SPLIT, FOLD_W, D, 1);
+        check(split < wide * 0.75f, "나눔의 키는 넓게보다 좁다: " + split / D + " < " + wide / D);
+    }
+
+    private static KeyLayout.Key key(List<KeyLayout.Key> keys, String code) {
+        for (KeyLayout.Key k : keys) if (k.code.equals(code)) return k;
+        throw new AssertionError("no key " + code);
+    }
+
+    private static void touches() {
+        for (KeyLayout.Sheet sheet : KeyLayout.Sheet.values()) for (KeyLayout.Mode mode : KeyLayout.Mode.values()) for (float width : new float[]{PHONE_W, FOLD_W}) {
+            if (mode == KeyLayout.Mode.SPLIT && !KeyLayout.splitFits(width, D, 1)) continue;
+            List<KeyLayout.Key> keys = placed(sheet, mode, width, 1);
+            KeyTouch touch = new KeyTouch();
+            for (KeyLayout.Key k : keys) {
+                check(touch.resolve(keys, k.centerX(), k.centerY(), Hangul.Expect.EITHER, null) == k, sheet + " " + mode + ": 가운데를 누르면 그 키 " + k);
+                check(touch.resolve(keys, k.centerX(), k.centerY(), Hangul.Expect.VOWEL, null) == k, sheet + " " + mode + ": 가운데는 고치지 않음 " + k);
+            }
+        }
+        List<KeyLayout.Key> split = placed(KeyLayout.Sheet.HANGUL, KeyLayout.Mode.SPLIT, FOLD_W, 1);
+        KeyTouch touch = new KeyTouch();
+        float y = key(split, "ㅅ").centerY();
+        check(touch.resolve(split, FOLD_W / 2, y, Hangul.Expect.EITHER, null) == null, "나눔의 가운데 틈은 아무 키도 아님");
+        KeyLayout.Key gLeft = key(split, "ㅂ");
+        check(touch.resolve(split, 1, gLeft.centerY(), Hangul.Expect.EITHER, null) == gLeft, "화면 왼쪽 끝은 ㅂ");
+
+        List<KeyLayout.Key> wide = placed(KeyLayout.Sheet.HANGUL, KeyLayout.Mode.WIDE, PHONE_W, 1);
+        KeyLayout.Key s = key(wide, "ㅅ"), yo = key(wide, "ㅛ"), h = key(wide, "ㅎ"), o = key(wide, "ㅗ"), m = key(wide, "ㅁ"), i = key(wide, "ㅣ");
+        float w = s.right - s.left, nearBorder = s.right - 0.1f * w, inside = s.right - 0.4f * w;
+        check(touch.resolve(wide, nearBorder, s.centerY(), Hangul.Expect.VOWEL, null) == yo, "ㄱ 다음 ㅅ|ㅛ 경계는 ㅛ");
+        check(touch.resolve(wide, nearBorder, s.centerY(), Hangul.Expect.EITHER, null) == s, "기대가 없으면 고치지 않음");
+        check(touch.resolve(wide, nearBorder, s.centerY(), Hangul.Expect.VOWEL, s) == s, "같은 키 되풀이(ㅅㅅ)는 그대로");
+        check(touch.resolve(wide, inside, s.centerY(), Hangul.Expect.VOWEL, null) == s, "경계에서 먼 ㅅ은 ㅅ");
+        check(touch.resolve(wide, h.right - 0.1f * w, h.centerY(), Hangul.Expect.VOWEL, null) == o, "ㄱ 다음 ㅎ|ㅗ 경계는 ㅗ");
+        check(touch.resolve(wide, o.left + 0.1f * w, o.centerY(), Hangul.Expect.VOWEL, null) == o, "모음은 그대로");
+        check(touch.resolve(wide, o.left + 0.1f * w, o.centerY(), Hangul.Expect.EITHER, null) == o, "모음은 그대로(아무거나)");
+        check(touch.corrected == 2, "고친 횟수 " + touch.corrected);
+        check(touch.resolve(wide, m.left - 0.4f * w, m.centerY(), Hangul.Expect.EITHER, null) == m, "ㅁ 왼쪽의 빈 반 키도 ㅁ");
+        check(touch.resolve(wide, i.right + 0.4f * w, i.centerY(), Hangul.Expect.EITHER, null) == i, "ㅣ 오른쪽의 빈 반 키도 ㅣ");
+
+        // 손버릇: 늘 키 가운데보다 25% 아래를 누르면 그만큼 옮겨서 읽어, 윗줄 키의 아래 끝을 지나 아랫줄 위를 눌러도 윗줄 키.
+        KeyTouch habit = new KeyTouch();
+        List<KeyLayout.Key> letters = new ArrayList<>();
+        for (KeyLayout.Key k : wide) if (k.letter() && !Character.isDigit(k.code.charAt(0))) letters.add(k);
+        for (int round = 0; round < 300; round++) {
+            KeyLayout.Key k = letters.get(round % letters.size());
+            float ty = k.centerY() + 0.25f * (k.bottom - k.top);
+            KeyLayout.Key got = habit.resolve(wide, k.centerX(), ty, Hangul.Expect.EITHER, null);
+            check(got == k, "손버릇 배우는 중 " + k + " → " + got);
+            habit.learn(got, k.centerX(), ty, wide);
+        }
+        check(habit.dy[0] > 0.2f && habit.dy[0] <= 0.3f, "아래로 누르는 손버릇을 배움 " + habit.dy[0]);
+        KeyLayout.Key d = key(wide, "ㄷ"), below = key(wide, "ㅇ");
+        float lowTouch = d.bottom + 0.1f * (d.bottom - d.top), dx = d.left + 0.7f * (d.right - d.left);
+        check(new KeyTouch().resolve(wide, dx, lowTouch, Hangul.Expect.EITHER, null) == below, "배우기 전에는 아랫줄 ㅇ");
+        check(habit.resolve(wide, dx, lowTouch, Hangul.Expect.EITHER, null) == d, "배운 뒤 ㄷ 아래 끝을 지난 손가락은 ㄷ");
+        habit.learn(key(wide, KeyLayout.SPACE), 0, 0, wide);
+        check(habit.dy[0] > 0.2f, "기능 키는 배우지 않음");
+        for (int round = 0; round < 2000; round++) habit.learn(d, d.centerX(), d.centerY() + 0.29f * (d.bottom - d.top), wide);
+        check(habit.dy[0] <= 0.3f, "손버릇은 키 높이의 30%까지만 " + habit.dy[0]);
+    }
+}

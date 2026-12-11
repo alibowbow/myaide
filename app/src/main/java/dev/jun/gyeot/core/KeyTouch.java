@@ -1,0 +1,90 @@
+package dev.jun.gyeot.core;
+
+import java.util.List;
+
+/**
+ * 들퍼레 자판에서 손가락이 닿은 자리 → 키 (오타를 줄이는 곳). 세 가지를 한다:
+ * <ol>
+ *   <li>가장 가까운 키: 누르는 칸은 틈 없이 이어져 있고, 칸 밖(나눔의 가운데 틈, 자판 가장자리)도 반 키 폭 안이면 가장 가까운
+ *   키가 눌린다. 그보다 멀면 아무것도 누르지 않는다(나눔의 빈 가운데).</li>
+ *   <li>두벌식이 기대하는 쪽: 초성만 있는 글자(ㄱ) 다음은 거의 늘 모음이라, 자음과 모음이 맞닿은 경계(ㅅ|ㅛ, ㅎ|ㅗ, ㅍ|ㅠ와 위아래
+ *   줄) 가까이의 자음에 닿으면 모음으로 읽는다. 경계에서 키 폭의 {@link #SLOP} 안일 때만이고, 방금 누른 키를 다시 누른 것(ㅎㅎ,
+ *   ㅋㅋ)은 바꾸지 않는다. 반대쪽(새 글자는 자음)은 고치지 않는다: ㅠㅠ·ㅜㅜ가 퓨가 된다.</li>
+ *   <li>손버릇: 준이 키 가운데보다 늘 아래(또는 옆)를 누르면, 확실히 한 키 안을 누른 손가락들의 평균 어긋남을 쪽(왼손·오른손)마다
+ *   천천히 배워 그만큼 옮겨서 읽는다(최대 키 높이의 30%·폭의 25%).</li>
+ * </ol>
+ * 안드로이드와 무관한 순수 자바(tools/KeyboardRegression.java).
+ */
+public final class KeyTouch {
+    /** 경계에서 키 폭의 이만큼 안에 닿았을 때만 두벌식이 기대하는 쪽으로 고친다. */
+    public static final float SLOP = 0.22f;
+    /** 칸 밖으로 이만큼(키 폭 비율)까지는 가장 가까운 키로 본다. */
+    public static final float REACH = 0.5f;
+    /** 손버릇을 배우는 빠르기(새 손가락 하나의 몫). */
+    static final float LEARN = 0.04f;
+
+    /** 쪽(0 왼쪽·한 덩어리, 1 오른쪽)마다 배운 어긋남(키 폭·높이 비율). 저장·복원은 자판 서비스가 한다. */
+    public final float[] dx = new float[2], dy = new float[2];
+    /** 고침이 일어난 횟수(시험·기록용). */
+    public int corrected;
+
+    /** 손가락이 닿은 자리의 키. 아무 키도 가깝지 않으면 null. previous는 방금 누른 키(없으면 null). */
+    public KeyLayout.Key resolve(List<KeyLayout.Key> keys, float x, float y, Hangul.Expect expect, KeyLayout.Key previous) {
+        if (keys.isEmpty()) return null;
+        KeyLayout.Key raw = nearest(keys, x, y);
+        if (raw == null) return null;
+        float w = raw.right - raw.left, h = raw.bottom - raw.top;
+        // 손버릇만큼 옮겨서 다시 읽는다.
+        float sx = x - dx[raw.side] * unitWidth(keys), sy = y - dy[raw.side] * h;
+        KeyLayout.Key best = nearest(keys, sx, sy);
+        if (best == null) return null;
+        if (expect == Hangul.Expect.VOWEL && isConsonant(best) && (previous == null || !previous.code.equals(best.code))) {
+            {
+                KeyLayout.Key other = null; float otherD = Float.MAX_VALUE, slop = SLOP * unitWidth(keys);
+                for (KeyLayout.Key k : keys) {
+                    if (k == best || !isVowel(k)) continue;
+                    float d = distance(k, sx, sy);
+                    if (d < otherD) { otherD = d; other = k; }
+                }
+                if (other != null && otherD <= slop) { corrected++; return other; }
+            }
+        }
+        return best;
+    }
+
+    /** 확실히 한 키 안(가운데 60%)을 누른 손가락으로 손버릇을 배운다. 지우기 바로 앞의 손가락은 배우지 않는다(자판이 부르지 않음). */
+    public void learn(KeyLayout.Key key, float x, float y, List<KeyLayout.Key> keys) {
+        if (key == null || key.function()) return;
+        float u = unitWidth(keys), h = key.bottom - key.top;
+        float ox = (x - key.centerX()) / u, oy = (y - key.centerY()) / h;
+        if (Math.abs(ox) > 0.3f || Math.abs(oy) > 0.3f) return;
+        dx[key.side] = clamp(dx[key.side] + (ox - dx[key.side]) * LEARN, 0.25f);
+        dy[key.side] = clamp(dy[key.side] + (oy - dy[key.side]) * LEARN, 0.3f);
+    }
+
+    private static float clamp(float v, float limit) { return Math.max(-limit, Math.min(limit, v)); }
+
+    static boolean isVowel(KeyLayout.Key k) { return k.code.length() == 1 && Hangul.isVowel(k.code.charAt(0)); }
+    static boolean isConsonant(KeyLayout.Key k) { return k.code.length() == 1 && Hangul.isConsonant(k.code.charAt(0)); }
+
+    /** 글자 키 하나의 폭(가장 좁은 글자 키). */
+    static float unitWidth(List<KeyLayout.Key> keys) {
+        float u = Float.MAX_VALUE;
+        for (KeyLayout.Key k : keys) if (k.row == 1) u = Math.min(u, (float) ((k.right - k.left) / k.unitW));
+        return u == Float.MAX_VALUE ? 1 : u;
+    }
+
+    static KeyLayout.Key nearest(List<KeyLayout.Key> keys, float x, float y) {
+        KeyLayout.Key best = null; float bestD = Float.MAX_VALUE;
+        for (KeyLayout.Key k : keys) { float d = distance(k, x, y); if (d < bestD) { bestD = d; best = k; } }
+        if (best == null) return null;
+        return bestD <= REACH * unitWidth(keys) ? best : null;
+    }
+
+    /** 칸까지의 거리(칸 안이면 0). */
+    static float distance(KeyLayout.Key k, float x, float y) {
+        float ddx = x < k.left ? k.left - x : x > k.right ? x - k.right : 0;
+        float ddy = y < k.top ? k.top - y : y > k.bottom ? y - k.bottom : 0;
+        return (float) Math.hypot(ddx, ddy);
+    }
+}

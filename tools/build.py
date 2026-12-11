@@ -722,6 +722,13 @@ if __name__ == '__main__':
     habits.mkdir(parents=True, exist_ok=True)
     javac(['-encoding', 'UTF-8', '-d', habits, '-cp', jars[-1], '-sourcepath', ROOT / 'app/src/main/java', ROOT / 'tools/HabitsRegression.java'])
     run(['java', '-ea', '-Dstdout.encoding=UTF-8', '-cp', os.pathsep.join(map(str, (habits, jars[-1]))), 'dev.jun.gyeot.core.HabitsRegression'])
+    # 들퍼레 자판 (core/Hangul, KeyLayout, KeyTouch): every syllable typed and erased jamo by jamo, the layouts (나눔 on the
+    # unfolded Fold: consonants left, vowels right), a touch in a gap lands on the nearest key, ㄱ then a border reads a vowel,
+    # the learned habit moves taps toward where the thumb really lands.
+    keyboard = BUILD / 'keyboard-checks'
+    keyboard.mkdir(parents=True, exist_ok=True)
+    javac(['-encoding', 'UTF-8', '-d', keyboard, '-sourcepath', ROOT / 'app/src/main/java', ROOT / 'tools/KeyboardRegression.java'])
+    run(['java', '-ea', '-Dstdout.encoding=UTF-8', '-cp', str(keyboard), 'dev.jun.gyeot.core.KeyboardRegression'])
     # 오늘의 제안 (core/Proactive): a day already over never comes back (the 모임 two weeks gone, dated or not, 다음 주 토요일
     # said back then, named by one word), a date's year from when it was said (a plan saved months ahead still ahead, a memory's
     # date from when it came in), one date read alike in the chat, a card and the note (which keeps the year), a time today gone

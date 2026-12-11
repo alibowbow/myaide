@@ -217,9 +217,10 @@ public class SettingsTourTests {
         // with its state, and nothing else may grow it); the fold's two columns fit 2.2. 디시전 (2026-12-10, 준: "디시전화면이란건
         // 숨겨놨는지 못 찾겠어": it was a page inside 음성 대화 · 조작) is the one row added to AI 활용 since: 3.14 and 2.27. API 맵
         // (2026-12-10, 준: "api들이 다 어떻게 설정되고 쓰이고 있는지를 한 눈에 볼 수 있고 수정할 수 있는 api맵") the next: 3.22 and 2.37.
+        // 들퍼레 자판 (2026-12-11, 준: "내 휴대폰에서 쓰는 자판은 오타가 너무 많이 나") is the one row added to 휴대폰 since: one row more.
         MainActivity a = open(""); ScrollView scroll = ReflectionHelpers.getField(a, "scroll");
         float screens = scroll.getChildAt(0).getHeight() / (float) scroll.getHeight();
-        assertTrue("the home is " + screens + " screens tall (" + size + ")", screens <= (size.equals("fold") ? 2.38f : 3.23f));
+        assertTrue("the home is " + screens + " screens tall (" + size + ")", screens <= (size.equals("fold") ? 2.46f : 3.31f));
         a.finish();
     }
     @Test @Config(qualifiers = "w411dp-h891dp-xhdpi") public void theHomeListsEveryPageOnceOnThePhone() throws Exception { homeRows("phone"); }

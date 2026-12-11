@@ -1932,6 +1932,7 @@ public final class MainActivity extends Activity {
             case "phone" -> pagePhone();
             case "persona" -> pagePersona();
             case "routines" -> add(new RoutinesUi(this, ui, store, () -> showTab(2)).page(), 0);
+            case KeyboardSettings.PAGE -> pageKeyboard();
             case "memory" -> pageMemory();
             case "briefing" -> pageBriefing();
             case "screens" -> pageScreens();
@@ -2002,7 +2003,7 @@ public final class MainActivity extends Activity {
     }
     /** Every settings page id; anything else opens the list. */
     private static final java.util.Set<String> SETTINGS_PAGES = java.util.Set.of("", "key", "chatgpt", MainActivity.OPENAI_API_PAGE, "grok", "nim", "groq", "typecast", "elevenlabs", "liquid", "openrouter", DecisionCenterUi.PAGE, ApiMapUi.PAGE, "antigravity", "claude", "ai", "connectors", "voice",
-        "quick", "control", "interpret", "phone", "look", "persona", "routines", "memory", "briefing", "background", "update", "usage", "calendar", "wake", "about", "github", "drive", "gmail", "memories", "backup", "screens");
+        "quick", "control", "interpret", "phone", "look", "persona", "routines", KeyboardSettings.PAGE, "memory", "briefing", "background", "update", "usage", "calendar", "wake", "about", "github", "drive", "gmail", "memories", "backup", "screens");
     /**
      * A page that now lives inside another one (준: "설정메뉴들 정리 좀 해줘 / 흩어진 메뉴 / 중복되는 메뉴 통합"): the page it
      * moved to and the section it is there, or null. 화면 보기 was one switch on a page of its own, 다른 앱 쓰는 동안 one switch
@@ -2032,7 +2033,7 @@ public final class MainActivity extends Activity {
             case "github" -> "GitHub"; case "drive" -> "Google Drive"; case "gmail" -> "Gmail"; case "memories" -> "기억한 것";
             case "nim" -> "NVIDIA NIM"; case "groq" -> "Groq"; case "typecast" -> "타입캐스트"; case "elevenlabs" -> "ElevenLabs"; case "liquid" -> "Liquid AI"; case "openrouter" -> "OpenRouter"; case DecisionCenterUi.PAGE -> "디시전"; case ApiMapUi.PAGE -> "API 맵"; case "antigravity" -> "Antigravity (Gemini)";
             case "key" -> "Gemini"; case "chatgpt" -> "ChatGPT"; case OPENAI_API_PAGE -> "OpenAI API"; case "claude" -> "Claude"; case "ai" -> "AI 역할"; case "connectors" -> "커넥터"; case "voice" -> "음성 대화 · 조작"; case "interpret" -> "통역 · 받아쓰기";
-            case "quick" -> "바로 부르기"; case "control" -> "음성조작 모드"; case "phone" -> "폰 조작"; case "look" -> "화면 보기"; case "persona" -> "나에 대해"; case "routines" -> "한마디 루틴"; case "memory" -> "기억"; case "briefing" -> "먼저 챙기기"; case "screens" -> "화면별 설정";
+            case "quick" -> "바로 부르기"; case "control" -> "음성조작 모드"; case "phone" -> "폰 조작"; case "look" -> "화면 보기"; case "persona" -> "나에 대해"; case "routines" -> "한마디 루틴"; case KeyboardSettings.PAGE -> "들퍼레 자판"; case "memory" -> "기억"; case "briefing" -> "먼저 챙기기"; case "screens" -> "화면별 설정";
             case "background" -> "다른 앱 쓰는 동안"; case "backup" -> "백업 · 복원"; case "update" -> "업데이트"; case "usage" -> "사용량 · 남은 한도"; case "calendar" -> "휴대폰 캘린더"; case "wake" -> "차에서 호출어"; default -> "정보";
         };
     }
@@ -4650,6 +4651,8 @@ public final class MainActivity extends Activity {
         int macros = MacroBook.list(this).size();
         settingsRow(phone, "routines", "한마디 루틴", (routines.isEmpty() ? (macros == 0 ? "아직 없어요 · 여러 일을 한마디로 · 매크로" : "") : routines)
             + (macros == 0 ? "" : (routines.isEmpty() ? "" : " · ") + "매크로 " + macros + "개"), null);
+        settingsRow(phone, KeyboardSettings.PAGE, "들퍼레 자판", KeyboardSettings.chosen(this) ? "쓰는 중 · " + KeyboardSettings.MODE_LABELS[KeyboardSettings.modeIndex(this)]
+            : KeyboardSettings.enabled(this) ? "켜짐 · 아직 고르지 않았어요" : "꺼짐 · 오타 덜 나는 두벌식", null);
         ui.add(right, phone, 0);
         ui.add(right, ui.sectionHeader("나에게 맞추기"), 0);
         LinearLayout personal = ui.group();
@@ -4714,6 +4717,7 @@ public final class MainActivity extends Activity {
             case "look" -> new int[]{R.drawable.ic_eye, Ui.INDIGO};
             case "persona" -> new int[]{R.drawable.ic_person, Ui.PINK};
             case "routines" -> new int[]{R.drawable.ic_bolt, Ui.MINT};
+            case KeyboardSettings.PAGE -> new int[]{R.drawable.ic_text, Ui.INDIGO};
             case "memory", "memories" -> new int[]{R.drawable.ic_bulb, Ui.ORANGE};
             case "briefing" -> new int[]{R.drawable.ic_calendar, Ui.GREEN};
             case "screens" -> new int[]{R.drawable.ic_layers, Ui.INDIGO};
@@ -6197,6 +6201,39 @@ public final class MainActivity extends Activity {
      * 설정 → 나에 대해 (page "persona"): one field, saved as it is typed, with its length. It goes to 음성 비서, 메인 대화 and
      * 작업창, never to the AI browser; the voice's 말투 and the memory are a tap away.
      */
+    /**
+     * 들퍼레 자판 (JunKeyboard): 켜기(Android 설정)와 고르기(자판 고르기 창)는 준이 한다. 넓은 화면의 배치, 크기, 진동, 시험 칸,
+     * 배운 손버릇. 키 고르기(가까운 키, ㄱ 다음 경계는 모음, 손버릇)는 core/KeyTouch, 배치는 core/KeyLayout.
+     */
+    private void pageKeyboard() {
+        boolean enabled = KeyboardSettings.enabled(this), chosen = KeyboardSettings.chosen(this);
+        LinearLayout state = ui.group();
+        ui.addRow(state, ui.listRow(R.drawable.ic_text, Ui.INDIGO, "자판 켜기", enabled ? "켜져 있어요" : "Android 설정에서 들퍼레 자판을 켜요", enabled ? ui.badge("켜짐", Ui.GREEN) : ui.chevron(),
+            () -> { try { startActivity(new Intent(android.provider.Settings.ACTION_INPUT_METHOD_SETTINGS)); } catch (RuntimeException e) { android.widget.Toast.makeText(this, "자판 설정을 열지 못했어요", android.widget.Toast.LENGTH_SHORT).show(); } }), true);
+        ui.addRow(state, ui.listRow(R.drawable.ic_key, Ui.BLUE, "들퍼레 자판으로 바꾸기", chosen ? "지금 쓰는 자판이에요" : enabled ? "자판 고르기 창에서 골라요" : "먼저 위에서 켜 주세요", chosen ? ui.badge("쓰는 중", Ui.GREEN) : ui.chevron(),
+            () -> { android.view.inputmethod.InputMethodManager imm = getSystemService(android.view.inputmethod.InputMethodManager.class); if (imm != null) imm.showInputMethodPicker(); }), true);
+        add(state, 0);
+        add(ui.sectionHeader("모양"), 0);
+        LinearLayout look = ui.group();
+        ui.addRow(look, ui.choiceRow("넓은 화면 배치", "펼친 폴드 · 가로 화면", "폰을 접었을 때는 늘 화면 가득이에요", KeyboardSettings.MODE_LABELS, KeyboardSettings.modeIndex(this),
+            i -> KeyboardSettings.setMode(this, i)), false);
+        ui.addRow(look, ui.choiceRow("키 크기", "키 크기", null, KeyboardSettings.SCALE_LABELS, KeyboardSettings.scaleIndex(this),
+            i -> KeyboardSettings.setScale(this, i)), false);
+        ui.addRow(look, ui.switchRow("누를 때 진동", "키마다 짧게", KeyboardSettings.haptic(this), on -> KeyboardSettings.setHaptic(this, on)), false);
+        add(look, 0);
+        add(ui.sectionHeader("써 보기"), 0);
+        LinearLayout tryIt = ui.card();
+        tryIt.addView(ui.input("여기에 쳐 보세요", 3, 400));
+        add(tryIt, 0);
+        add(ui.sectionHeader("손버릇"), 0);
+        LinearLayout habit = ui.group();
+        ui.addRow(habit, ui.listRow(0, 0, "배운 손버릇", KeyboardSettings.habitLine(this), null, null), false);
+        ui.addRow(habit, ui.dangerRow("손버릇 지우기", "처음부터 다시 배워요", () -> { KeyboardSettings.clearHabit(this); showTab(2); }), false);
+        add(habit, 0);
+        add(ui.footer("넓은 화면에서는 자음은 왼손, 모음은 오른손 쪽으로 나눠 엄지로 쳐요. 키 사이 틈을 눌러도 가장 가까운 키가 들어가고, "
+            + "ㄱ처럼 자음만 쳤을 때 자음·모음 경계를 누르면 모음으로 읽어요. 지우지 않은 글자마다 손가락이 키 가운데에서 얼마나 비켜 누르는지 배워 맞춰요. "
+            + "쓴 글은 어디에도 보내지 않고, 손버릇 숫자만 이 폰에 남아요."), 16);
+    }
     private void pagePersona() {
         LinearLayout persona = ui.card();
         persona.addView(ui.label("호칭, 하는 일, 원하는 답변 방식을 적어 두면 음성 비서·메인 대화·작업창이 참고해요.", 13, MUTED));
