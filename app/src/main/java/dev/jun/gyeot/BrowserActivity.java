@@ -355,8 +355,11 @@ public final class BrowserActivity extends Activity {
         LinearLayout.LayoutParams ap = new LinearLayout.LayoutParams(0, pillHeight(), 1); ap.leftMargin = ap.rightMargin = ui.dp(4); ap.gravity = Gravity.CENTER_VERTICAL; toolbar.addView(omnibox, ap);
         paneToggle = new BrowserProgressUi.Indicator(this); paneToggle.setImageDrawable(new AiMark(getResources().getDisplayMetrics().density)); paneToggle.setPadding(ui.dp(11), ui.dp(11), ui.dp(11), ui.dp(11));
         paneToggle.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_NONE);
-        paneToggle.setOnClickListener(v -> { haptic(HapticFeedbackConstants.CLOCK_TICK); if (hasAiAttention()) detail(); else setPaneVisible(!paneVisible); });
-        paneToggle.setOnLongClickListener(v -> { setPaneVisible(!paneVisible); return true; }); Ui.pressable(paneToggle, false); toolbar.addView(paneToggle, dockSquare());
+        // A tap always opens (or folds) the AI chat, whatever the AI is doing: its question, answer or error is the chat's last
+        // line, and 중지 and 작업 상세 are in the chat (the thinking line, the ⋯ menu). 준: "이거 안 뜨고 바로 ai대화창 열리게 해줘" —
+        // with the AI asking or stopped, the ⓘ opened the 브라우저 작업 sheet instead. A long press opens 작업 상세.
+        paneToggle.setOnClickListener(v -> { haptic(HapticFeedbackConstants.CLOCK_TICK); setPaneVisible(!paneVisible); });
+        paneToggle.setOnLongClickListener(v -> { detail(); return true; }); Ui.pressable(paneToggle, false); toolbar.addView(paneToggle, dockSquare());
         tabButton = ui.text("1", 12.5f, 700, TEXT); tabButton.setGravity(Gravity.CENTER); tabButton.setOnClickListener(v -> tabs());
         android.graphics.drawable.GradientDrawable tabFrame = ui.shape(android.graphics.Color.TRANSPARENT, 7); tabFrame.setStroke(ui.dp(1.6f), TEXT); tabButton.setBackground(new android.graphics.drawable.InsetDrawable(tabFrame, ui.dp(8))); Ui.pressable(tabButton, false);
         // Keep the overview available beside the strip, not at the expense of address width.
@@ -1138,7 +1141,8 @@ public final class BrowserActivity extends Activity {
         boolean attention = engine != null && !otherTask && (engine.paused || "paused".equals(engine.resultState));
         String state = running ? "AI 작업 중" : otherTask ? "다른 탭 AI 작업 중" : failed ? "AI 작업 오류" : attention ? "AI 확인 필요" : "";
         if (running) state += " · " + BrowserProgressUi.stage(engine.status);
-        String action = state.isBlank() ? (paneVisible ? "AI 패널 접기" : "AI 패널 열기") : state + (running ? " · 작업 상세와 중지 열기" : " · 확인 내용 열기");
+        String open = paneVisible ? "AI 대화 접기" : "AI 대화 열기";
+        String action = state.isBlank() ? open : state + " · " + open;
         progressAction = action; paneToggle.setTooltipText(action);
         paneToggle.setStateDescription(state); paneToggle.setSelected(paneVisible || hasAiAttention());
         // The AI mark drawn in code (AiMark), light like the toolbar's other icons; the 확인/오류 mark in its place when needed.
