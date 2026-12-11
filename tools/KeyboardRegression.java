@@ -257,6 +257,9 @@ public final class KeyboardRegression {
         KeyTouch t = new KeyTouch(); t.dy[0] = t.dy[1] = 0.25f;
         float h = e.bottom - e.top;
         check(t.resolve(keys, e.centerX(), e.top + 0.03f * h, Hangul.Expect.VOWEL, null) == e, "ㅔ 윗부분은 ㅔ");
+        KeyLayout.Key b = key(keys, "ㅂ");
+        KeyLayout.Key one = t.resolve(keys, b.centerX(), b.top + 0.2f * (b.bottom - b.top), Hangul.Expect.EITHER, null);
+        check(one != null && one.code.equals("1"), "띄어쓰기 뒤 ㅂ 윗부분은 손버릇대로 1 (준의 기록 #33) " + (one == null ? null : one.code));
         KeyLayout.Key g = key(keys, "ㄱ");
         check(t.resolve(keys, g.centerX(), g.bottom - 0.02f * (g.bottom - g.top) + 0.3f * h, Hangul.Expect.EITHER, null) != null, "아래로 옮기는 건 그대로");
     }
