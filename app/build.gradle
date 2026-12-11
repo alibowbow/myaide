@@ -161,8 +161,9 @@ android {
         // 0.4.863: 0.4.862와 같음(유튜브 댓글 바로 열기) · v0.4.862-test는 0.4.861 없이 0.4.860 위에서 먼저 나가 0.4.861과 합친 판으로 다시
         // 0.4.872: 아바타 만들기(⋯ → 이미지 → 아바타 만들기): GPT 이미지로 캐릭터, 나노바나나(Antigravity)로 레이어를 나눠 말하는 입·눈 깜빡임·표정 12가지·동작 13가지, 음성조작과 메인 대화 읽어 주기에 입이 맞춰 움직이고 상태(듣기·생각·일하기·오류)마다 얼굴이 바뀜, 만지면 반응, 디시전 모델이 표정을 고름 (0.4.870·0.4.871은 비워 둠)
         // 0.4.873: 0.4.872(아바타)에 들퍼레 자판 0.4.868~0.4.870과 나눔 가운데 간격 조절을 합친 판
-        versionCode 898
-        versionName '0.4.873'
+        // 0.4.874: 홈 바로가기 두 줄 · 아래 줄은 AI 앱(ChatGPT·Gemini·Claude·Grok·그록봇·피클·뮤즈·클로드 듀엣·들퍼레), 위 줄에 들퍼레 설정
+        versionCode 899
+        versionName '0.4.874'
     }
     // The APK the phone installs is built from this type and re-signed with the pinned key (tools/build.py): never debuggable,
     // so a computer with USB debugging cannot run-as the app's files, attach a debugger to its keys or feed GeckoView a config
