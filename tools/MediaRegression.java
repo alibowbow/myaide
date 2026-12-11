@@ -30,7 +30,8 @@ final class MediaRegression {
         answers();
         notes();
         rules();
-        System.out.println("NowPlaying regression checks passed: " + checked);
+        engine3d();
+        System.out.println("NowPlaying and engine3d regression checks passed: " + checked);
     }
 
     static void states() {
@@ -211,4 +212,145 @@ final class MediaRegression {
             "the log says it changed");
     }
     private static NowPlaying.Snapshot a() { return yt("입춘", NowPlaying.PLAYING, 72_000); }
+
+    private static JSONObject shotArgs(String view, double seconds) {
+        return Jsons.obj("scene", Engine3dShot.SCENE, "view", view, "seconds", seconds);
+    }
+
+    private static void rejectShot(JSONObject args, String why) {
+        boolean denied = false;
+        try { Engine3dShot.check(args); }
+        catch (IllegalArgumentException expected) { denied = true; }
+        check(denied, "잘못된 3D 촬영 요청 거절: " + why);
+    }
+
+    /** Android 그래픽 장치 없이도 확인할 수 있는 촬영 계획과 편집 시계의 계약. */
+    static void engine3d() {
+        same(1080, Engine3dShot.WIDTH, "세로형 영상 폭");
+        same(1920, Engine3dShot.HEIGHT, "세로형 영상 높이");
+        same(30, Engine3dShot.FPS, "초당 프레임 수");
+        same("alibowbow/engine", Engine3dShot.REPO, "지정된 촬영 저장소만 사용");
+        check(Engine3dShot.REVISION.matches("[0-9a-f]{40}"), "변경 가능한 브랜치가 아닌 고정 커밋");
+        same(List.of("hook", "fan", "split", "core", "bypass", "normal", "sleeve", "cascade",
+                "links", "doors", "turn", "exhaust", "reverse", "force", "finish"),
+                Engine3dShot.VIEWS, "역추진 편의 카메라 15개와 순서");
+        check(MediaTools.is(Engine3dShot.TOOL), "미디어 도구 실행 기록과 중복 방지 대상");
+        check(MediaTools.stage(Engine3dShot.TOOL).contains("3D"), "촬영 중 진행 상태");
+        check(!MediaTools.declarations(false, false, false).toString().contains(Engine3dShot.TOOL),
+                "일반 미디어 선언만으로 3D 실행 권한이 생기지 않음");
+        JSONObject declaration = Engine3dShot.declaration();
+        same(Engine3dShot.TOOL, declaration.optString("name"), "촬영 도구 선언");
+        JSONObject parameters = declaration.optJSONObject("parameters");
+        check(parameters != null && !parameters.optBoolean("additionalProperties", true), "선언 외 인수 금지");
+        JSONObject properties = parameters.optJSONObject("properties");
+        check(properties != null && properties.length() == 7, "지원하는 촬영 인수만 공개");
+        for (String field : List.of("scene", "view", "seconds", "offset", "move_start", "move_end", "still_at"))
+            check(properties.has(field), "촬영 인수 " + field);
+        for (String field : List.of("url", "script", "html", "repo", "branch", "revision", "token", "path", "code"))
+            check(!properties.has(field), "실행 코드나 주소를 모델이 지정할 수 없음: " + field);
+
+        // 각 장면의 길이를 따로 반올림하면 15컷 뒤 5프레임의 오차가 생기는 예다.
+        int accumulatedFrames = 0;
+        long atMs = 0;
+        for (String view : Engine3dShot.VIEWS) {
+            long endMs = atMs + 3344;
+            Engine3dShot.Shot shot = Engine3dShot.check(shotArgs(view, 3.344).put("offset", atMs / 1000.0));
+            same(view, shot.view, "카메라 유지: " + view);
+            same(view, shot.cues().optString("view"), "페이지 촬영 인수: " + view);
+            same(accumulatedFrames, shot.firstFrame, "앞 컷 끝과 다음 컷 시작이 일치: " + view);
+            check(!shot.still() && shot.frames > 0, "움직이는 컷: " + view);
+            long previous = -1;
+            double previousTime = -1;
+            for (int i = 0; i < shot.frames; i++) {
+                long pts = shot.presentationUs(i);
+                double t = shot.time(i);
+                same(i * 1_000_000L / 30, pts, "30fps 표시 시각: " + view + " " + i);
+                check(pts > previous, "영상 시각은 반드시 증가");
+                check(t >= 0 && t < shot.seconds && t > previousTime, "컷 내부 렌더 시각이 범위 안에서 증가");
+                same(t, shot.time(i), "같은 프레임은 같은 시각");
+                previous = pts;
+                previousTime = t;
+            }
+            accumulatedFrames += shot.frames;
+            same((int) ((endMs * 30 + 500) / 1000), accumulatedFrames, "공통 화면 시계로 누적 오차 방지");
+            atMs = endMs;
+        }
+        same(1505, accumulatedFrames, "50.16초 촬영 계획의 전체 프레임 수");
+
+        Engine3dShot.Shot preview = Engine3dShot.check(shotArgs("reverse", 4).put("still_at", 2.125));
+        check(preview.still(), "정지 화면 요청 구분");
+        same(1, preview.frames, "미리보기는 한 프레임");
+        same(0L, preview.durationMs(), "미리보기는 영상 길이에 포함하지 않음");
+        same(2.125, preview.time(0), "지정한 미리보기 시각");
+        boolean invalidIndex = false;
+        try { preview.time(1); } catch (IllegalArgumentException expected) { invalidIndex = true; }
+        check(invalidIndex, "미리보기 두 번째 프레임 거절");
+        invalidIndex = false;
+        try { preview.presentationUs(-1); } catch (IllegalArgumentException expected) { invalidIndex = true; }
+        check(invalidIndex, "음수 프레임 거절");
+
+        for (String view : List.of("sleeve", "links")) {
+            Engine3dShot.Shot deployment = Engine3dShot.check(shotArgs(view, 4.2).put("offset", 15.3)
+                    .put("move_start", 0.35).put("move_end", 3.87));
+            same(0.35, deployment.cues().optDouble("moveStart"), "전개 시작: " + view);
+            same(3.87, deployment.cues().optDouble("moveEnd"), "전개 끝: " + view);
+            same(15.3, deployment.cues().optDouble("offset"), "팬과 공기 흐름의 공통 시계");
+            same(4, deployment.cues().length(), "장면에는 카메라·시계·전개 시각만 전달");
+        }
+        Engine3dShot.Shot last = Engine3dShot.check(shotArgs("finish", 2).put("offset", 178));
+        same(60, last.frames, "180초 안의 마지막 2초");
+        same(5340, last.firstFrame, "마지막 컷의 첫 프레임");
+        same(450, Engine3dShot.check(shotArgs("fan", 15)).frames, "한 컷의 최대 15초");
+        same(0.0, Engine3dShot.check(shotArgs("hook", 3).put("still_at", 0)).time(0), "첫 프레임 확인");
+
+        rejectShot(null, "빈 요청");
+        rejectShot(new JSONObject(), "필수 인수 누락");
+        rejectShot(shotArgs("fan", 4).put("scene", "unknown"), "다른 장면");
+        rejectShot(shotArgs("unknown", 4), "없는 카메라");
+        rejectShot(shotArgs("../engine", 4), "파일 경로를 카메라로 지정");
+        rejectShot(shotArgs("fan", 1.99), "지나치게 짧은 컷");
+        rejectShot(shotArgs("fan", 15.01), "지나치게 긴 컷");
+        rejectShot(shotArgs("fan", 4).put("seconds", "4"), "숫자를 흉내 낸 문자열");
+        rejectShot(shotArgs("fan", 4).put("offset", -1), "음수 시작 시각");
+        rejectShot(shotArgs("fan", 4).put("offset", 176.01), "전체 180초 초과");
+        rejectShot(shotArgs("fan", 4).put("still_at", 4), "컷 끝과 같은 미리보기 시각");
+        rejectShot(shotArgs("fan", 4).put("still_at", -0.01), "음수 미리보기 시각");
+        rejectShot(shotArgs("fan", 4).put("move_start", 0.1).put("move_end", 3), "고정 컷에서 전개 명령");
+        rejectShot(shotArgs("links", 4).put("move_start", 0.1), "전개 종료 시각 누락");
+        rejectShot(shotArgs("links", 4).put("move_end", 3), "전개 시작 시각 누락");
+        rejectShot(shotArgs("links", 4).put("move_start", 3).put("move_end", 2), "전개 시각 역전");
+        rejectShot(shotArgs("links", 4).put("move_start", 2).put("move_end", 2), "전개 구간 길이 0");
+        rejectShot(shotArgs("sleeve", 4).put("move_start", 0).put("move_end", 4), "전개 종료가 컷 끝");
+        for (String field : List.of("url", "script", "html", "repo", "branch", "revision", "path", "code", "width", "fps"))
+            rejectShot(shotArgs("hook", 4).put(field, "unsupported"), "임의의 추가 설정 " + field);
+
+        // 무음 3D 컷 두 개를 기존 편집기로 넘겼을 때 영상·음성·자막이 같은 시계를 사용한다.
+        // 실제 장치에서 렌더링한 것으로 간주하지 않고, 가짜 파일 정보로 계획만 확인한다.
+        Engine3dShot.Shot first = Engine3dShot.check(shotArgs("normal", 3));
+        Engine3dShot.Shot second = Engine3dShot.check(shotArgs("reverse", 3).put("offset", 3));
+        JSONObject edit = VideoEdit.edit(Jsons.obj("aspect", "9:16", "resolution", "1080p",
+                "scenes", Jsons.arr(Jsons.obj("source", "normal.mp4"), Jsons.obj("source", "reverse.mp4")),
+                "audio", Jsons.arr(Jsons.obj("source", "voice.wav", "volume", 1)),
+                "captions", Jsons.arr(Jsons.obj("start", 0.25, "end", 2.75, "text", "평상시 공기 흐름"),
+                        Jsons.obj("start", 3.0, "end", 5.75, "text", "역추진 공기 흐름"))));
+        JSONObject plan = VideoEdit.plan(edit,
+                Jsons.arr(Jsons.obj("kind", "video", "durationMs", first.durationMs(), "audio", false),
+                        Jsons.obj("kind", "video", "durationMs", second.durationMs(), "audio", false)),
+                Jsons.arr(Jsons.obj("durationMs", 5500L)));
+        same(1080, plan.optInt("width"), "편집 출력 폭 유지");
+        same(1920, plan.optInt("height"), "편집 출력 높이 유지");
+        same(6000L, plan.optLong("totalMs"), "3D 컷 길이 합치기");
+        same(2, plan.optJSONArray("captions").length(), "구절 자막 유지");
+        same(1, plan.optJSONArray("tracks").length(), "별도 내레이션 트랙 유지");
+        same(5500L, plan.optJSONArray("tracks").getJSONObject(0).optLong("toMs"), "원음 길이 유지");
+        check(!plan.optBoolean("audio"), "3D 컷 자체에 없는 음성을 있다고 하지 않음");
+        org.json.JSONArray pieces = plan.optJSONArray("pieces");
+        long elapsed = 0;
+        for (int i = 0; i < pieces.length(); i++) {
+            JSONObject piece = pieces.getJSONObject(i);
+            same(elapsed, piece.optLong("atMs"), "자막 경계 편집에서 화면 공백·중복 없음");
+            elapsed += piece.optLong("lengthMs");
+        }
+        same(6000L, elapsed, "모든 자막 조각의 전체 재생 길이");
+    }
 }
