@@ -49,8 +49,9 @@ public final class KeyTouch {
         // 손버릇만큼 옮겨서 다시 읽는다.
         float sx = x - dx[raw.side] * unitWidth(keys), sy = y - dy[raw.side] * h;
         KeyLayout.Key best = nearest(keys, sx, sy);
-        // 손버릇은 글자 키를 숫자 줄·기능 키로 옮기지 않는다(준의 기록: ㅔ 윗부분이 손버릇만큼 올라가 0이 들어갔다).
-        if (best != null && raw.row != 0 && !raw.function() && (best.row == 0 || best.function())) best = raw;
+        // 손버릇은 글자 키를 기능 키로 옮기지 않고, 모음이 와야 할 자리(자음 하나 조합 중)에서는 숫자 줄로도 옮기지 않는다
+        // (준의 기록 #74: 'ㄹ' 다음 ㅔ 윗부분이 0이 됐다; 띄어쓰기 뒤 '1'을 낮게 누른 #33은 숫자 줄로 가야 했다).
+        if (best != null && raw.row != 0 && !raw.function() && (best.function() || (best.row == 0 && expect == Hangul.Expect.VOWEL))) best = raw;
         lastShifted = best;
         if (best == null) return null;
         if (expect == Hangul.Expect.VOWEL && isConsonant(best) && (previous == null || !previous.code.equals(best.code))) {
