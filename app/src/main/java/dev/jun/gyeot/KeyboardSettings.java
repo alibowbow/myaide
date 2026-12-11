@@ -29,10 +29,19 @@ final class KeyboardSettings {
     static final String[] EDGE_LABELS = {"좁게", "보통", "넓게", "더 넓게"};
     static int edgeIndex(Context context) { return Math.max(0, Math.min(3, prefs(context).getInt(EDGE, 1))); }
     static float edge(Context context) { return EDGES[edgeIndex(context)]; }
+    /** AI 교정 ✦의 마지막 선택(문장·프롬프트, 1~3단계). */
+    static String fixKind(Context context) { return prefs(context).getString("fixKind", dev.jun.gyeot.core.TextFix.SENTENCE); }
+    static int fixLevel(Context context) { return Math.max(1, Math.min(3, prefs(context).getInt("fixLevel", 1))); }
+    static void setFix(Context context, String kind, int level) { prefs(context).edit().putString("fixKind", kind).putInt("fixLevel", level).apply(); }
     /** 키 사이 경계 무시(KeyTouch.dead: 키 폭의 비율). */
     static final float[] DEADS = {0f, 0.06f, 0.1f, 0.15f};
     static final String[] DEAD_LABELS = {"끔", "좁게", "보통", "넓게"};
-    static int deadIndex(Context context) { return Math.max(0, Math.min(3, prefs(context).getInt(DEAD, 1))); }
+    static int deadIndex(Context context) {
+        // 준의 터치 기록(2026-12-11)에서 경계 무시는 정말 누르려던 글자(ㅁ, ㅡ)만 버렸다: 기본은 끔, 한 번 끈다(다시 켤 수 있음).
+        android.content.SharedPreferences p = prefs(context);
+        if (!p.getBoolean("deadOff1", false)) { p.edit().putBoolean("deadOff1", true).putInt(DEAD, 0).apply(); return 0; }
+        return Math.max(0, Math.min(3, p.getInt(DEAD, 0)));
+    }
     static float dead(Context context) { return DEADS[deadIndex(context)]; }
     static void setDead(Context context, int index) { prefs(context).edit().putInt(DEAD, Math.max(0, Math.min(3, index))).apply(); }
     /** 왼쪽·오른쪽 여백(dp, 준이 슬라이더로 고른 값; 없으면 -1 = 배치마다 기본값). */
@@ -40,6 +49,14 @@ final class KeyboardSettings {
     static int padDp(Context context, boolean left) { return prefs(context).getInt(left ? "padLeft" : "padRight", -1); }
     static void setPadDp(Context context, boolean left, int dp) { prefs(context).edit().putInt(left ? "padLeft" : "padRight", Math.max(0, Math.min(PAD_MOST, dp))).apply(); }
     /** 나눔의 가운데 간격(dp, -1이면 자동). */
+    /** 클립보드에 고정하지 않은 글이 남는 시간(ClipHistory.KEEPS: 1시간 기본; 마지막 '저장 안 함'은 앱 메모리에만, 파일을 지운다). */
+    static int clipKeepIndex(Context context) { return Math.max(0, Math.min(dev.jun.gyeot.core.ClipHistory.KEEPS.length - 1, prefs(context).getInt("clipKeep", 0))); }
+    static long clipKeep(Context context) { return dev.jun.gyeot.core.ClipHistory.KEEPS[clipKeepIndex(context)]; }
+    static void setClipKeep(Context context, int index) {
+        prefs(context).edit().putInt("clipKeep", Math.max(0, Math.min(dev.jun.gyeot.core.ClipHistory.KEEPS.length - 1, index))).apply();
+        JunKeyboard.CLIPS.keepMs = clipKeep(context);
+        if (JunKeyboard.CLIPS.keepMs <= 0) { java.io.File file = JunKeyboard.clipFile(context.getApplicationContext()); new Thread(file::delete, "keyboard-clips-off").start(); }
+    }
     static final int GAP_MOST = 400;
     static int gapDp(Context context) { return prefs(context).getInt("splitGap", -1); }
     static void setGapDp(Context context, int dp) { prefs(context).edit().putInt("splitGap", dp < 0 ? -1 : Math.min(GAP_MOST, dp)).apply(); }
@@ -80,6 +97,11 @@ final class KeyboardSettings {
     static float scale(Context context) { return SCALES[scaleIndex(context)]; }
     static void setScale(Context context, int index) { prefs(context).edit().putInt(SCALE, Math.max(0, Math.min(2, index))).apply(); }
 
+    /** 키 진동 세기(약하게 · 보통 · 강하게): 길이(ms)와 세기(1~255). */
+    static final int[][] BUZZ = {{6, 45}, {10, 90}, {16, 160}};
+    static final String[] BUZZ_LABELS = {"약하게", "보통", "강하게"};
+    static int buzzIndex(Context context) { return Math.max(0, Math.min(2, prefs(context).getInt("buzz", 1))); }
+    static void setBuzz(Context context, int index) { prefs(context).edit().putInt("buzz", Math.max(0, Math.min(2, index))).apply(); }
     static boolean haptic(Context context) { return prefs(context).getBoolean(HAPTIC, true); }
     static void setHaptic(Context context, boolean on) { prefs(context).edit().putBoolean(HAPTIC, on).apply(); }
 

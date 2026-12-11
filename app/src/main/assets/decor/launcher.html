@@ -111,10 +111,12 @@ body.launcher{position:fixed;inset:0}
    the screen reader. */
 .shorts{display:flex;flex-wrap:wrap;justify-content:center;gap:6px;padding:6px 8px 6px}
 .shorts:empty{display:none}
-.shorts.ai{padding-top:0}
-.shorts.ai .app img{width:100%;height:100%;border-radius:inherit;object-fit:cover;display:block}
-.shorts.ai .app.missing .ic{opacity:.38;filter:grayscale(1)}
-.shorts.ai .own-ic.mine{font:800 15px/1 system-ui,sans-serif;color:#fff;display:flex;align-items:center;justify-content:center;width:100%;height:100%}
+.shorts.ai{padding-top:0;margin-top:10px}
+.shorts.ai .own-ic.ai-tile{overflow:hidden;font:800 15px/1 system-ui,sans-serif;color:#fff;background:linear-gradient(150deg,var(--a,#6b7280),var(--b,#3f3f46))}
+/* 깔린 앱의 아이콘도 윗줄과 같은 둥근 네모 안에(준: "Ai앱 바로가기 2단과 마찬가지로 같은 규격의 네모로"): 흰 판에 아이콘을 꽉 채워 자른다. */
+.shorts.ai .own-ic.ai-tile.has{background:none;box-shadow:none;overflow:visible}
+.shorts.ai .own-ic.ai-tile img{width:100%;height:100%;object-fit:contain;display:block;border-radius:26%;filter:drop-shadow(0 1px 2px rgba(0,0,0,.18))}
+.shorts.ai .app.missing .own-ic{opacity:.5;filter:grayscale(.6)}
 .shorts .app{width:38px}
 .shorts .app .ic{width:38px;height:38px}
 /* Nine of them on a wide screen (520 px+): roomier 42 px tiles; on a narrow phone (360 px): 36 px, one row, never past the screen. */
@@ -1191,15 +1193,16 @@ const SHORTS = [{id: "mytube", label: "마이튜브",
   들퍼레는 이 앱의 첫 화면(B.open("home")).
 */
 const AI_APPS = [
-  {id: "gpt", label: "ChatGPT", pkgs: ["com.openai.chatgpt"], names: ["chatgpt", "챗gpt", "챗지피티"]},
-  {id: "gemini", label: "Gemini", pkgs: ["com.google.android.apps.bard"], names: ["gemini", "제미나이"]},
-  {id: "claude", label: "Claude", pkgs: ["com.anthropic.claude"], names: ["claude", "클로드"]},
-  {id: "grok", label: "Grok", pkgs: ["ai.x.grok"], names: ["grok", "그록"]},
-  {id: "grokbot", label: "그록봇", pkgs: [], names: ["grokbot", "그록봇"]},
-  {id: "pickle", label: "피클", pkgs: [], names: ["피클", "pickle"]},
-  {id: "muse", label: "뮤즈", pkgs: [], names: ["뮤즈", "muse"]},
-  {id: "duet", label: "클로드 듀엣", pkgs: [], names: ["클로드듀엣", "claudeduet", "듀엣", "duet"]},
-  {id: "mine", label: "들퍼레", pkgs: ["dev.jun.gyeot"], names: [], own: true}];
+  {id: "gpt", tint: ["#3b8f78", "#1f5c4c"], label: "ChatGPT", pkgs: ["com.openai.chatgpt"], names: ["chatgpt", "챗gpt", "챗지피티"]},
+  {id: "gemini", tint: ["#6f8fe0", "#5b56b8"], label: "Gemini", pkgs: ["com.google.android.apps.bard"], names: ["gemini", "제미나이"]},
+  {id: "claude", tint: ["#d9876a", "#a85a40"], label: "Claude", pkgs: ["com.anthropic.claude"], names: ["claude", "클로드"]},
+  {id: "grok", tint: ["#4a4a52", "#202024"], label: "Grok", pkgs: ["ai.x.grok"], names: ["grok", "그록"]},
+  {id: "grokbot", tint: ["#5d6270", "#33363f"], label: "그록봇", pkgs: [], names: ["grokbot", "그록봇"]},
+  {id: "pickle", tint: ["#7fae63", "#4d7a3c"], label: "피클", pkgs: [], names: ["피클", "pickle"]},
+  {id: "muse", tint: ["#a78bd8", "#6d4fa8"], label: "뮤즈", pkgs: [], names: ["뮤즈", "muse"]},
+  {id: "duet", tint: ["#e0a070", "#b06d3c"], label: "클로드 듀엣", pkgs: [], names: ["클로드듀엣", "claudeduet", "듀엣", "duet"]},
+  {id: "threads", tint: ["#3a3a3a", "#0d0d0d"], label: "Threads", pkgs: ["com.instagram.barcelona"], names: ["threads", "스레드", "쓰레드"]},
+  {id: "mine", tint: ["#7b6cf0", "#4e3fc4"], label: "들퍼레", pkgs: ["dev.jun.gyeot"], names: [], own: true}];
 const squash = t => String(t || "").toLowerCase().replace(/[\s·._-]+/g, "");
 /** 그 AI 앱이 폰에 깔려 있으면 그 앱(APPS의 한 줄): 패키지가 먼저, 다음은 이름이 같은 앱, 그다음 이름으로 시작하는 앱. */
 function aiApp(x) {
@@ -1213,7 +1216,9 @@ function drawAiShorts() {
   const box = el("aishorts"); if (!box) return;
   box.innerHTML = AI_APPS.map(x => {
     const a = aiApp(x), missing = !a && !x.own;
-    const face = a ? '<img alt="" decoding="async" src="' + iconOf(a) + '">' : x.own ? '<span class="own-ic mine">들</span>' : '<span class="own-ic mine">' + esc(x.label.slice(0, 1)) + '</span>';
+    const tint = ' style="--a:' + x.tint[0] + ';--b:' + x.tint[1] + '"';
+    const face = a ? '<span class="own-ic ai-tile has"><img alt="" decoding="async" src="' + squareOf(a) + '"></span>'
+      : '<span class="own-ic ai-tile"' + tint + '>' + esc(x.own ? "들" : x.label.slice(0, 1)) + '</span>';
     return '<button class="app short' + (missing ? ' missing' : '') + '" data-ai="' + x.id + '" aria-label="' + esc(x.label + (missing ? " · 설치 안 됨 · 스토어에서 찾기" : " 열기")) + '"><span class="ic">' + face + '</span></button>';
   }).join("");
 }

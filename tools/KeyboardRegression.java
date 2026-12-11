@@ -21,6 +21,8 @@ public final class KeyboardRegression {
         trace();
         edges();
         deadBand();
+        habitStaysInLetters();
+        textFix();
         splitGap();
         clipsAndEmoji();
         freePads();
@@ -247,6 +249,36 @@ public final class KeyboardRegression {
         check(t.resolve(keys, d.right - 0.03f * u, d.centerY(), Hangul.Expect.EITHER, null) == d, "끄면 전처럼");
     }
 
+    /** 손버릇은 글자를 숫자 줄로 옮기지 않는다(준의 기록 #74: ㅔ 윗부분 → 0). */
+    private static void habitStaysInLetters() {
+        List<KeyLayout.Key> keys = KeyLayout.keys(KeyLayout.Sheet.HANGUL, false);
+        KeyLayout.place(keys, KeyLayout.Mode.WIDE, PHONE_W, 0, D, 1);
+        KeyLayout.Key e = key(keys, "ㅔ");
+        KeyTouch t = new KeyTouch(); t.dy[0] = t.dy[1] = 0.25f;
+        float h = e.bottom - e.top;
+        check(t.resolve(keys, e.centerX(), e.top + 0.03f * h, Hangul.Expect.VOWEL, null) == e, "ㅔ 윗부분은 ㅔ");
+        KeyLayout.Key g = key(keys, "ㄱ");
+        check(t.resolve(keys, g.centerX(), g.bottom - 0.02f * (g.bottom - g.top) + 0.3f * h, Hangul.Expect.EITHER, null) != null, "아래로 옮기는 건 그대로");
+    }
+
+    /** AI 교정 답 다듬기(준: "말투는 유지하고 오타와 문법적 어색함을 교정"): 고친 글만 남기고, 원래 글에 있던 것은 떼지 않는다. */
+    private static void textFix() {
+        check(TextFix.clean("```\n오늘 뭐 해?\n```", "오늘 머 해?").equals("오늘 뭐 해?"), "울타리");
+        check(TextFix.clean("교정: 밥 먹었어?", "밥 먹엇어?").equals("밥 먹었어?"), "머리말");
+        check(TextFix.clean("\"알겠어 ㅋㅋ\"", "알겟어 ㅋㅋ").equals("알겠어 ㅋㅋ"), "감싼 따옴표");
+        check(TextFix.clean("\"인용\"", "\"인용\"").equals("\"인용\""), "원래 따옴표는 그대로");
+        check(TextFix.clean("<글>\n첫 줄\n둘째 줄\n</글>", "첫줄\n둘째줄").equals("첫 줄\n둘째 줄"), "줄바꿈 그대로");
+        check(!TextFix.changed("그대로야", "그대로야") && TextFix.changed("그대로야", "그대로 야"), "바뀐 것");
+        check(TextFix.INSTRUCTIONS.contains("말투는 그대로") && TextFix.input("x").contains("<글>"), "지시");
+        for (int l = 1; l <= 3; l++) {
+            check(TextFix.instructions(TextFix.SENTENCE, l).contains(l + "단계") && TextFix.instructions(TextFix.SENTENCE, l).contains("말투는 그대로"), "문장 " + l + "단계");
+            check(TextFix.instructions(TextFix.PROMPT, l).contains(l + "단계") && TextFix.instructions(TextFix.PROMPT, l).contains("지어내지 않는다"), "프롬프트 " + l + "단계");
+        }
+        check(TextFix.instructions(TextFix.SENTENCE, 9).contains("3단계") && TextFix.instructions(TextFix.PROMPT, 0).contains("1단계"), "단계 범위");
+        check(TextFix.clean("다듬은 프롬프트: 요약해 줘", "요약해줘").equals("요약해 줘"), "프롬프트 머리말");
+        check(TextFix.aiApp("com.openai.chatgpt") && TextFix.aiApp("com.anthropic.claude") && !TextFix.aiApp("com.kakao.talk") && !TextFix.aiApp(null), "AI 앱");
+    }
+
     /** 클립보드·이모지(준: "클립보드가 없어", "이모지 넣는것도 없어"). */
     private static void clipsAndEmoji() {
         ClipHistory h = new ClipHistory();
@@ -258,6 +290,22 @@ public final class KeyboardRegression {
         h.remove("글 39"); check(!h.all().contains("글 39"), "하나 지우기");
         h.clear(); check(h.all().isEmpty(), "모두 지우기");
         check(ClipHistory.shown("가\n  나\t다", 10).equals("가 나 다") && ClipHistory.shown("가나다라마바", 4).equals("가나다…"), "카드 한 줄");
+        // 남기는 시간·고정·파일(준: "그러면 자체적으로 구현해", "클립보드는 텍스트 복사만").
+        ClipHistory k = new ClipHistory();
+        k.keepMs = 3_600_000L;
+        k.add("오래된 글", false, 0); k.add("고정할 글", false, 0); k.add("새 글", false, 3_000_000L);
+        check(k.pin("고정할 글", true, 0), "고정");
+        check(k.all(4_000_000L).equals(java.util.List.of("고정할 글", "새 글")), "한 시간 지난 글만 빠지고 고정은 남음 " + k.all(4_000_000L));
+        k.clear(); check(k.all(4_000_000L).equals(java.util.List.of("고정할 글")), "모두 지우기는 고정을 남김");
+        k.add("여러\n줄 \\ 글", false, 4_000_000L);
+        ClipHistory back = new ClipHistory(); back.keepMs = 3_600_000L;
+        back.load(k.save(), 4_100_000L);
+        check(back.all(4_100_000L).equals(k.all(4_100_000L)) && back.pinned("고정할 글") && !back.pinned("여러\n줄 \\ 글"), "파일로 남기고 다시 읽음 " + back.all(4_100_000L));
+        back.load("다른 파일", 0); back.load("clips 1\nx|1|나쁜 줄\n-|abc|숫자 아님\n", 0);
+        check(back.all(4_100_000L).size() == 2, "모르는 꼴은 버림");
+        check(k.pin("고정할 글", false, 5_000_000L) && k.all(5_500_000L).contains("고정할 글") && !k.all(9_000_000L).contains("고정할 글"), "풀면 그때부터 다시 셈");
+        ClipHistory mem = new ClipHistory(); mem.keepMs = 0; mem.add("메모리", false, 0);
+        check(mem.all(Long.MAX_VALUE / 2).equals(java.util.List.of("메모리")), "저장 안 함이면 시간으로 안 뺌");
         int all = 0;
         for (int g = 0; g < Emojis.GROUPS.length; g++) {
             java.util.List<String> list = Emojis.of(g);

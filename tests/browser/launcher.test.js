@@ -528,9 +528,9 @@ async function open(browser, at, bridge, pages, scale, config) {
       {id: "a3", label: "그록봇", pkg: "com.example.grokbot", v: 1, stack: "ai"},
       {id: "a4", label: "Grok", pkg: "ai.x.grok", v: 1, stack: "ai"}], dock: []}));
     const ai = await p.evaluate(() => [...document.querySelectorAll('#aishorts [data-ai]')].map(b => ({ id: b.dataset.ai, missing: b.classList.contains('missing'), img: !!b.querySelector('img'), top: Math.round(b.getBoundingClientRect().top), right: b.getBoundingClientRect().right, name: b.getAttribute('aria-label') })));
-    assert.deepStrictEqual(ai.map(x => x.id), ['gpt', 'gemini', 'claude', 'grok', 'grokbot', 'pickle', 'muse', 'duet', 'mine']);
+    assert.deepStrictEqual(ai.map(x => x.id), ['gpt', 'gemini', 'claude', 'grok', 'grokbot', 'pickle', 'muse', 'duet', 'threads', 'mine']);
     assert.deepStrictEqual(ai.filter(x => x.img).map(x => x.id), ['gpt', 'claude', 'grok', 'grokbot'], 'the installed ones show their own icons: ' + JSON.stringify(ai));
-    assert.deepStrictEqual(ai.filter(x => x.missing).map(x => x.id), ['gemini', 'pickle', 'muse', 'duet']);
+    assert.deepStrictEqual(ai.filter(x => x.missing).map(x => x.id), ['gemini', 'pickle', 'muse', 'duet', 'threads']);
     assert(new Set(ai.map(x => x.top)).size === 1 && Math.max(...ai.map(x => x.right)) <= 412, 'one row: ' + JSON.stringify(ai));
     const upper = await p.evaluate(() => el('shorts').getBoundingClientRect().bottom);
     assert(ai[0].top >= upper - 1, 'the AI floor is under the old one');

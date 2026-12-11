@@ -40,7 +40,7 @@ public final class KeyLayout {
     private static final String[] HANGUL = {"ㅂㅈㄷㄱㅅㅛㅕㅑㅐㅔ", "ㅁㄴㅇㄹㅎㅗㅓㅏㅣ", "ㅋㅌㅊㅍㅠㅜㅡ"};
     private static final String[] HANGUL_SHIFT = {"ㅃㅉㄸㄲㅆㅛㅕㅑㅒㅖ", "ㅁㄴㅇㄹㅎㅗㅓㅏㅣ", "ㅋㅌㅊㅍㅠㅜㅡ"};
     private static final String[] ENGLISH = {"qwertyuiop", "asdfghjkl", "zxcvbnm"};
-    private static final String[] SYMBOLS = {"!@#$%^&*()", "-_=+;:'\"/", ",.?~`\\|"};
+    private static final String[] SYMBOLS = {"!@#$%^&*()", "-_=+;:'\"/", ",.~`\\|?"};
     private static final String[] SYMBOLS_2 = {"[]{}<>₩€£¥", "°•○●□■♡♥☆", "★※¶§×÷≠"};
 
     /** 다섯 줄의 키를 단위 자리로(아직 픽셀 없음). split이면 아래 줄의 띄어쓰기를 둘로 나눈다. */
