@@ -26,7 +26,7 @@ final class KeyboardFix {
         } catch (RuntimeException e) { return null; }
     }
 
-    static void ask(AppStore store, String text, AtomicReference<Runnable> cancel, Consumer<String> done, Consumer<String> failed) {
+    static void ask(AppStore store, String text, String kind, int level, AtomicReference<Runnable> cancel, Consumer<String> done, Consumer<String> failed) {
         Thread work = new Thread(() -> {
             long started = System.currentTimeMillis();
             try {
@@ -35,9 +35,9 @@ final class KeyboardFix {
                 String model = models.model(engine);
                 String effort = new TeamRoster(store).profile(engine, model).normalize("low");
                 String answer = TextFix.clean(FileAiOperationsUi.complete(store, FileAiOperationsUi.Connection.capture(store, engine), model, effort,
-                    TextFix.INSTRUCTIONS, TextFix.input(text), () -> {}, cancel), text);
+                    TextFix.instructions(kind, level), TextFix.input(text), () -> {}, cancel), text);
                 long ms = System.currentTimeMillis() - started;
-                store.phoneLog("들퍼레 자판 · AI 교정 · " + model + " · " + text.length() + "자 → " + answer.length() + "자 · " + ms + "ms");
+                store.phoneLog("들퍼레 자판 · AI " + (TextFix.PROMPT.equals(kind) ? "프롬프트 " : "교정 ") + level + "단계 · " + model + " · " + text.length() + "자 → " + answer.length() + "자 · " + ms + "ms");
                 if (answer.isEmpty()) { MAIN.post(() -> failed.accept("교정 결과가 비어 있어요")); return; }
                 MAIN.post(() -> done.accept(answer));
             } catch (Exception e) {

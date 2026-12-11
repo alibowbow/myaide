@@ -54,7 +54,11 @@ final class KeyboardView extends View {
         /** 클립보드를 못 읽은 까닭(읽었으면 null). */
         default String clipWhy() { return null; }
         /** AI 문장 교정(✦): 시작(입력창 안에서 바로 고침), 그만, 되돌리기. */
-        default void fixStart() { }
+        default void fixStart(String kind, int level) { }
+        /** AI와 대화하는 앱인지(프롬프트 다듬기를 앞에), 마지막으로 고른 것. */
+        default boolean aiChat() { return false; }
+        default String fixKind() { return "sentence"; }
+        default int fixLevel() { return 1; }
         default void fixCancel() { }
         default void fixUndo() { }
     }
@@ -363,6 +367,7 @@ final class KeyboardView extends View {
 
     private void drawStrip(Canvas canvas, int text, int muted) {
         if ("clip".equals(panel)) { drawClipHeader(canvas, text, muted); return; }
+        if (fixPicking && panel == null) { drawFixPicker(canvas, text, muted); return; }
         float h = stripHeight(), w = getWidth();
         paint.setTextSize(13.5f * density); paint.setTypeface(Typeface.DEFAULT); paint.setTextAlign(Paint.Align.CENTER);
         float cy = h / 2 - (paint.descent() + paint.ascent()) / 2;
@@ -387,6 +392,40 @@ final class KeyboardView extends View {
         drawChevronIcon(canvas, stripHide.centerX(), h / 2, is, muted);
         stripNote.setEmpty();
         if (fixState != 0) drawFixNote(canvas, h, text, muted);
+    }
+
+    private void drawFixPicker(Canvas canvas, int text, int muted) {
+        float h = stripHeight(), w = getWidth();
+        boolean dark = dark();
+        String lastKind = keys.fixKind(); int lastLevel = keys.fixLevel();
+        boolean promptFirst = keys.aiChat();
+        float x = 10 * density, cy = h / 2;
+        paint.setTextAlign(Paint.Align.LEFT); paint.setTextSize(13.5f * density);
+        float d = Math.min(30 * density, h - 8 * density), gap = 6 * density;
+        String[] kinds = {"sentence", "prompt"}; String[] names = {"문장", "프롬프트"};
+        for (int g = 0; g < 2; g++) {
+            boolean hot = promptFirst ? g == 1 : g == 0;
+            paint.setColor(hot ? text : muted); paint.setTextAlign(Paint.Align.LEFT); paint.setTextSize(13.5f * density);
+            canvas.drawText(names[g], x, cy - (paint.descent() + paint.ascent()) / 2, paint);
+            x += paint.measureText(names[g]) + gap;
+            for (int l = 1; l <= 3; l++) {
+                RectF r = pickRects[g * 3 + l - 1];
+                r.set(x, (h - d) / 2, x + d, (h + d) / 2);
+                boolean last = kinds[g].equals(lastKind) && l == lastLevel;
+                paint.setColor(last ? 0xffd9774b : (dark ? 0xff2f2f33 : 0xffffffff)); canvas.drawOval(r, paint);
+                paint.setColor(last ? 0xffffffff : text); paint.setTextAlign(Paint.Align.CENTER); paint.setTextSize(13 * density);
+                canvas.drawText(String.valueOf(l), r.centerX(), cy - (paint.descent() + paint.ascent()) / 2, paint);
+                // 누르는 자리는 동그라미보다 넓게(띠 높이 전체).
+                r.set(r.left - gap / 2, 0, r.right + gap / 2, h);
+                x += d + gap;
+            }
+            if (g == 0) { paint.setColor(muted); paint.setAlpha(90); canvas.drawRect(x + 2 * density, h * 0.28f, x + 3 * density, h * 0.72f, paint); paint.setAlpha(255); x += 14 * density; }
+        }
+        pickClose.set(w - 52 * density, 0, w - 4 * density, h);
+        strokeIcon(20 * density / 24f, muted);
+        float c = 5 * density; canvas.drawLine(pickClose.centerX() - c, cy - c, pickClose.centerX() + c, cy + c, paint); canvas.drawLine(pickClose.centerX() - c, cy + c, pickClose.centerX() + c, cy - c, paint);
+        endIcon();
+        paint.setTextAlign(Paint.Align.LEFT);
     }
 
     /** 위 띠 왼쪽(✦ 앞까지)에 교정 한 줄. */
@@ -479,6 +518,10 @@ final class KeyboardView extends View {
     private String stripAt(float x, float y) {
         if (y > stripHeight()) return null;
         if ("clip".equals(panel)) return stripKbd.contains(x, y) ? "kbd" : stripTrash.contains(x, y) ? "trash" : "";
+        if (fixPicking && panel == null) {
+            for (int i = 0; i < pickRects.length; i++) if (pickRects[i].contains(x, y)) return "pick:" + (i < 3 ? "sentence" : "prompt") + "," + (i % 3 + 1);
+            return pickClose.contains(x, y) ? "pickx" : stripFix.contains(x, y) ? "pickx" : "";
+        }
         if (fixState != 0 && stripNote.contains(x, y)) return "fixnote";
         if (stripFix.contains(x, y)) return "fix";
         if (stripMode.contains(x, y)) return "mode";
@@ -588,7 +631,9 @@ final class KeyboardView extends View {
             if (!p.strip.isEmpty() && p.strip.equals(stripAt(x, y))) {
                 if (p.strip.equals("clip") || p.strip.equals("emoji")) open(p.strip.equals(panel) ? null : p.strip);
                 else if (p.strip.equals("kbd")) open(null);
-                else if (p.strip.equals("fix")) { if (fixState == FIX_BUSY) keys.fixCancel(); else keys.fixStart(); }
+                else if (p.strip.equals("fix")) { if (fixState == FIX_BUSY) keys.fixCancel(); else { fixPicking = !fixPicking; fixState = 0; } }
+                else if (p.strip.equals("pickx")) fixPicking = false;
+                else if (p.strip.startsWith("pick:")) { fixPicking = false; String[] kl = p.strip.substring(5).split(","); keys.fixStart(kl[0], Integer.parseInt(kl[1])); }
                 else if (p.strip.equals("fixnote")) {
                     if (fixState == FIX_BUSY) keys.fixCancel();
                     else if (fixState == FIX_DONE) keys.fixUndo();
@@ -640,7 +685,10 @@ final class KeyboardView extends View {
      */
     static final int FIX_BUSY = 1, FIX_DONE = 2, FIX_SAME = 3, FIX_ERROR = 4;
     private int fixState; private String fixText = "";
-    private final RectF stripNote = new RectF();
+    private final RectF stripNote = new RectF(), pickClose = new RectF();
+    /** ✦를 누르면 위 띠가 고르기로: 문장 ①②③ │ 프롬프트 ①②③ ✕ (준: "교정 레벨도 지정 가능", "AI에게 요청하는 프롬프트를 다듬을 수도"). */
+    private boolean fixPicking;
+    private final RectF[] pickRects = {new RectF(), new RectF(), new RectF(), new RectF(), new RectF(), new RectF()};
     private final Runnable fixClear = () -> { if (fixState != FIX_BUSY) { fixState = 0; invalidate(); } };
     void fixShow(int state, String text, String model) {
         fixState = state; fixText = text == null ? "" : text;
@@ -660,6 +708,7 @@ final class KeyboardView extends View {
     void open(String which) {
         panel = which; page = 0;
         if ("clip".equals(which)) { clipList = keys.clips(); clipScroll = 0; }
+        fixPicking = false;
         managing = null;
         if ("emoji".equals(which) && emojiGroup < 0) emojiGroup = recentEmoji.isEmpty() ? 1 : 0;
         invalidate();

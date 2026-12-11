@@ -270,6 +270,13 @@ public final class KeyboardRegression {
         check(TextFix.clean("<글>\n첫 줄\n둘째 줄\n</글>", "첫줄\n둘째줄").equals("첫 줄\n둘째 줄"), "줄바꿈 그대로");
         check(!TextFix.changed("그대로야", "그대로야") && TextFix.changed("그대로야", "그대로 야"), "바뀐 것");
         check(TextFix.INSTRUCTIONS.contains("말투는 그대로") && TextFix.input("x").contains("<글>"), "지시");
+        for (int l = 1; l <= 3; l++) {
+            check(TextFix.instructions(TextFix.SENTENCE, l).contains(l + "단계") && TextFix.instructions(TextFix.SENTENCE, l).contains("말투는 그대로"), "문장 " + l + "단계");
+            check(TextFix.instructions(TextFix.PROMPT, l).contains(l + "단계") && TextFix.instructions(TextFix.PROMPT, l).contains("지어내지 않는다"), "프롬프트 " + l + "단계");
+        }
+        check(TextFix.instructions(TextFix.SENTENCE, 9).contains("3단계") && TextFix.instructions(TextFix.PROMPT, 0).contains("1단계"), "단계 범위");
+        check(TextFix.clean("다듬은 프롬프트: 요약해 줘", "요약해줘").equals("요약해 줘"), "프롬프트 머리말");
+        check(TextFix.aiApp("com.openai.chatgpt") && TextFix.aiApp("com.anthropic.claude") && !TextFix.aiApp("com.kakao.talk") && !TextFix.aiApp(null), "AI 앱");
     }
 
     /** 클립보드·이모지(준: "클립보드가 없어", "이모지 넣는것도 없어"). */

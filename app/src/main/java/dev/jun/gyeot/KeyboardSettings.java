@@ -29,6 +29,10 @@ final class KeyboardSettings {
     static final String[] EDGE_LABELS = {"좁게", "보통", "넓게", "더 넓게"};
     static int edgeIndex(Context context) { return Math.max(0, Math.min(3, prefs(context).getInt(EDGE, 1))); }
     static float edge(Context context) { return EDGES[edgeIndex(context)]; }
+    /** AI 교정 ✦의 마지막 선택(문장·프롬프트, 1~3단계). */
+    static String fixKind(Context context) { return prefs(context).getString("fixKind", dev.jun.gyeot.core.TextFix.SENTENCE); }
+    static int fixLevel(Context context) { return Math.max(1, Math.min(3, prefs(context).getInt("fixLevel", 1))); }
+    static void setFix(Context context, String kind, int level) { prefs(context).edit().putString("fixKind", kind).putInt("fixLevel", level).apply(); }
     /** 키 사이 경계 무시(KeyTouch.dead: 키 폭의 비율). */
     static final float[] DEADS = {0f, 0.06f, 0.1f, 0.15f};
     static final String[] DEAD_LABELS = {"끔", "좁게", "보통", "넓게"};

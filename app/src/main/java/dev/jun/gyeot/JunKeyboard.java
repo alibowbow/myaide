@@ -286,8 +286,13 @@ public final class JunKeyboard extends InputMethodService implements KeyboardVie
     private String fixFrom, fixTo; private int fixStart = -1, fixEnd = -1, fixRun;
     private final java.util.concurrent.atomic.AtomicReference<Runnable> fixCancel = new java.util.concurrent.atomic.AtomicReference<>();
 
-    @Override public void fixStart() {
+    @Override public boolean aiChat() { return TextFix.aiApp(app); }
+    @Override public String fixKind() { return KeyboardSettings.fixKind(this); }
+    @Override public int fixLevel() { return KeyboardSettings.fixLevel(this); }
+
+    @Override public void fixStart(String kind, int level) {
         if (view == null) return;
+        KeyboardSettings.setFix(this, kind, level);
         int run = ++fixRun; fixTo = null; undoFrom = null; stopFix();
         if (secret) { view.fixShow(KeyboardView.FIX_ERROR, "비밀번호 칸은 읽지 않아요", null); return; }
         InputConnection ic = getCurrentInputConnection();
@@ -316,7 +321,7 @@ public final class JunKeyboard extends InputMethodService implements KeyboardVie
         if (KeyboardFix.modelName(store) == null) { view.fixShow(KeyboardView.FIX_ERROR, "메인 대화의 AI를 연결해 주세요", null); return; }
         view.fixShow(KeyboardView.FIX_BUSY, null, null);
         String asked = text;
-        KeyboardFix.ask(store, asked, fixCancel,
+        KeyboardFix.ask(store, asked, kind, level, fixCancel,
             fixed -> {
                 if (run != fixRun || view == null) return;
                 if (!TextFix.changed(asked, fixed)) { view.fixShow(KeyboardView.FIX_SAME, null, null); return; }
