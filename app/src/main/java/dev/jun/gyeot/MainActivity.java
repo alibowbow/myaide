@@ -6243,9 +6243,37 @@ public final class MainActivity extends Activity {
         learned.postDelayed(watch[0], 1500);
         ui.addRow(habit, ui.dangerRow("손버릇 지우기", "처음부터 다시 배워요", () -> { KeyboardSettings.clearHabit(this); showTab(2); }), false);
         add(habit, 0);
+        add(ui.sectionHeader("터치 기록"), 0);
+        LinearLayout traced = ui.group();
+        ui.addRow(traced, ui.switchRow("터치 기록", "닿은 키·자리, 동시에 누른 손가락, 들어간 글자 · 30분 동안", KeyboardSettings.tracing(), on -> KeyboardSettings.setTracing(on)), false);
+        LinearLayout copyTrace = ui.listRow(0, 0, "기록 복사", traceLine(), ui.chevron(), () -> {
+            String text = KeyboardSettings.TRACE.text();
+            if (text.isEmpty()) { android.widget.Toast.makeText(this, "아직 기록이 없어요", android.widget.Toast.LENGTH_SHORT).show(); return; }
+            getSystemService(ClipboardManager.class).setPrimaryClip(ClipData.newPlainText("들퍼레 자판 터치 기록", text));
+            android.widget.Toast.makeText(this, "터치 기록 " + KeyboardSettings.TRACE.size() + "줄을 복사했어요", android.widget.Toast.LENGTH_SHORT).show();
+        });
+        ui.addRow(traced, copyTrace, false);
+        ui.addRow(traced, ui.dangerRow("기록 지우기", "메모리에 있는 기록을 지워요", () -> { KeyboardSettings.TRACE.clear(); showTab(2); }), false);
+        add(traced, 0);
+        Runnable[] watchTrace = new Runnable[1];
+        watchTrace[0] = () -> {
+            if (!copyTrace.isAttachedToWindow()) return;
+            TextView sub = subtitleOf(copyTrace);
+            String line = traceLine();
+            if (sub != null && !line.contentEquals(sub.getText())) sub.setText(line);
+            copyTrace.postDelayed(watchTrace[0], 1500);
+        };
+        copyTrace.postDelayed(watchTrace[0], 1500);
+        add(ui.footer("터치 기록에는 친 글자가 들어 있어서 파일·폰 기록에 쓰지 않고 앱 메모리에만 최근 600줄을 두며, 앱이 닫히면 사라져요. 비밀번호 칸은 남기지 않아요. "
+            + "복사해서 보내 주면 어느 키를 누르려다 무엇이 들어갔는지 볼 수 있어요."), 8);
         add(ui.footer("넓은 화면에서는 자음은 왼손, 모음은 오른손 쪽으로 나눠 엄지로 쳐요. 키 사이 틈을 눌러도 가장 가까운 키가 들어가고, "
             + "ㄱ처럼 자음만 쳤을 때 자음·모음 경계를 누르면 모음으로 읽어요. 지우지 않은 글자마다 손가락이 키 가운데에서 얼마나 비켜 누르는지 배워 맞춰요. "
             + "쓴 글은 어디에도 보내지 않고, 손버릇 숫자만 이 폰에 남아요."), 16);
+    }
+    private static String traceLine() {
+        int n = KeyboardSettings.TRACE.size();
+        long left = KeyboardSettings.traceLeftMs();
+        return (n == 0 ? "기록 없음" : n + "줄") + (left > 0 ? " · " + Math.max(1, Math.round(left / 60_000.0)) + "분 남음" : " · 꺼짐");
     }
     /** listRow의 아래 줄. */
     private static TextView subtitleOf(LinearLayout row) {

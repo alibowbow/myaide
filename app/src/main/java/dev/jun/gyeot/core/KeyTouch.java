@@ -29,16 +29,21 @@ public final class KeyTouch {
     public final int[] seen = new int[2];
     /** 고침이 일어난 횟수(시험·기록용). */
     public int corrected;
+    /** 마지막 resolve의 단계(터치 기록용): 닿은 키, 손버릇만큼 옮긴 키, 경계 고침이 있었는지. */
+    public KeyLayout.Key lastRaw, lastShifted; public boolean lastBoundary;
 
     /** 손가락이 닿은 자리의 키. 아무 키도 가깝지 않으면 null. previous는 방금 누른 키(없으면 null). */
     public KeyLayout.Key resolve(List<KeyLayout.Key> keys, float x, float y, Hangul.Expect expect, KeyLayout.Key previous) {
+        lastRaw = lastShifted = null; lastBoundary = false;
         if (keys.isEmpty()) return null;
         KeyLayout.Key raw = nearest(keys, x, y);
+        lastRaw = raw;
         if (raw == null) return null;
         float w = raw.right - raw.left, h = raw.bottom - raw.top;
         // 손버릇만큼 옮겨서 다시 읽는다.
         float sx = x - dx[raw.side] * unitWidth(keys), sy = y - dy[raw.side] * h;
         KeyLayout.Key best = nearest(keys, sx, sy);
+        lastShifted = best;
         if (best == null) return null;
         if (expect == Hangul.Expect.VOWEL && isConsonant(best) && (previous == null || !previous.code.equals(best.code))) {
             {
@@ -48,7 +53,7 @@ public final class KeyTouch {
                     float d = distance(k, sx, sy);
                     if (d < otherD) { otherD = d; other = k; }
                 }
-                if (other != null && otherD <= slop) { corrected++; return other; }
+                if (other != null && otherD <= slop) { corrected++; lastBoundary = true; return other; }
             }
         }
         return best;
@@ -77,7 +82,7 @@ public final class KeyTouch {
     static boolean isConsonant(KeyLayout.Key k) { return k.code.length() == 1 && Hangul.isConsonant(k.code.charAt(0)); }
 
     /** 글자 키 하나의 폭(가장 좁은 글자 키). */
-    static float unitWidth(List<KeyLayout.Key> keys) {
+    public static float unitWidth(List<KeyLayout.Key> keys) {
         float u = Float.MAX_VALUE;
         for (KeyLayout.Key k : keys) if (k.row == 1) u = Math.min(u, (float) ((k.right - k.left) / k.unitW));
         return u == Float.MAX_VALUE ? 1 : u;

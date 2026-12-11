@@ -56,6 +56,14 @@ final class KeyboardSettings {
     static boolean haptic(Context context) { return prefs(context).getBoolean(HAPTIC, true); }
     static void setHaptic(Context context, boolean on) { prefs(context).edit().putBoolean(HAPTIC, on).apply(); }
 
+    /** 터치 기록(준이 켰을 때만, 메모리에만, 켠 뒤 30분까지): core/KeyTrace. */
+    static final dev.jun.gyeot.core.KeyTrace TRACE = new dev.jun.gyeot.core.KeyTrace();
+    static final long TRACE_MS = 30 * 60_000L;
+    private static volatile long traceUntil;
+    static boolean tracing() { return System.currentTimeMillis() < traceUntil; }
+    static void setTracing(boolean on) { traceUntil = on ? System.currentTimeMillis() + TRACE_MS : 0; }
+    static long traceLeftMs() { return Math.max(0, traceUntil - System.currentTimeMillis()); }
+
     /** 배운 손버릇(쪽마다 x·y 어긋남, 키 폭·높이 비율, 배운 손가락 수). */
     static void loadHabit(Context context, float[] dx, float[] dy, int[] seen) {
         SharedPreferences p = prefs(context);

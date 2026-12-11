@@ -58,6 +58,7 @@ public final class JunKeyboard extends InputMethodService implements KeyboardVie
         else sheet = letters == KeyLayout.Sheet.ENGLISH || letters == KeyLayout.Sheet.ENGLISH_SHIFT ? KeyLayout.Sheet.ENGLISH : KeyLayout.Sheet.HANGUL;
         if (sheet != KeyLayout.Sheet.SYMBOLS) letters = sheet;
         if (view != null) view.reloadSettings();
+        if (KeyboardSettings.tracing()) KeyboardSettings.TRACE.add(System.currentTimeMillis(), secret ? "── 비밀번호 칸 · 기록 안 함" : "── 새 입력창 · " + app + " · " + sheet);
         refresh();
     }
 
@@ -66,6 +67,7 @@ public final class JunKeyboard extends InputMethodService implements KeyboardVie
         // 손가락으로 커서를 옮기면 조합을 끝낸다. 자판이 보낸 자리의 늦은 알림은 아니다(한국어 → 한ㄱㅜㄱ어가 되던 것).
         if (cursor.moved(hangul.isComposing(), newStart, newEnd, candStart, candEnd)) {
             breaks++;
+            if (traceable() && KeyboardSettings.tracing()) KeyboardSettings.TRACE.add(System.currentTimeMillis(), "✂ 조합이 끊김 · 커서 " + newStart + " · 조합 자리 " + candStart + "~" + candEnd);
             if (breaks <= 3 && !secret) log("조합이 끊김 · 커서 " + newStart + (newEnd != newStart ? "~" + newEnd : "") + " · 조합 자리 " + candStart + "~" + candEnd);
             hangul.reset();
             InputConnection ic = getCurrentInputConnection();
@@ -118,6 +120,7 @@ public final class JunKeyboard extends InputMethodService implements KeyboardVie
                     if (!done.isEmpty()) ic.commitText(done, 1);
                     ic.setComposingText(now, 1);
                     ic.endBatchEdit();
+                    if (traceable() && KeyboardSettings.tracing()) KeyboardSettings.TRACE.add(System.currentTimeMillis(), dev.jun.gyeot.core.KeyTrace.output(done, now));
                 } else { finishComposing(); commit(ic, key.code); }
                 unshift();
             }
@@ -125,10 +128,13 @@ public final class JunKeyboard extends InputMethodService implements KeyboardVie
         refresh();
     }
 
+    @Override public boolean traceable() { return !secret; }
+
     @Override public void delete() {
         InputConnection ic = getCurrentInputConnection();
         if (ic == null) return;
         deletes++;
+        if (traceable() && KeyboardSettings.tracing()) KeyboardSettings.TRACE.add(System.currentTimeMillis(), "⌫ 지우기" + (hangul.isComposing() ? " (조합 '" + hangul.composing() + "'에서)" : ""));
         if (hangul.backspace()) {
             String text = hangul.composing();
             cursor.composingNow(text);

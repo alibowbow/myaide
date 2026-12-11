@@ -35,6 +35,8 @@ final class KeyboardView extends View {
         Hangul.Expect expects();
         void toolbar(String action);
         void pickKeyboard();
+        /** 터치 기록을 남겨도 되는 칸인지(비밀번호 칸은 아님). */
+        default boolean traceable() { return true; }
     }
 
     private final Keys keys;
@@ -51,7 +53,11 @@ final class KeyboardView extends View {
     private boolean shiftLocked, haptic = true;
 
     /** 손가락마다: 누른 키, 누른 자리, 시각. */
-    private static final class Press { KeyLayout.Key key; float x, y; String strip; boolean longFired; int correctedBefore; }
+    private static final class Press { KeyLayout.Key key; float x, y; String strip; boolean longFired; int correctedBefore; int finger; }
+    /** 터치 기록의 손가락 번호(1부터, 입력창마다 다시). */
+    private int fingers; private boolean told;
+    private boolean tracing() { return KeyboardSettings.tracing() && keys.traceable(); }
+    private void trace(String line) { KeyboardSettings.TRACE.add(System.currentTimeMillis(), line); }
     private final SparseArray<Press> presses = new SparseArray<>();
     /** 한 번 들어간 글자 키의 손가락(손버릇 배우기는 다음 키가 지우기가 아닐 때). */
     private KeyLayout.Key pendingKey, lastKey; private float pendingX, pendingY;
@@ -79,6 +85,7 @@ final class KeyboardView extends View {
     void reloadSettings() {
         laidWidth = -1; haptic = KeyboardSettings.haptic(getContext());
         if (clears != KeyboardSettings.habitClears(getContext())) loadHabit();
+        fingers = 0; told = false;
         requestLayout(); invalidate();
     }
 
@@ -253,12 +260,24 @@ final class KeyboardView extends View {
         String strip = stripAt(x, y);
         if (strip != null) { p.strip = strip; presses.put(id, p); return; }
         // 다른 손가락이 아직 떠 있으면 그 글자를 먼저 넣는다(양손으로 빨리 칠 때 순서).
+        int others = presses.size();
         for (int i = presses.size() - 1; i >= 0; i--) {
             Press earlier = presses.valueAt(i);
-            if (earlier.key != null && earlier.key.letter()) { presses.removeAt(i); fire(earlier); }
+            if (earlier.key != null && earlier.key.letter()) {
+                presses.removeAt(i);
+                if (tracing()) trace(dev.jun.gyeot.core.KeyTrace.up(earlier.finger, earlier.key, 0, 0, true, layout));
+                fire(earlier);
+            }
         }
         p.correctedBefore = touch.corrected;
         p.key = touch.resolve(layout, x, y, keys.expects(), lastKey);
+        p.finger = ++fingers;
+        if (tracing() && !told) {
+            told = true;
+            trace(String.format(java.util.Locale.ROOT, "배치 %s · 폭 %ddp · 키 크기 %.2f · 높이 %.2f · 손버릇 왼 %+.0f%%,%+.0f%% 오른 %+.0f%%,%+.0f%%", mode, Math.round(getWidth() / density), scale,
+                KeyboardSettings.tall(getContext()), touch.dx[0] * 100, touch.dy[0] * 100, touch.dx[1] * 100, touch.dy[1] * 100));
+        }
+        if (tracing()) trace(dev.jun.gyeot.core.KeyTrace.down(p.finger, others, x, y, touch.lastRaw, touch.lastShifted, p.key, touch.lastBoundary, layout));
         if (p.key == null) return;
         presses.put(id, p);
         if (haptic) performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP);
@@ -277,7 +296,10 @@ final class KeyboardView extends View {
         presses.remove(id);
         if (p.strip != null) {
             if (!p.strip.isEmpty() && p.strip.equals(stripAt(x, y))) keys.toolbar(p.strip);
-        } else if (p.key != null && !p.key.code.equals(KeyLayout.DEL) && !p.longFired) fire(p);
+        } else if (p.key != null && !p.key.code.equals(KeyLayout.DEL) && !p.longFired) {
+            if (tracing()) trace(dev.jun.gyeot.core.KeyTrace.up(p.finger, p.key, x - p.x, y - p.y, false, layout));
+            fire(p);
+        }
         if (!deleteHeld()) main.removeCallbacks(repeat);
         invalidate();
     }

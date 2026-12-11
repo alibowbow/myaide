@@ -18,6 +18,7 @@ public final class KeyboardRegression {
         layouts();
         touches();
         lateCursor();
+        trace();
         System.out.println("Keyboard regression checks passed: " + checks);
     }
 
@@ -205,6 +206,34 @@ public final class KeyboardRegression {
         int before = noisy.seen[0];
         noisy.learn(d, d.centerX(), d.bottom + 2f * (d.bottom - d.top), wide);
         check(noisy.seen[0] == before, "키에서 먼 손가락은 배우지 않음");
+    }
+
+    /** 터치 기록(준: "어느구역이 터치됐는지 뭘로 출력이 됐는지 동시에 두구역이 터치됐는지"): 닿은 키·자리, 손버릇·경계 고침, 동시 손가락, 들어간 글자. */
+    private static void trace() {
+        List<KeyLayout.Key> wide = KeyLayout.keys(KeyLayout.Sheet.HANGUL, false);
+        KeyLayout.place(wide, KeyLayout.Mode.WIDE, 1080, 0, 2.625f, 1);
+        KeyLayout.Key h = key(wide, "ㅎ"), o = key(wide, "ㅗ");
+        float w = h.right - h.left;
+        KeyTouch touch = new KeyTouch();
+        KeyLayout.Key got = touch.resolve(wide, h.right - 0.1f * w, h.centerY(), Hangul.Expect.VOWEL, null);
+        String down = KeyTrace.down(2, 1, h.right - 0.1f * w, h.centerY(), touch.lastRaw, touch.lastShifted, got, touch.lastBoundary, wide);
+        check(got == o && touch.lastRaw == h && touch.lastBoundary, "경계 고침 단계 " + touch.lastRaw + " " + got);
+        check(down.startsWith("↓2 [동시 2손가락] 닿은 키 ㅎ (오른쪽 +") && down.endsWith("→ 경계 고침 ㅗ"), down);
+        touch.dy[0] = 0.3f;
+        KeyLayout.Key d = key(wide, "ㄷ");
+        float lowY = d.bottom + 0.1f * (d.bottom - d.top);
+        got = touch.resolve(wide, d.centerX(), lowY, Hangul.Expect.EITHER, null);
+        down = KeyTrace.down(3, 0, d.centerX(), lowY, touch.lastRaw, touch.lastShifted, got, touch.lastBoundary, wide);
+        check(got == d && down.contains("→ 손버릇 ㄷ") && !down.contains("동시") && down.contains("위"), down);
+        check(KeyTrace.up(2, o, 0, 0, true, wide).equals("↑2 (다음 손가락이 먼저 내려와 넣음) ㅗ"), KeyTrace.up(2, o, 0, 0, true, wide));
+        check(KeyTrace.up(1, key(wide, KeyLayout.SPACE), w * 0.5f, 0, false, wide).contains("[띄어쓰기] · 미끄러짐 키 0.5개"), "미끄러짐");
+        check(KeyTrace.output("한", "ㄱ").equals("  = 확정 '한' 조합 'ㄱ'"), KeyTrace.output("한", "ㄱ"));
+        KeyTrace t = new KeyTrace();
+        for (int i = 0; i < KeyTrace.MAX + 50; i++) t.add(1_000_000L + i, "줄 " + i);
+        check(t.size() == KeyTrace.MAX && t.text().endsWith("+1ms 줄 " + (KeyTrace.MAX + 49)), "최근 600줄");
+        t.add(1_000_000L + KeyTrace.MAX + 5_000, "쉰 뒤");
+        check(t.text().endsWith("\n\n+4951ms 쉰 뒤"), "3초 넘게 쉬면 빈 줄");
+        t.clear(); check(t.size() == 0 && t.text().isEmpty(), "지우기");
     }
 
     /** 입력창이 커서 알림을 늦게 보내도(주소창·웹뷰) 조합이 끊기지 않는다: 한국어가 한ㄱㅜㄱ어가 되던 것. */
