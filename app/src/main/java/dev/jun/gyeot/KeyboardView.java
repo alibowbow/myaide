@@ -100,7 +100,7 @@ final class KeyboardView extends View {
 
     /** 설정이 바뀌었을 때(배치·크기·진동). 높이가 바뀔 수 있다. */
     void reloadSettings() {
-        laidWidth = -1; haptic = KeyboardSettings.haptic(getContext()); touch.dead = KeyboardSettings.dead(getContext());
+        laidWidth = -1; haptic = KeyboardSettings.haptic(getContext()); buzzAt = KeyboardSettings.buzzIndex(getContext()); touch.dead = KeyboardSettings.dead(getContext());
         if (clears != KeyboardSettings.habitClears(getContext())) loadHabit();
         fingers = 0; told = false;
         requestLayout(); invalidate();
@@ -296,6 +296,27 @@ final class KeyboardView extends View {
         paint.setStyle(was); paint.setStrokeWidth(stroke); paint.setStrokeCap(cap); paint.setStrokeJoin(join);
     }
 
+    /**
+     * 키 진동(준, 2026-12-11: "키보드에서 진동이 안 나와"): performHapticFeedback(KEYBOARD_TAP)은 폰의 '터치할 때 진동'(시스템 진동)이
+     * 꺼져 있으면 울리지 않아서, 다른 키보드처럼 진동 장치를 직접 짧게 울린다(설정의 세기). 진동 장치가 없거나 막히면 터치 피드백으로.
+     */
+    private int buzzAt = 1;
+    private android.os.Vibrator vibrator;
+    private void buzz() {
+        try {
+            if (vibrator == null) {
+                android.os.VibratorManager vm = getContext().getSystemService(android.os.VibratorManager.class);
+                vibrator = vm != null ? vm.getDefaultVibrator() : null;
+            }
+            if (vibrator != null && vibrator.hasVibrator()) {
+                int[] b = KeyboardSettings.BUZZ[Math.max(0, Math.min(2, buzzAt))];
+                vibrator.vibrate(android.os.VibrationEffect.createOneShot(b[0], vibrator.hasAmplitudeControl() ? b[1] : android.os.VibrationEffect.DEFAULT_AMPLITUDE));
+                return;
+            }
+        } catch (RuntimeException blocked) { /* 아래 터치 피드백으로 */ }
+        performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP);
+    }
+
     private boolean wideScreen() { return getWidth() / density >= 600; }
 
     private void drawStrip(Canvas canvas, int text, int muted) {
@@ -371,7 +392,7 @@ final class KeyboardView extends View {
             p.strip = "#panel"; presses.put(id, p);
             Hit hit = hitAt(x, y);
             if (hit != null && hit.repeats) { hit.run.run(); main.postDelayed(() -> repeatHit(id, hit), 420); }
-            if (haptic && hit != null) performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP);
+            if (haptic && hit != null) buzz();
             invalidate();
             return;
         }
@@ -396,7 +417,7 @@ final class KeyboardView extends View {
         if (tracing()) trace(dev.jun.gyeot.core.KeyTrace.down(p.finger, others, x, y, touch.lastRaw, touch.lastShifted, p.key, touch.lastBoundary, touch.lastDead, layout));
         if (p.key == null) return;
         presses.put(id, p);
-        if (haptic) performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP);
+        if (haptic) buzz();
         switch (p.key.code) {
             case KeyLayout.DEL -> { pendingKey = null; keys.delete(); main.postDelayed(repeat, 420); }
             case KeyLayout.SHIFT -> { keys.key(p.key); presses.remove(id); }

@@ -6227,6 +6227,8 @@ public final class MainActivity extends Activity {
         ui.addRow(look, ui.choiceRow("키 사이 경계 무시", "키 사이 경계 무시", "두 키 사이 경계를 누르면 아무것도 안 들어가요", KeyboardSettings.DEAD_LABELS, KeyboardSettings.deadIndex(this),
             i -> KeyboardSettings.setDead(this, i)), false);
         ui.addRow(look, ui.switchRow("누를 때 진동", "키마다 짧게", KeyboardSettings.haptic(this), on -> KeyboardSettings.setHaptic(this, on)), false);
+        ui.addRow(look, ui.choiceRow("진동 세기", "진동 세기", "폰의 터치 진동 설정과 상관없이 울려요", KeyboardSettings.BUZZ_LABELS, KeyboardSettings.buzzIndex(this),
+            i -> KeyboardSettings.setBuzz(this, i)), false);
         add(look, 0);
         add(ui.sectionHeader("클립보드"), 0);
         LinearLayout clips = ui.group();

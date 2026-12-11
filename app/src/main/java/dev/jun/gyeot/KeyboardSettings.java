@@ -88,6 +88,11 @@ final class KeyboardSettings {
     static float scale(Context context) { return SCALES[scaleIndex(context)]; }
     static void setScale(Context context, int index) { prefs(context).edit().putInt(SCALE, Math.max(0, Math.min(2, index))).apply(); }
 
+    /** 키 진동 세기(약하게 · 보통 · 강하게): 길이(ms)와 세기(1~255). */
+    static final int[][] BUZZ = {{10, 70}, {16, 140}, {24, 230}};
+    static final String[] BUZZ_LABELS = {"약하게", "보통", "강하게"};
+    static int buzzIndex(Context context) { return Math.max(0, Math.min(2, prefs(context).getInt("buzz", 1))); }
+    static void setBuzz(Context context, int index) { prefs(context).edit().putInt("buzz", Math.max(0, Math.min(2, index))).apply(); }
     static boolean haptic(Context context) { return prefs(context).getBoolean(HAPTIC, true); }
     static void setHaptic(Context context, boolean on) { prefs(context).edit().putBoolean(HAPTIC, on).apply(); }
 
