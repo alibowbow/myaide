@@ -1922,7 +1922,7 @@ public final class AssistantService extends Service {
                 boolean mediaAgy = PictureMaker.prefersAntigravity(store, engine);
                 boolean imageReady = mediaAgy ? store.antigravity.connected() : !AssistantProfileUi.route(store).isEmpty();
                 MediaWorkTools media = new MediaWorkTools(makes && !draw && store.workImages() && imageReady,
-                    makes && store.grok.connected(), makes && store.geminiSpeech() && store.gemini.hasKey(), makes && store.codexImages.connected(), mediaAllowed, mediaAllowed,
+                    makes && store.grok.connected(), makes && store.workSpeech() && store.gemini.hasKey(), makes && store.codexImages.connected(), mediaAllowed, mediaAllowed,
                     mediaHost(id, prompt, title, model, mediaAgy, control, onStage, madeMedia, codeOutputs, fetchedOutputs), () -> control.stopped || destroying || workRuns.get(id) != control,
                     files -> codeOutputs.set(dev.jun.gyeot.core.Jsons.copy(files)));
                 // Google Drive when the user connected it: search, read, upload, download, folders; changes only with the user's permission.
