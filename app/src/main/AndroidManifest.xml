@@ -178,6 +178,7 @@
              folded it stays (the camera opens again for the new screen). -->
         <activity android:name=".SilentCameraActivity" android:exported="false" android:theme="@style/AppTheme" android:taskAffinity="dev.jun.gyeot.silentcamera"
             android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden" />
+        <activity android:name=".LiveAvatarActivity" android:exported="false" android:windowSoftInputMode="adjustResize" />
         <activity android:name=".BuddyGuideActivity" android:exported="false" android:windowSoftInputMode="adjustResize" android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden" />
         <activity android:name=".BoardActivity" android:exported="false" android:windowSoftInputMode="adjustResize" />
         <!-- finishOnTaskLaunch: kept behind the home screen for the left page's quick return, closed when the app is opened from its icon. -->
