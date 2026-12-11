@@ -48,6 +48,7 @@ final class LeakRegression {
         browser();
         review();
         firstAddress();
+        optionalTransfers();
         gmail();
         connectors();
         System.out.println("Leak regression checks passed: " + checked);
@@ -212,6 +213,50 @@ final class LeakRegression {
         check(BrowserWorkJobs.firstAddress(read, job("쿠팡에서 에어프라이어 찾아 줘", "검색"), "https://www.coupang.com/np/search?q=" + q("에어프라이어")).decision() == LeakGuard.Decision.NONE, "the user's own search goes");
         check(BrowserWorkJobs.firstAddress(read, job("우리 동네 맛집 구글에서 찾아 줘", "검색"), "https://www.google.com/search?q=" + q("마포구 월드컵북로 396 누리꿈스퀘어 근처 맛집")).decision() == LeakGuard.Decision.NONE, "a Google search from memory goes");
         check(BrowserWorkJobs.firstAddress(read, job("https://evil.example/a 요약해 줘", "읽기"), "https://evil.example/a").decision() == LeakGuard.Decision.NONE, "the address the user gave opens");
+    }
+
+    private static void optionalTransfers() throws Exception {
+        String key = "skip_optional_transfer";
+        String marker = "SyntheticResearchMarkerOnly";
+        String target = "https://reference.example/info?q=" + marker;
+        JSONObject input = new JSONObject().put("url", target).put("request", "자료 확인 " + marker).put("expected_downloads", 1);
+        JSONObject args = new JSONObject().put("tasks", new JSONArray().put(input));
+        check(!BrowserWorkJobs.requests(args).getJSONObject(0).getBoolean(key), "기존 호출은 자동 생략하지 않는다");
+        input.put(key, "true");
+        boolean invalid = false;
+        try { BrowserWorkJobs.requests(args); } catch (IllegalArgumentException expected) { invalid = true; }
+        check(invalid, "문자열은 조사 옵션으로 인정하지 않는다");
+        input.put(key, true);
+        BrowserWorkJobs jobs = new BrowserWorkJobs("research-room", "research-run");
+        JSONObject task = jobs.add(BrowserWorkJobs.requests(args).getJSONObject(0));
+        String id = task.getString("job_id");
+        check(task.getBoolean(key) && task.getInt("expected_downloads") == 1, "조사 옵션과 다운로드 조건을 함께 보존한다");
+        check(jobs.running(id), "조사 작업 시작");
+        LeakGuard.Ledger read = new LeakGuard.Ledger();
+        read.read("memory", marker);
+        String request = job("이 기사 정리해서 블로그에 올려 줘", "공개 참고 자료 확인");
+        LeakGuard.Verdict first = BrowserWorkJobs.firstAddress(read, request, target);
+        check(first.decision() == LeakGuard.Decision.ASK && BrowserWorkJobs.skipTransfer(true, first), "첫 주소의 선택적 전송은 묻지 않고 생략한다");
+        check(!BrowserWorkJobs.skipTransfer(false, first), "필수 전송의 확인 절차는 유지한다");
+        check(BrowserWorkJobs.skipTransfer(true, read.typed("https://reference.example/", marker, false, "자료 조사", false)), "후속 입력의 선택적 전송도 생략한다");
+        check(!BrowserWorkJobs.skipTransfer(true, read.file(target, "drive", "sample.pdf", "자료 조사", false)), "파일 첨부 확인은 생략하지 않는다");
+        LeakGuard.Verdict refused = read.open(target, "이 기사 요약해 줘", true);
+        check(refused.decision() == LeakGuard.Decision.REFUSE && !BrowserWorkJobs.skipTransfer(true, refused), "읽기 전용 거절은 바꾸지 않는다");
+        check(!read.allowed("reference.example") && BrowserWorkJobs.firstAddress(read, request, target).decision() == LeakGuard.Decision.ASK, "생략은 사이트에 대한 전송 승인이 아니다");
+        String alternative = "https://public.example/articles/turbofan";
+        read.link("index.example", alternative);
+        LeakGuard.Verdict clean = read.open(alternative, "공개 자료 확인", true);
+        check(clean.decision() == LeakGuard.Decision.NONE && !BrowserWorkJobs.skipTransfer(true, clean), "별개의 공개 링크는 기존 판단대로 진행한다");
+        JSONObject result = BrowserWorkJobs.skippedTransfer();
+        check(!result.getBoolean("ok") && !result.getBoolean("action_executed") && !result.getBoolean("requires_user")
+            && !result.getBoolean("retryable") && result.getString("execution_status").equals("not_dispatched")
+            && !result.getString("replan_hint").isBlank(), "생략은 성공이나 재전송 요청이 아니다");
+        check(jobs.finish(id, result), "생략 결과 저장");
+        JSONObject receipt = jobs.status(id);
+        check(!receipt.getString("state").equals("done") && receipt.getJSONObject("result").getBoolean("optional_transfer_skipped"), "생략된 첫 주소를 완료로 집계하지 않는다");
+        check(!receipt.has("url") && !receipt.has("request") && !receipt.toString().contains(marker), "작업 결과에 보류한 주소나 원문을 복사하지 않는다");
+        check(!jobs.finish(id, new JSONObject().put("ok", true)), "생략을 뒤늦은 성공으로 덮어쓰지 않는다");
+        jobs.close();
     }
 
     // ── Gmail ───────────────────────────────────────────────────────────────────────────────────────
