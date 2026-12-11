@@ -4,6 +4,7 @@ import android.content.Context;
 import android.content.res.Configuration;
 import android.graphics.Canvas;
 import android.graphics.Paint;
+import android.graphics.Path;
 import android.graphics.RectF;
 import android.graphics.Typeface;
 import android.os.Handler;
@@ -245,6 +246,37 @@ final class KeyboardView extends View {
         canvas.drawText(glyph, r.centerX(), r.centerY() - (paint.descent() + paint.ascent()) / 2, paint);
     }
 
+    /**
+     * 클립보드 아이콘(준: "클립보드 버튼 … 이모지같은 촌스런 그림버튼 빼고", "벡터로 그린걸로"): 24칸 격자의 선 그림 — 둥근 판, 위의 집게,
+     * 글 두 줄. 📋 이모지는 폰마다 색 그림이라 다른 회색 선 버튼(☺ ⚙ ⌄)과 어울리지 않았다.
+     */
+    private final Path icon = new Path();
+    private void drawClipIcon(Canvas canvas, float cx, float cy, float size, int color) {
+        float u = size / 24f, l = cx - size / 2, t = cy - size / 2;
+        Paint.Style was = paint.getStyle(); float stroke = paint.getStrokeWidth(); Paint.Cap cap = paint.getStrokeCap(); Paint.Join join = paint.getStrokeJoin();
+        paint.setStyle(Paint.Style.STROKE); paint.setStrokeWidth(1.8f * u); paint.setStrokeCap(Paint.Cap.ROUND); paint.setStrokeJoin(Paint.Join.ROUND); paint.setColor(color);
+        // 판: 집게 양옆에서 시작해 둥근 네모로 돈다.
+        icon.reset();
+        icon.moveTo(l + 15.5f * u, t + 4.5f * u);
+        icon.lineTo(l + 17f * u, t + 4.5f * u);
+        icon.quadTo(l + 19f * u, t + 4.5f * u, l + 19f * u, t + 6.5f * u);
+        icon.lineTo(l + 19f * u, t + 19.5f * u);
+        icon.quadTo(l + 19f * u, t + 21.5f * u, l + 17f * u, t + 21.5f * u);
+        icon.lineTo(l + 7f * u, t + 21.5f * u);
+        icon.quadTo(l + 5f * u, t + 21.5f * u, l + 5f * u, t + 19.5f * u);
+        icon.lineTo(l + 5f * u, t + 6.5f * u);
+        icon.quadTo(l + 5f * u, t + 4.5f * u, l + 7f * u, t + 4.5f * u);
+        icon.lineTo(l + 8.5f * u, t + 4.5f * u);
+        canvas.drawPath(icon, paint);
+        // 집게
+        box.set(l + 8.5f * u, t + 2.5f * u, l + 15.5f * u, t + 6.5f * u);
+        canvas.drawRoundRect(box, 1.2f * u, 1.2f * u, paint);
+        // 글 두 줄
+        canvas.drawLine(l + 8.5f * u, t + 12f * u, l + 15.5f * u, t + 12f * u, paint);
+        canvas.drawLine(l + 8.5f * u, t + 16f * u, l + 13.5f * u, t + 16f * u, paint);
+        paint.setStyle(was); paint.setStrokeWidth(stroke); paint.setStrokeCap(cap); paint.setStrokeJoin(join);
+    }
+
     private boolean wideScreen() { return getWidth() / density >= 600; }
 
     private void drawStrip(Canvas canvas, int text, int muted) {
@@ -264,7 +296,8 @@ final class KeyboardView extends View {
         stripEmoji.set(w - 196 * density, 0, w - 148 * density, h);
         paint.setTextSize(17 * density); paint.setColor(muted);
         drawStripButton(canvas, stripEmoji, "☺", "emoji".equals(panel), muted);
-        drawStripButton(canvas, stripClip, "📋", "clip".equals(panel), muted);
+        drawStripButton(canvas, stripClip, "", "clip".equals(panel), muted);
+        drawClipIcon(canvas, stripClip.centerX(), stripClip.centerY(), 19 * density, muted);
         paint.setTextSize(17 * density); paint.setColor(muted);
         canvas.drawText("⚙", stripSettings.centerX(), h / 2 - (paint.descent() + paint.ascent()) / 2, paint);
         canvas.drawText("⌄", stripHide.centerX(), h / 2 - (paint.descent() + paint.ascent()) / 2 - 3 * density, paint);

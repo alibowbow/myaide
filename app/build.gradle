@@ -163,8 +163,9 @@ android {
         // 0.4.873: 0.4.872(아바타)에 들퍼레 자판 0.4.868~0.4.870과 나눔 가운데 간격 조절을 합친 판
         // 0.4.874: (첫 빌드는 퍼레 귀 테스트의 순서 경쟁으로 떨어져 다시) 홈 바로가기 두 줄 · 아래 줄은 AI 앱(ChatGPT·Gemini·Claude·Grok·그록봇·피클·뮤즈·클로드 듀엣·들퍼레), 위 줄에 들퍼레 설정
         // 0.4.875: 들퍼레 자판이 사진·파일 복사를 메인 스레드에서 통째로 읽어 앱(폰 조작·가장자리 막대 포함)이 멈추던 것: 글만 읽음
-        versionCode 900
-        versionName '0.4.875'
+        // 0.4.876: 들퍼레 자판 위 줄의 클립보드 버튼을 📋 이모지 대신 선으로 그린 아이콘으로
+        versionCode 901
+        versionName '0.4.876'
     }
     // The APK the phone installs is built from this type and re-signed with the pinned key (tools/build.py): never debuggable,
     // so a computer with USB debugging cannot run-as the app's files, attach a debugger to its keys or feed GeckoView a config
