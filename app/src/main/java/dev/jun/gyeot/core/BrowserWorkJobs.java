@@ -45,6 +45,21 @@ public final class BrowserWorkJobs {
         if (read == null) return new LeakGuard.Verdict(LeakGuard.Decision.NONE, null);
         return read.open(url, AutomationGate.userWords(request), AutomationGate.pureRead(AutomationGate.guardWords(request)));
     }
+    /** 조사 중 선택적인 전송만 건너뛴다. 전송 승인, 파일 첨부 승인, 기존 거절 해제는 하지 않는다. */
+    public static boolean skipTransfer(boolean enabled, LeakGuard.Verdict verdict) {
+        if (!enabled || verdict == null || verdict.decision() != LeakGuard.Decision.ASK || verdict.leak() == null) return false;
+        LeakGuard.How how = verdict.leak().how();
+        return how == LeakGuard.How.ADDRESS || how == LeakGuard.How.TYPED;
+    }
+    public static final String SKIP_HINT = "이 동작은 실행되지 않았으며 사용자가 승인한 것도 아닙니다. 같은 내용을 재입력하거나 다른 주소·사이트에 보내지 마세요. "
+        + "이미 확인한 공개 링크 중 보류된 내용이 포함되지 않은 링크를 변경 없이 열거나 독립적인 공개 자료를 찾아 조사를 계속하세요. "
+        + "대체 자료가 없으면 확인한 범위만 보고하고, 이 전송이 꼭 필요할 때만 needs_user로 마치세요.";
+    /** 첫 주소에서 중단한 작업은 성공이나 사용자 승인으로 기록하지 않으며, 보류된 데이터도 결과에 복사하지 않는다. */
+    public static JSONObject skippedTransfer() {
+        return obj("ok", false, "error_code", "optional_transfer_skipped", "optional_transfer_skipped", true,
+            "action_executed", false, "execution_status", "not_dispatched", "retryable", false,
+            "requires_user", false, "error", "선택적 외부 전송을 생략했어요. 아무것도 보내지 않았어요.", "replan_hint", SKIP_HINT);
+    }
     public synchronized JSONObject add(JSONObject task) {
         if (closed) throw new IllegalStateException("Browser owner closed");
         // Bound retained receipts, never discard active jobs.
