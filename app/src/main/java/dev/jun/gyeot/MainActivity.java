@@ -5105,6 +5105,10 @@ public final class MainActivity extends Activity {
         LinearLayout work = ui.group();
         ui.addRow(work, ui.switchRow("작업창에서 코드 실행 (파일 만들기)", "계산하고 엑셀·그래프·문서를 들퍼레 폴더로 보내요", store.workCode(), value -> store.settings.edit().putBoolean("workCode", value).apply()), false);
         ui.addRow(work, ui.switchRow("작업창에서 그림 그리기", "그려 달라고 할 때만 그려요 · 음성 비서의 그림도 따라요", store.workImages(), value -> store.settings.edit().putBoolean("workImages", value).apply()), false);
+        ui.addRow(work, ui.switchRow("작업창에서 내레이션 만들기", store.gemini.hasKey()
+            ? "음성 파일을 만들 때 원고를 Gemini에 보내요 · 요금이 붙을 수 있어요"
+            : "Gemini API 키가 필요해요 · 음성 파일을 만들 때 원고를 보내며 요금이 붙을 수 있어요",
+            store.workSpeech(), value -> { store.settings.edit().putBoolean("workSpeech", value).apply(); store.changed(); }), false);
         ui.addRow(work, ui.switchRow("작업창 대화 자동 분류 (AI)", "첫 답이 오면 분류·제목·태그를 붙여요", store.autoSort(), value -> { store.settings.edit().putBoolean("autoSort", value).apply(); store.changed(); }), false);
         boolean refused = store.chatgptSearchRefused || store.claudeSearchRefused;
         LinearLayout search = ui.switchRow("웹 검색 사용 (최신 정보·출처)", refused ? "이번 실행에서는 연결이 검색을 거부했어요 · 껐다 켜면 다시 시도해요" : "작업창과 분석에서 웹을 찾고 출처를 붙여요",
@@ -5126,6 +5130,7 @@ public final class MainActivity extends Activity {
         add(ui.footer("API 키로 연결했다면 코드 실행·그림·검색마다 요금이 붙을 수 있어요. 자동 분류는 대화마다 짧은 요청이 한두 번 더 가요."), 0);
         add(ui.details("자세히", "코드 · ChatGPT·Claude는 각자의 격리된 공간에서 코드를 돌려 계산하고 엑셀·그래프·문서 파일을 휴대폰 다운로드 → 들퍼레 폴더로 보내요. Gemini·Grok은 코드로 계산·확인만 하고 파일은 보내지 못해요. 휴대폰에서 코드를 실행하지는 않고, 쓸 수 없는 연결이면 코드 없이 답해요.\n"
             + "그림 · “고양이 일러스트 그려 줘”, “이 사진 배경을 바다로 바꿔 줘”처럼 말하면 선택한 이미지 도구로 그려 사진 → 들퍼레 폴더에 저장하고 대화에 보여 줘요. Claude·Gemini·Grok·NIM도 같은 이미지 연결로 그리고 앞에서 만든 그림을 고쳐요. “더 밝게”처럼 이어서 고치거나 Claude로 바꿔 평가받을 수 있고, 연결 방식에 따라 거부될 수 있어요.\n"
+            + "내레이션 · 다음 작업부터 영상 해설이나 음성 파일을 만들 수 있어요. Gemini API 키의 사용 한도를 쓰지만, 음성 비서의 인사와 읽어 주기 설정은 바뀌지 않아요.\n"
             + "분류 · 그 작업창에서 고른 모델과 생각 깊이로 대화를 읽어요. 대화가 길어지면 한 번 더 정리하고, 직접 지은 이름과 분류는 바꾸지 않아요. 끄면 키워드로만 추정해요.\n"
             + "다른 곳 · 메인 대화의 검색은 입력창 위 ‘검색’에서, 그림은 메인 대화의 대화 설정에서, 음성 비서의 검색은 음성 대화 · 조작 → 검색에서 따로 정해요."), 0);
         TextView where = ui.label("모델과 생각 깊이는 각 작업창에서, 녹음 요약 모델은 음성 비서 화면의 ‘녹음’에서 골라요.", 12, MUTED); where.setPadding(ui.dp(16), ui.dp(4), ui.dp(16), 0); add(where, 16);
