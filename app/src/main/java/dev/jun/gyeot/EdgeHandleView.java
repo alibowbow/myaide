@@ -82,7 +82,7 @@ final class EdgeHandleView extends View {
         // The lower side mirrors the upper one: from the tip back to the edge.
         float span = bottom - tipBottom;
         path.cubicTo(x(c2x, w), lerp(tipBottom + span / 3, tipBottom, k), x(c1x, w), lerp(tipBottom + 2 * span / 3, bottom - span * 0.85f, k), x(0, w), bottom);
-        path.close();
+        // 화면 가장자리 쪽 변은 닫지 않는다(그 선은 안 보이게: 준 "우변과 닿는부분 선은 없애줘").
         // 안은 투명, 테두리만(준, 2026-12-11: "음성조작바 테두리만 보이게하고 내부색상은 투명하게").
         canvas.drawPath(path, rim);
     }
