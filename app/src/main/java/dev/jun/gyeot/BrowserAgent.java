@@ -189,12 +189,18 @@ final class BrowserAgent {
     private final java.util.Set<String> driveFiles = new java.util.HashSet<>();
     /** The owner's question about a held step, while it waits (OwnerAsk); the watchdog does not read or stall then. */
     private OwnerAsk.Question ownerQuestion;
+    // Work의 공개 자료 조사에서만 사용한다. 전송 권한을 부여하거나 기존 거절을 해제하지 않는다.
+    private boolean skipOptionalTransfer;
     /** The next step is decided with the chosen effort, not the quick one: the last step failed, changed nothing or went in circles. */
     private boolean hardNext = true;
     private final StringBuilder answer = new StringBuilder();
     private final JSONArray history = arr();
     private final String request, visibleRequest;
     BrowserAgent(BrowserEngine engine, String request, Consumer<JSONObject> result) { this(engine, request, null, result); }
+    BrowserAgent(BrowserEngine engine, String request, boolean skipOptionalTransfer, Consumer<JSONObject> result) {
+        this(engine, request, null, result);
+        this.skipOptionalTransfer = engine.workEngine && skipOptionalTransfer;
+    }
     BrowserAgent(BrowserEngine engine, String request, String visibleRequest, Consumer<JSONObject> result) {
         this(engine, request, visibleRequest, result, monotonicClock());
     }
@@ -970,6 +976,18 @@ final class BrowserAgent {
         if (held.decision() == dev.jun.gyeot.core.LeakGuard.Decision.REFUSE) {
             engine.record(lease, "보내지 않음 · " + leak.site() + " · 읽기만 부탁하신 작업");
             refuseProposal(proposed, new AutomationGate.Verdict(AutomationGate.Tier.CONSEQUENTIAL, AutomationGate.Kind.SEND, false, AutomationGate.NOT_REQUESTED, leak.refusal()), reply, leak.hint(true));
+            return;
+        }
+        if (skipOptionalTransfer && held.decision() == dev.jun.gyeot.core.LeakGuard.Decision.ASK
+                && leak.how() != dev.jun.gyeot.core.LeakGuard.How.FILE) {
+            engine.record(lease, "선택적 외부 전송 생략 · 다른 공개 자료 확인");
+            hardNext = true;
+            refuseProposal(proposed, new AutomationGate.Verdict(AutomationGate.Tier.CONSEQUENTIAL,
+                AutomationGate.Kind.SEND, false, dev.jun.gyeot.core.LeakGuard.HELD,
+                "자료 조사에 필수가 아닌 외부 전송을 생략했어요. 아무것도 보내지 않았어요."), reply,
+                "이 동작은 실행되지 않았으며 사용자가 승인한 것도 아닙니다. 같은 내용을 재입력하거나 다른 주소·사이트에 보내지 마세요. "
+                + "이미 확인한 공개 링크를 변경 없이 열거나 별도의 공개 자료를 찾아 원래 조사를 계속하세요. "
+                + "대체 자료가 없으면 확인한 범위만 보고하고, 이 전송이 꼭 필요할 때만 needs_user로 마치세요.");
             return;
         }
         engine.record(lease, "확인을 기다림 · " + leak.site() + "에 읽은 내용 보내기");
