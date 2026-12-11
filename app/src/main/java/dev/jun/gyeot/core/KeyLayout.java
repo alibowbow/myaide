@@ -87,10 +87,17 @@ public final class KeyLayout {
         return (mode == Mode.SPLIT ? 52 : 50) * density * scale;
     }
 
+    /**
+     * 화면 가장자리 여백(픽셀, 왼쪽·오른쪽). 맨 끝 키는 엄지가 닿기 힘들어(준, 2026-12-11: "양쪽 가장자리는 약간의 여백을 좀 줘
+     * 가장 가장자리는 타이핑 하기가 빡세 특히 왼쪽이 더 그럼") 나눔은 왼쪽 24dp·오른쪽 16dp, 화면 가득은 왼쪽 10dp·오른쪽 6dp.
+     */
+    public static float padLeft(Mode mode, float density) { return (mode == Mode.SPLIT ? 24 : mode == Mode.WIDE ? 10 : 6) * density; }
+    public static float padRight(Mode mode, float density) { return (mode == Mode.SPLIT ? 16 : 6) * density; }
+
     /** 나눔이 들어갈 만큼 넓은 화면인가(두 덩어리 사이에 최소 한 키 폭의 틈). */
     public static boolean splitFits(float width, float density, float scale) {
         float u = unit(Mode.SPLIT, width, density, scale);
-        return width >= 11.5f * u + 2 * 6 * density;
+        return width >= 11.5f * u + padLeft(Mode.SPLIT, density) + padRight(Mode.SPLIT, density);
     }
 
     /**
@@ -101,14 +108,15 @@ public final class KeyLayout {
 
     /** tall: 키 높이 설정(폭은 그대로 두고 줄 높이만 곱한다; 준: "키보드 너비조절만 있고 높이 조절이 없어"). */
     public static void place(List<Key> keys, Mode mode, float width, float top, float density, float scale, float tall) {
-        float u = unit(mode, width, density, scale), h = rowHeight(mode, density, scale) * tall, pad = 6 * density;
-        if (mode == Mode.WIDE) u = (width - 2 * pad) / 10f;
-        float origin = mode == Mode.CENTER ? (width - 10 * u) / 2 : pad;
+        float u = unit(mode, width, density, scale), h = rowHeight(mode, density, scale) * tall;
+        float padL = padLeft(mode, density), padR = padRight(mode, density);
+        if (mode == Mode.WIDE) u = (width - padL - padR) / 10f;
+        float origin = mode == Mode.CENTER ? (width - 10 * u) / 2 : padL;
         for (Key k : keys) {
             k.top = top + k.row * h; k.bottom = k.top + h;
             boolean right = mode == Mode.SPLIT && k.unitX >= splitAt(k.row) - 1e-9;
             k.side = right ? 1 : 0;
-            if (right) { k.left = (float) (width - pad - (10 - k.unitX) * u); k.right = (float) (width - pad - (10 - k.unitX - k.unitW) * u); }
+            if (right) { k.left = (float) (width - padR - (10 - k.unitX) * u); k.right = (float) (width - padR - (10 - k.unitX - k.unitW) * u); }
             else { k.left = (float) (origin + k.unitX * u); k.right = (float) (origin + (k.unitX + k.unitW) * u); }
             k.drawLeft = k.left; k.drawRight = k.right;
         }

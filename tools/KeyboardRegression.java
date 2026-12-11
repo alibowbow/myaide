@@ -85,6 +85,14 @@ public final class KeyboardRegression {
     }
 
     private static void layouts() {
+        check(KeyLayout.padLeft(KeyLayout.Mode.SPLIT, D) > KeyLayout.padRight(KeyLayout.Mode.SPLIT, D) && KeyLayout.padRight(KeyLayout.Mode.SPLIT, D) >= 12 * D, "나눔 가장자리 여백, 왼쪽이 더 넓게");
+        {
+            java.util.List<KeyLayout.Key> fold = KeyLayout.keys(KeyLayout.Sheet.HANGUL, true);
+            KeyLayout.place(fold, KeyLayout.Mode.SPLIT, FOLD_W, 0, D, 1);
+            float minL = Float.MAX_VALUE, maxR = 0;
+            for (KeyLayout.Key k : fold) { minL = Math.min(minL, k.drawLeft); maxR = Math.max(maxR, k.drawRight); }
+            check(minL >= 24 * D - 0.5f && FOLD_W - maxR >= 16 * D - 0.5f, "펼친 폴드 나눔: 맨 끝 키가 가장자리에서 떨어짐 " + minL / D + " · " + (FOLD_W - maxR) / D);
+        }
         check(!KeyLayout.splitFits(PHONE_W, D, 1), "폰 화면에는 나눔이 안 들어감");
         check(KeyLayout.splitFits(FOLD_W, D, 1), "펼친 폴드에는 나눔");
         check(KeyLayout.splitFits(FOLD_W, D, 1.1f), "펼친 폴드에는 크게도 나눔");
@@ -97,7 +105,7 @@ public final class KeyboardRegression {
                 check(a.left >= 0 && a.right <= width + 0.5f, where + ": 화면 안 " + a);
                 check(a.right - a.left >= 30 * D, where + ": 너무 좁은 키 " + a);
                 check(a.drawLeft >= a.left - 0.5f && a.drawRight <= a.right + 0.5f, where + ": 보이는 키는 누르는 칸 안 " + a);
-                float unitPx = mode == KeyLayout.Mode.WIDE ? (width - 12 * D) / 10f : KeyLayout.unit(mode, width, D, 1);
+                float unitPx = mode == KeyLayout.Mode.WIDE ? (width - KeyLayout.padLeft(mode, D) - KeyLayout.padRight(mode, D)) / 10f : KeyLayout.unit(mode, width, D, 1);
                 check(Math.abs((a.drawRight - a.drawLeft) - (float) a.unitW * unitPx) < 1, where + ": 보이는 키 폭은 단위 그대로 " + a);
                 for (KeyLayout.Key b : keys) if (a != b) {
                     boolean overlap = a.left < b.right - 0.5f && b.left < a.right - 0.5f && a.top < b.bottom - 0.5f && b.top < a.bottom - 0.5f;
