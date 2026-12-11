@@ -22,7 +22,7 @@ final class EdgeHandleView extends View {
      * 은은한 웜 그래파이트(준, 2026-12-11: "색상을 좀 더 고급스럽고 은은하게": 전에는 반투명 테라코타 한 색): 위아래로 살짝 밝아졌다
      * 어두워지는 그라데이션, 둘레에 얇은 샴페인 골드 선(밝은 바탕에서는 몸이, 어두운 바탕에서는 선이 보인다).
      */
-    private static final int TOP = 0xd9524c47, MID = 0xe03a3633, BOTTOM = 0xd92c2926, RIM = 0xff9a7d55;
+    private static final int TOP = 0xd9524c47, MID = 0xe03a3633, BOTTOM = 0xd92c2926, RIM_LIGHT = 0xff6e5432, RIM_DARK = 0xb3b39b74;
     private float shadedFor = -1;
     private final Path path = new Path();
     private boolean right = true;
@@ -34,9 +34,10 @@ final class EdgeHandleView extends View {
         super(context);
         density = context.getResources().getDisplayMetrics().density;
         paint.setColor(color); paint.setStyle(Paint.Style.FILL); paint.setPathEffect(new CornerPathEffect(4 * density));
-        rim.setColor(RIM); rim.setStyle(Paint.Style.STROKE); rim.setStrokeWidth(Math.max(2f, 1.7f * density)); rim.setPathEffect(new CornerPathEffect(4 * density));
+        rim.setStyle(Paint.Style.STROKE); rim.setStrokeWidth(Math.max(2f, 1.7f * density)); rim.setPathEffect(new CornerPathEffect(4 * density));
     }
     private float dp(float value) { return value * density; }
+    @Override protected void onConfigurationChanged(android.content.res.Configuration c) { super.onConfigurationChanged(c); invalidate(); }
     void side(boolean right) { this.right = right; invalidate(); }
     float pull() { return pull; }
     /** The finger pulls the tip to this depth, at this height. */
@@ -60,6 +61,9 @@ final class EdgeHandleView extends View {
     }
 
     @Override protected void onDraw(Canvas canvas) {
+        // 다른 앱 위에 따로 뜬 창이라 밑 화면 색을 알 수 없어, 폰의 라이트·다크로 진하기를 바꾼다(준: "밝은곳에선 너무 연하고 어두운 곳에선 너무 진해").
+        boolean night = (android.content.res.Resources.getSystem().getConfiguration().uiMode & android.content.res.Configuration.UI_MODE_NIGHT_MASK) == android.content.res.Configuration.UI_MODE_NIGHT_YES;
+        rim.setColor(night ? RIM_DARK : RIM_LIGHT);
         float w = getWidth(), h = getHeight();
         // The resting trapezoid: 76dp along the edge, 46dp on the inner side, 6dp thick, in the window's middle.
         float base = Math.min(h - dp(8), dp(76)), thick = dp(6);
