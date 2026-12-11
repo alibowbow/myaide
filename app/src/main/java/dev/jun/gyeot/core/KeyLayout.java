@@ -97,8 +97,11 @@ public final class KeyLayout {
      * 키를 픽셀 칸에 놓는다. top은 첫 줄의 위, pad는 화면 가장자리 여백. 누르는 칸은 키 사이 틈 없이 이어진다(보이는 키는 그리는
      * 쪽이 안쪽으로 줄인다).
      */
-    public static void place(List<Key> keys, Mode mode, float width, float top, float density, float scale) {
-        float u = unit(mode, width, density, scale), h = rowHeight(mode, density, scale), pad = 6 * density;
+    public static void place(List<Key> keys, Mode mode, float width, float top, float density, float scale) { place(keys, mode, width, top, density, scale, 1); }
+
+    /** tall: 키 높이 설정(폭은 그대로 두고 줄 높이만 곱한다; 준: "키보드 너비조절만 있고 높이 조절이 없어"). */
+    public static void place(List<Key> keys, Mode mode, float width, float top, float density, float scale, float tall) {
+        float u = unit(mode, width, density, scale), h = rowHeight(mode, density, scale) * tall, pad = 6 * density;
         if (mode == Mode.WIDE) u = (width - 2 * pad) / 10f;
         float origin = mode == Mode.CENTER ? (width - 10 * u) / 2 : pad;
         for (Key k : keys) {
@@ -126,7 +129,8 @@ public final class KeyLayout {
     }
 
     /** 다섯 줄 높이. */
-    public static float height(Mode mode, float density, float scale) { return 5 * rowHeight(mode, density, scale); }
+    public static float height(Mode mode, float density, float scale) { return height(mode, density, scale, 1); }
+    public static float height(Mode mode, float density, float scale, float tall) { return 5 * rowHeight(mode, density, scale) * tall; }
 
     private static float clamp(float v, float lo, float hi) { return Math.max(lo, Math.min(hi, v)); }
 }

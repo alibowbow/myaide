@@ -17,6 +17,7 @@ public final class KeyboardRegression {
         everySyllable();
         layouts();
         touches();
+        lateCursor();
         System.out.println("Keyboard regression checks passed: " + checks);
     }
 
@@ -180,5 +181,60 @@ public final class KeyboardRegression {
         check(habit.dy[0] > 0.2f, "기능 키는 배우지 않음");
         for (int round = 0; round < 2000; round++) habit.learn(d, d.centerX(), d.centerY() + 0.29f * (d.bottom - d.top), wide);
         check(habit.dy[0] <= 0.3f, "손버릇은 키 높이의 30%까지만 " + habit.dy[0]);
+    }
+
+    /** 입력창이 커서 알림을 늦게 보내도(주소창·웹뷰) 조합이 끊기지 않는다: 한국어가 한ㄱㅜㄱ어가 되던 것. */
+    private static void lateCursor() {
+        for (int lag = 0; lag <= 3; lag++) {
+            same("한국어", typeLate("ㅎㅏㄴㄱㅜㄱㅇㅓ", lag, "앞글 "), "늦은 알림 " + lag + "번");
+            same("값이 읽어요", typeLate("ㄱㅏㅂㅅㅇㅣ ㅇㅣㄹㄱㅇㅓㅇㅛ", lag, ""), "겹받침 늦은 알림 " + lag + "번");
+        }
+        ImeCursor c = new ImeCursor();
+        c.start(3, 3);
+        c.typed(false, "", "ㄱ");
+        c.typed(true, "", "가");
+        check(!c.moved(true, 4, 4, 3, 4), "조합 끝 알림은 그대로");
+        check(!c.moved(true, 3, 3, -1, -1), "자판이 보냈던 자리의 늦은 알림은 그대로");
+        check(c.moved(true, 0, 0, -1, -1), "손가락으로 맨 앞에 두면 조합을 끝냄");
+        check(!c.moved(false, 7, 7, -1, -1), "조합이 없으면 끝낼 것도 없음");
+        c.typed(false, "", "ㄴ");
+        check(!c.moved(true, 8, 8, -1, -1), "새로 배운 자리에서 이어 감");
+        check(c.moved(true, 2, 5, -1, -1), "글을 고르면 조합을 끝냄");
+        ImeCursor unknown = new ImeCursor();
+        unknown.start(-1, -1);
+        unknown.typed(false, "", "ㄱ");
+        check(!unknown.moved(true, 0, 0, -1, -1), "커서를 모를 때 조합 없는 알림은 끊지 않음");
+    }
+
+    /** 가짜 입력창: 자모를 치고, 커서 알림은 lag번 키 뒤에 온다(확정 직후의 조합 없는 알림도). */
+    private static String typeLate(String keys, int lag, String before) {
+        Hangul h = new Hangul();
+        ImeCursor c = new ImeCursor();
+        StringBuilder text = new StringBuilder(before);
+        String comp = "";
+        c.start(text.length(), text.length());
+        java.util.ArrayDeque<int[]> pending = new java.util.ArrayDeque<>();
+        for (char k : keys.toCharArray()) {
+            if (k == ' ') {
+                h.finish(); h.takeCommitted(); c.finished(); text.append(comp); comp = "";
+                c.committed(" "); text.append(' ');
+                pending.add(new int[]{text.length(), -1, -1, 0});
+            } else {
+                boolean was = h.isComposing();
+                h.type(k);
+                String done = h.takeCommitted(), now = h.composing();
+                c.typed(was, done, now);
+                text.append(done);
+                if (!done.isEmpty()) pending.add(new int[]{text.length(), -1, -1, 0});
+                comp = now;
+                pending.add(new int[]{text.length() + comp.length(), text.length(), text.length() + comp.length(), 0});
+            }
+            for (int[] u : pending) u[3]++;
+            while (!pending.isEmpty() && pending.peek()[3] > lag) {
+                int[] u = pending.poll();
+                if (c.moved(h.isComposing(), u[0], u[0], u[1], u[2])) { h.reset(); text.append(comp); comp = ""; }
+            }
+        }
+        return text.append(comp).substring(before.length());
     }
 }

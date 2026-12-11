@@ -10,6 +10,7 @@ import android.view.inputmethod.InputConnection;
 import android.view.inputmethod.InputMethodManager;
 
 import dev.jun.gyeot.core.Hangul;
+import dev.jun.gyeot.core.ImeCursor;
 import dev.jun.gyeot.core.KeyLayout;
 
 /**
@@ -19,11 +20,17 @@ import dev.jun.gyeot.core.KeyLayout;
  */
 public final class JunKeyboard extends InputMethodService implements KeyboardView.Keys {
     private final Hangul hangul = new Hangul();
+    /** 자판이 보낸 커서 자리: 늦게 온 커서 알림이 조합을 끊지 않게. */
+    private final ImeCursor cursor = new ImeCursor();
     private KeyboardView view;
     private KeyLayout.Sheet sheet = KeyLayout.Sheet.HANGUL, letters = KeyLayout.Sheet.HANGUL;
     private boolean shiftLocked, multiLine;
     private long lastShift;
     private int enterAction = EditorInfo.IME_ACTION_NONE;
+    /** 재귀개선용 숫자 기록(쓴 글은 남기지 않는다): 이 입력창에서 누른 키, 지운 수, 조합이 끊긴 수. 비밀번호 칸은 세지 않는다. */
+    private int typedKeys, deletes, breaks;
+    private boolean secret;
+    private String app = "";
 
     @Override public View onCreateInputView() {
         view = new KeyboardView(this, this);
@@ -34,6 +41,9 @@ public final class JunKeyboard extends InputMethodService implements KeyboardVie
     @Override public void onStartInputView(EditorInfo info, boolean restarting) {
         super.onStartInputView(info, restarting);
         hangul.reset();
+        typedKeys = deletes = breaks = 0;
+        app = info.packageName == null ? "" : info.packageName;
+        cursor.start(info.initialSelStart, info.initialSelEnd);
         shiftLocked = false;
         int cls = info.inputType & InputType.TYPE_MASK_CLASS, variation = info.inputType & InputType.TYPE_MASK_VARIATION;
         multiLine = (info.inputType & InputType.TYPE_TEXT_FLAG_MULTI_LINE) != 0;
@@ -41,6 +51,8 @@ public final class JunKeyboard extends InputMethodService implements KeyboardVie
         boolean latin = cls == InputType.TYPE_CLASS_TEXT && (variation == InputType.TYPE_TEXT_VARIATION_PASSWORD || variation == InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD
                 || variation == InputType.TYPE_TEXT_VARIATION_WEB_PASSWORD || variation == InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS
                 || variation == InputType.TYPE_TEXT_VARIATION_WEB_EMAIL_ADDRESS || variation == InputType.TYPE_TEXT_VARIATION_URI);
+        secret = (cls == InputType.TYPE_CLASS_TEXT && (variation == InputType.TYPE_TEXT_VARIATION_PASSWORD || variation == InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD
+                || variation == InputType.TYPE_TEXT_VARIATION_WEB_PASSWORD)) || (cls == InputType.TYPE_CLASS_NUMBER && (info.inputType & InputType.TYPE_NUMBER_VARIATION_PASSWORD) != 0);
         if (cls == InputType.TYPE_CLASS_NUMBER || cls == InputType.TYPE_CLASS_PHONE || cls == InputType.TYPE_CLASS_DATETIME) sheet = KeyLayout.Sheet.SYMBOLS;
         else if (latin) { letters = KeyLayout.Sheet.ENGLISH; sheet = letters; }
         else sheet = letters == KeyLayout.Sheet.ENGLISH || letters == KeyLayout.Sheet.ENGLISH_SHIFT ? KeyLayout.Sheet.ENGLISH : KeyLayout.Sheet.HANGUL;
@@ -51,8 +63,10 @@ public final class JunKeyboard extends InputMethodService implements KeyboardVie
 
     @Override public void onUpdateSelection(int oldStart, int oldEnd, int newStart, int newEnd, int candStart, int candEnd) {
         super.onUpdateSelection(oldStart, oldEnd, newStart, newEnd, candStart, candEnd);
-        // 손가락으로 커서를 옮기면 조합을 끝낸다(조합 중 글자 자리에서 벗어났을 때).
-        if (hangul.isComposing() && (candStart < 0 || newStart != candEnd || newEnd != candEnd)) {
+        // 손가락으로 커서를 옮기면 조합을 끝낸다. 자판이 보낸 자리의 늦은 알림은 아니다(한국어 → 한ㄱㅜㄱ어가 되던 것).
+        if (cursor.moved(hangul.isComposing(), newStart, newEnd, candStart, candEnd)) {
+            breaks++;
+            if (breaks <= 3 && !secret) log("조합이 끊김 · 커서 " + newStart + (newEnd != newStart ? "~" + newEnd : "") + " · 조합 자리 " + candStart + "~" + candEnd);
             hangul.reset();
             InputConnection ic = getCurrentInputConnection();
             if (ic != null) ic.finishComposingText();
@@ -61,6 +75,8 @@ public final class JunKeyboard extends InputMethodService implements KeyboardVie
 
     @Override public void onFinishInputView(boolean finishing) {
         finishComposing();
+        if (!secret && typedKeys >= 10) log("키 " + typedKeys + " · 지움 " + deletes + " (" + Math.round(100.0 * deletes / typedKeys) + "%) · 조합 끊김 " + breaks);
+        typedKeys = deletes = breaks = 0;
         if (view != null) view.saveHabit();
         super.onFinishInputView(finishing);
     }
@@ -92,11 +108,16 @@ public final class JunKeyboard extends InputMethodService implements KeyboardVie
             case KeyLayout.ENTER -> { finishComposing(); enter(ic); }
             default -> {
                 if (ic == null) return;
+                typedKeys++;
                 if (Hangul.isJamo(key.code.charAt(0))) {
+                    boolean was = hangul.isComposing();
                     hangul.type(key.code.charAt(0));
-                    String done = hangul.takeCommitted();
+                    String done = hangul.takeCommitted(), now = hangul.composing();
+                    cursor.typed(was, done, now);
+                    ic.beginBatchEdit();
                     if (!done.isEmpty()) ic.commitText(done, 1);
-                    ic.setComposingText(hangul.composing(), 1);
+                    ic.setComposingText(now, 1);
+                    ic.endBatchEdit();
                 } else { finishComposing(); commit(ic, key.code); }
                 unshift();
             }
@@ -107,28 +128,38 @@ public final class JunKeyboard extends InputMethodService implements KeyboardVie
     @Override public void delete() {
         InputConnection ic = getCurrentInputConnection();
         if (ic == null) return;
+        deletes++;
         if (hangul.backspace()) {
             String text = hangul.composing();
-            if (text.isEmpty()) ic.commitText("", 1); else ic.setComposingText(text, 1);
+            cursor.composingNow(text);
+            if (text.isEmpty()) { ic.commitText("", 1); cursor.finished(); } else ic.setComposingText(text, 1);
         } else {
             CharSequence selected = ic.getSelectedText(0);
-            if (selected != null && selected.length() > 0) ic.commitText("", 1);
-            else sendDownUpKeyEvents(KeyEvent.KEYCODE_DEL);
+            if (selected != null && selected.length() > 0) { cursor.forget(); ic.commitText("", 1); }
+            else { cursor.deletedOne(); sendDownUpKeyEvents(KeyEvent.KEYCODE_DEL); }
         }
     }
 
-    private void commit(InputConnection ic, String text) { if (ic != null) ic.commitText(text, 1); }
+    /** 폰 기록에 한 줄: 숫자와 앱 이름만(쓴 글은 없음). 설정 → 폰 조작의 최근 기록에서 본다. */
+    private void log(String line) {
+        try { ((GyeotApp) getApplicationContext()).store().phoneLog("들퍼레 자판 · " + line + (app.isEmpty() ? "" : " · " + app)); }
+        catch (RuntimeException noStore) { /* tests */ }
+    }
+
+    private void commit(InputConnection ic, String text) { if (ic != null) { cursor.committed(text); ic.commitText(text, 1); } }
 
     private void finishComposing() {
         if (!hangul.isComposing()) return;
         hangul.finish();
         hangul.takeCommitted();
+        cursor.finished();
         InputConnection ic = getCurrentInputConnection();
         if (ic != null) ic.finishComposingText();
     }
 
     private void enter(InputConnection ic) {
         if (ic == null) return;
+        cursor.forget();
         if (enterAction != EditorInfo.IME_ACTION_NONE && enterAction != EditorInfo.IME_ACTION_UNSPECIFIED && !multiLine) ic.performEditorAction(enterAction);
         else sendDownUpKeyEvents(KeyEvent.KEYCODE_ENTER);
     }

@@ -6217,8 +6217,10 @@ public final class MainActivity extends Activity {
         LinearLayout look = ui.group();
         ui.addRow(look, ui.choiceRow("넓은 화면 배치", "펼친 폴드 · 가로 화면", "폰을 접었을 때는 늘 화면 가득이에요", KeyboardSettings.MODE_LABELS, KeyboardSettings.modeIndex(this),
             i -> KeyboardSettings.setMode(this, i)), false);
-        ui.addRow(look, ui.choiceRow("키 크기", "키 크기", null, KeyboardSettings.SCALE_LABELS, KeyboardSettings.scaleIndex(this),
+        ui.addRow(look, ui.choiceRow("키 크기", "키 크기", "폭과 높이를 함께", KeyboardSettings.SCALE_LABELS, KeyboardSettings.scaleIndex(this),
             i -> KeyboardSettings.setScale(this, i)), false);
+        ui.addRow(look, ui.choiceRow("키 높이", "키 높이", "폭은 그대로 두고 높이만", KeyboardSettings.TALL_LABELS, KeyboardSettings.tallIndex(this),
+            i -> KeyboardSettings.setTall(this, i)), false);
         ui.addRow(look, ui.switchRow("누를 때 진동", "키마다 짧게", KeyboardSettings.haptic(this), on -> KeyboardSettings.setHaptic(this, on)), false);
         add(look, 0);
         add(ui.sectionHeader("써 보기"), 0);

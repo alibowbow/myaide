@@ -86,14 +86,14 @@ final class KeyboardView extends View {
         scale = KeyboardSettings.scale(getContext());
         mode = KeyboardSettings.mode(getContext(), width, density);
         layout = KeyLayout.keys(sheet, mode == KeyLayout.Mode.SPLIT);
-        KeyLayout.place(layout, mode, width, stripHeight(), density, scale);
+        KeyLayout.place(layout, mode, width, stripHeight(), density, scale, KeyboardSettings.tall(getContext()));
     }
 
     @Override protected void onMeasure(int widthSpec, int heightSpec) {
         int width = MeasureSpec.getSize(widthSpec);
         scale = KeyboardSettings.scale(getContext());
         KeyLayout.Mode m = KeyboardSettings.mode(getContext(), width, density);
-        int height = Math.round(stripHeight() + KeyLayout.height(m, density, scale) + 6 * density) + bottomInset;
+        int height = Math.round(stripHeight() + KeyLayout.height(m, density, scale, KeyboardSettings.tall(getContext())) + 6 * density) + bottomInset;
         setMeasuredDimension(width, height);
     }
 

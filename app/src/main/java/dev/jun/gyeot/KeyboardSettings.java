@@ -17,7 +17,13 @@ final class KeyboardSettings {
     /** 설정의 페이지 id(MainActivity.SETTINGS_PAGES). */
     static final String PAGE = "keyboard";
     static final String FILE = "keyboard";
-    static final String MODE = "mode", SCALE = "scale", HAPTIC = "haptic";
+    static final String MODE = "mode", SCALE = "scale", HAPTIC = "haptic", TALL = "tall";
+    /** 키 높이: 폭과 따로 줄 높이만(준: "키보드 너비조절만 있고 높이 조절이 없어"). */
+    static final float[] TALLS = {0.85f, 1f, 1.15f, 1.3f};
+    static final String[] TALL_LABELS = {"낮게", "보통", "높게", "더 높게"};
+    static int tallIndex(Context context) { return Math.max(0, Math.min(3, prefs(context).getInt(TALL, 1))); }
+    static float tall(Context context) { return TALLS[tallIndex(context)]; }
+    static void setTall(Context context, int index) { prefs(context).edit().putInt(TALL, Math.max(0, Math.min(3, index))).apply(); }
     static final String[] MODE_IDS = {"split", "center", "wide"};
     static final String[] MODE_LABELS = {"나눔 · 양손 엄지", "가운데 · 좁게", "넓게 · 화면 가득"};
     static final float[] SCALES = {0.9f, 1f, 1.1f};
