@@ -18,6 +18,7 @@ public final class KeyboardRegression {
         layouts();
         touches();
         lateCursor();
+        cursorJump();
         trace();
         edges();
         deadBand();
@@ -389,6 +390,49 @@ public final class KeyboardRegression {
         unknown.start(-1, -1);
         unknown.typed(false, "", "ㄱ");
         check(!unknown.moved(true, 0, 0, -1, -1), "커서를 모를 때 조합 없는 알림은 끊지 않음");
+    }
+
+    /** 방금 지나온 자리를 손가락으로 다시 고르면 다음 자모가 옛 글자를 덮지 않아야 한다. */
+    private static void cursorJump() {
+        ImeCursor c = new ImeCursor();
+        c.start(3, 3);
+        c.typed(false, "", "ㄱ");
+        c.typed(true, "", "가");
+        check(!c.moved(true, 4, 4, 3, 4), "현재 조합 끝 확인");
+        check(c.moved(true, 3, 3, 3, 4), "방금 입력한 글자 앞으로 옮겨도 옛 조합 종료");
+        c.typed(false, "", "ㄴ");
+        check(!c.moved(true, 4, 4, 3, 4), "옮긴 자리에서 새 초성 시작");
+        c.typed(true, "", "나");
+        check(!c.moved(true, 4, 4, 3, 4), "옮긴 자리에서 모음 조합 유지");
+        check(c.moved(true, 4, 2, 3, 4), "역방향 드래그 선택도 이전 조합 종료");
+
+        c.start(0, 0);
+        c.typed(false, "", "ㅎ");
+        c.typed(true, "한", "ㄱ");
+        c.typed(true, "국", "ㅇ");
+        check(!c.moved(true, 3, 3, 2, 3), "마지막 조합 위치 확인");
+        check(c.moved(true, 1, 1, -1, -1), "이미 확인한 두 글자 전 위치는 실제 이동");
+
+        c.start(8, 8);
+        c.typed(false, "", "ㄱ");
+        c.typed(true, "", "가");
+        c.typed(true, "", "각");
+        check(!c.moved(true, 9, 9, 8, 9), "같은 자리에서 받침 조합");
+        check(!c.moved(true, 8, 8, -1, -1), "직전 경계의 늦은 알림 한 번 허용");
+        check(c.moved(true, 8, 8, -1, -1), "같은 경계로 다시 옮기면 실제 이동");
+
+        c.start(-1, -1);
+        c.typed(false, "", "ㅁ");
+        check(!c.moved(true, -1, -1, -1, -1), "위치 미확정 알림은 조합 유지");
+        check(!c.moved(true, 12, 12, 11, 12), "처음 알게 된 조합 끝을 기억");
+        check(c.moved(true, 5, 5, -1, -1), "위치를 배운 뒤 조합 표시 없이 옮겨도 종료");
+
+        c.start(4, 4);
+        c.typed(false, "", "ㄱ");
+        c.typed(true, "가", "ㄴ");
+        check(!c.moved(true, 5, 5, 4, 5), "한 글자 늦은 정상 조합 끝 알림");
+        check(!c.moved(true, 6, 6, 5, 6), "최신 조합까지 이어짐");
+        check(c.moved(true, 5, 5, 5, 6), "같은 숫자라도 조합 끝을 벗어나면 이동");
     }
 
     /** 가짜 입력창: 자모를 치고, 커서 알림은 lag번 키 뒤에 온다(확정 직후의 조합 없는 알림도). */
