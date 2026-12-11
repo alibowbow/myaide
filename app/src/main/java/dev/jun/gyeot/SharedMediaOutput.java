@@ -112,7 +112,10 @@ final class SharedMediaOutput {
         state.put("uri",output.toString()).put("state","created");write(record,state);check(context,tree,output,guard);
         String outputId=DocumentsContract.getDocumentId(output);
         if(!outputId.equals(folderId+"/"+name)||ids.contains(outputId))throw new IOException("새 미디어 파일의 위치를 확인하지 못해 쓰지 않았어요.");
-        Row observed=metadata(context,output);if(!outputId.equals(observed.id())||!name.equals(observed.name())||!state.getString("mime").equals(observed.mime())||observed.size()!=0)throw new IOException("빈 새 미디어 파일로 확인되지 않아 쓰지 않았어요.");
+        Row observed=metadata(context,output);
+        if(!outputId.equals(observed.id())||!name.equals(observed.name()))throw new IOException("새 미디어 파일의 위치 또는 이름이 달라 쓰지 않았어요.");
+        if(observed.size()!=0)throw new IOException(observed.size()<0?"새 미디어 파일의 크기를 확인하지 못해 쓰지 않았어요.":"새 미디어 파일이 비어 있지 않아 쓰지 않았어요.");
+        if(!matchesOutputMime(name,state.getString("mime"),observed.mime()))throw new IOException("새 미디어 파일의 형식이 달라 쓰지 않았어요. 요청: "+state.getString("mime")+", 확인: "+displayMime(observed.mime()));
         check(context,tree,output,guard);state.put("state","copying");write(record,state);check(context,tree,output,guard);
         ParcelFileDescriptor descriptor=context.getContentResolver().openFileDescriptor(output,"w");if(descriptor==null)throw new IOException("새 미디어 파일을 열지 못했어요.");
         try(InputStream in=new FileInputStream(body);ParcelFileDescriptor.AutoCloseOutputStream out=new ParcelFileDescriptor.AutoCloseOutputStream(descriptor)) {
@@ -122,6 +125,18 @@ final class SharedMediaOutput {
         state.put("state","verified");write(record,state);guard.run();
         // Verified and kept: let Android's media index list it, so galleries and other apps' photo pickers can attach it.
         MediaIndex.register(context,output,state.getString("mime"));return output;
+    }
+    /** Android MimeTypeMap은 기기별로 WAV의 MIME을 다르게 돌려줄 수 있다.
+     * 앱이 audio/wav로 요청한 .wav 파일에 한해서만 동등한 표기를 인정한다.
+     * 알 수 없는 형식, 다른 확장자, 다른 미디어 종류는 기존처럼 거절한다. */
+    static boolean matchesOutputMime(String name,String expected,String observed) {
+        if(expected==null||observed==null||name==null)return false;
+        if(expected.equals(observed))return true;
+        return "audio/wav".equals(expected)&&name.toLowerCase(Locale.ROOT).endsWith(".wav")
+            &&Set.of("audio/wav","audio/x-wav","audio/wave","audio/vnd.wave").contains(observed.toLowerCase(Locale.ROOT));
+    }
+    private static String displayMime(String mime) {
+        return mime!=null&&mime.matches("[A-Za-z0-9.+_-]{1,32}/[A-Za-z0-9.+_-]{1,64}")?mime:"알 수 없음";
     }
     private record Row(String id,String name,String mime,long size){}
     private static List<Row> list(Context context,Uri tree,String parent,Runnable guard)throws Exception {
@@ -134,7 +149,9 @@ final class SharedMediaOutput {
     private static Row row(Cursor c)throws IOException{if(c.isNull(0)||c.isNull(1)||c.isNull(2))throw new IOException("파일 메타데이터가 불완전해요.");return new Row(c.getString(0),c.getString(1),c.getString(2),c.isNull(3)?-1:c.getLong(3));}
     private static void verify(Context context,Uri output,JSONObject state,Runnable guard)throws Exception {
         Uri tree=Uri.parse(state.getString("tree"));check(context,tree,output,guard);Row row=metadata(context,output);
-        if(!DocumentsContract.getDocumentId(output).equals(row.id())||!state.getString("outputName").equals(row.name())||!state.getString("mime").equals(row.mime())||row.size()!=state.getLong("bytes"))throw new IOException("저장된 미디어의 위치·크기가 달라 완료하지 않았어요.");
+        if(!DocumentsContract.getDocumentId(output).equals(row.id())||!state.getString("outputName").equals(row.name()))throw new IOException("저장된 미디어의 위치 또는 이름이 달라 완료하지 않았어요.");
+        if(row.size()!=state.getLong("bytes"))throw new IOException("저장된 미디어의 크기가 달라 완료하지 않았어요.");
+        if(!matchesOutputMime(row.name(),state.getString("mime"),row.mime()))throw new IOException("저장된 미디어의 형식이 달라 완료하지 않았어요. 요청: "+state.getString("mime")+", 확인: "+displayMime(row.mime()));
         FileExplorerRepository repo=new FileExplorerRepository(context,tree);String hash=repo.hash(output,MAX_BYTES,()->{guard.run();return false;});
         if(!state.getString("sha256").equals(hash))throw new IOException("미디어 내용 검증에 실패했어요. 보관본과 미완성 파일을 유지했어요.");check(context,tree,output,guard);
     }
