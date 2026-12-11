@@ -269,6 +269,11 @@ public final class LiveCut {
                         m = LiveLayers.times(m, LiveLayers.minus(character, LiveLayers.grow(hairHard, w, h, 3))); // not the hair lying over it, its outline, or what shows behind its edge
                         List<int[]> ob = LiveLayers.blobs(m, w, h, 0.5f); // the arm itself, not a speck that changed beside it
                         if (!ob.isEmpty()) m = LiveLayers.times(m, rect(w, h, new Box(ob.get(0)[1], ob.get(0)[2], ob.get(0)[3], ob.get(0)[4]).grow(2, w, h)));
+                        if (!ob.isEmpty()) { // only the arm's own piece: specks and slivers beside it (an outline bit at the shoulder) dropped
+                            boolean[] hb = new boolean[m.length]; for (int i = 0; i < m.length; i++) hb[i] = m[i] > 0.5f;
+                            boolean[] big = largest(hb, w, h); float[] keep = new float[m.length]; for (int i = 0; i < m.length; i++) keep[i] = big[i] ? 1 : 0;
+                            m = LiveLayers.times(m, LiveLayers.blur(LiveLayers.grow(keep, w, h, 2), w, h, 1));
+                        }
                         if (share(m, character) > 0.002) armA[e] = m;
                     }
                     changed = true; look("arms", arm);
@@ -277,6 +282,78 @@ public final class LiveCut {
             if (changed) { base = new Img(px, w, h); bodyAlpha = ba; }
         }
         for (int e = 0; e < 2; e++) if (earA[e] != null) { Box eb = LiveLayers.box(earA[e], w, h, 0.02f, null).grow(1, w, h); if (!eb.empty()) r.pieces.add(bled(piece("ear", e, "", face, earA[e], eb, w, h))); }
+        if (bodyAlpha != null) {
+            // thin burrs on the body's outline below the chin (outline bits left where an arm or a lock was taken off) showed as
+            // dark scraps on the shoulders: they keep their place in the outline (no notch opens) but take the color of the
+            // cloth next to them
+            int rr = Math.max(3, Math.round(r.rx * 0.035f)), chinY = Math.round(r.chin + r.ry * 0.15f);
+            float[] hard = threshold(bodyAlpha, 0.5f);
+            float[] open = LiveLayers.grow(LiveLayers.grow(hard, w, h, -rr), w, h, rr);
+            int[] bp = base.px().clone(); boolean any = false;
+            for (int i = 0; i < bp.length; i++) {
+                if (i / w <= chinY || hard[i] < 0.5f || open[i] > 0.5f) continue;
+                int x = i % w, y = i / w, best = -1, bd = Integer.MAX_VALUE;
+                for (int d = 1; d <= rr * 3 && best < 0; d++)
+                    for (int[] o : new int[][]{{d, 0}, {-d, 0}, {0, d}, {0, -d}, {d, d}, {-d, d}}) {
+                        int xx = x + o[0], yy = y + o[1]; if (xx < 0 || yy < 0 || xx >= w || yy >= h) continue;
+                        int j = yy * w + xx; if (open[j] > 0.5f && d < bd) { bd = d; best = j; }
+                    }
+                if (best >= 0) { bp[i] = base.px()[best]; any = true; }
+            }
+            // flecks of hair color left inside the cloth (bits of a lock's edge the cut kept) take the cloth's color too
+            if (hairHard != null) {
+                int hairTone = median(base0(master, all, LiveLayers.minus(rect(w, h, all), hairHard), w));
+                float[] fleck = new float[bp.length];
+                for (int i = 0; i < bp.length; i++) if (i / w > chinY && hard[i] > 0.5f && LiveLayers.dist(bp[i], hairTone) < 60) fleck[i] = 1;
+                int small = Math.max(16, Math.round(r.rx * 0.12f * r.rx * 0.12f));
+                for (int[] b : LiveLayers.blobs(fleck, w, h, 0.5f)) {
+                    if (b[0] > small) continue;
+                    int reach = Math.max(4, Math.max(b[3] - b[1], b[4] - b[2]) + 3);
+                    for (int y = b[2]; y < b[4]; y++) for (int x = b[1]; x < b[3]; x++) {
+                        int i = y * w + x; if (fleck[i] < 0.5f) continue;
+                        int best = -1;
+                        for (int d = 1; d <= reach && best < 0; d++)
+                            for (int[] o : new int[][]{{d, 0}, {-d, 0}, {0, d}, {0, -d}, {d, d}, {-d, -d}, {d, -d}, {-d, d}}) {
+                                int xx = x + o[0], yy = y + o[1]; if (xx < 0 || yy < 0 || xx >= w || yy >= h) continue;
+                                int j = yy * w + xx; if (hard[j] > 0.5f && fleck[j] < 0.5f) { best = j; break; }
+                            }
+                        if (best >= 0) { bp[i] = bp[best]; any = true; }
+                    }
+                }
+            }
+            // on the outer shoulders the rim keeps only cloth and its own outline: pale or brown specks there (the edge of a lock
+            // or of an arm blended into the cloth) take the cloth's color, and small notches in the rim are closed
+            {
+                float[] inner = LiveLayers.grow(hard, w, h, -1);
+                List<Integer> cl = new ArrayList<>(), ol = new ArrayList<>();
+                for (int i = 0; i < bp.length; i++) {
+                    if (i / w <= chinY || hard[i] < 0.5f) continue;
+                    if (inner[i] < 0.5f) ol.add(bp[i]); else if (open[i] > 0.5f) cl.add(bp[i]);
+                }
+                int cloth = median(cl), line = median(ol), band = rr * 3;
+                float[] deep = LiveLayers.grow(hard, w, h, -band);
+                float[] closed = LiveLayers.grow(LiveLayers.grow(hard, w, h, rr), w, h, -rr);
+                float[] alpha = bodyAlpha.clone(); boolean shut = false;
+                for (int i = 0; i < bp.length; i++) {
+                    int x = i % w, y = i / w;
+                    if (y <= chinY || Math.abs(x - r.bodyCx) < r.rx * 0.6f) continue;
+                    if (closed[i] > 0.5f && hard[i] < 0.5f && y > chinY + rr) { alpha[i] = 1; shut = true; bp[i] = line; any = true; continue; }
+                    if (hard[i] < 0.5f || deep[i] > 0.5f) continue;
+                    if (LiveLayers.dist(bp[i], cloth) > 90 && LiveLayers.dist(bp[i], line) > 90) {
+                        int best = -1;
+                        for (int d = 1; d <= band && best < 0; d++)
+                            for (int[] o : new int[][]{{d, 0}, {-d, 0}, {0, d}, {0, -d}}) {
+                                int xx = x + o[0], yy = y + o[1]; if (xx < 0 || yy < 0 || xx >= w || yy >= h) continue;
+                                int j = yy * w + xx;
+                                if (hard[j] > 0.5f && (LiveLayers.dist(bp[j], cloth) <= 90 || LiveLayers.dist(bp[j], line) <= 90)) { best = j; break; }
+                            }
+                        bp[i] = best >= 0 ? bp[best] : cloth; any = true;
+                    }
+                }
+                if (shut) bodyAlpha = alpha;
+            }
+            if (any) base = new Img(bp, w, h);
+        }
         add(r, "body", -1, "", base, bodyAlpha, all.grow(2, w, h), w, h);
         for (int e = 0; e < 2; e++) if (armA[e] != null) {
             // where a lock lay over the arm the arm is not seen: filled with the arm's own color, so a lock swinging away
@@ -291,6 +368,17 @@ public final class LiveCut {
                 float[] soft = LiveLayers.blur(gap, w, h, 1);
                 for (int i = 0; i < px.length; i++) if (soft[i] > 0.01f) { px[i] = LiveLayers.mix(px[i], sleeve, gap[i] > 0.5f ? 1 : soft[i]); a[i] = Math.max(a[i], soft[i]); }
                 src = new Img(px, w, h);
+            }
+            // the arm's top, where it was torn off the shoulder, is ragged with outline bits: it fades into the body's own shoulder
+            // over the top part, so the seam stays clean as the arm swings
+            Box ab = LiveLayers.box(a, w, h, 0.02f, null);
+            if (!ab.empty()) {
+                if (a == armA[e]) a = a.clone();
+                int ah = ab.bottom() - ab.top(), fade = Math.max(3, Math.round(ah * 0.16f));
+                for (int y = ab.top(); y < Math.min(h, ab.top() + fade); y++) {
+                    float ft = (y - ab.top()) / (float) fade, k = ft * ft * (3 - 2 * ft);
+                    for (int x = Math.max(0, ab.left()); x < Math.min(w, ab.right()); x++) a[y * w + x] *= k;
+                }
             }
             add(r, "arm", e, "", src, a, LiveLayers.box(a, w, h, 0.02f, null).grow(1, w, h), w, h);
         }
@@ -777,7 +865,7 @@ public final class LiveCut {
         for (int[] b : LiveLayers.blobs(gap, w, h, 0.5f)) {
             if (b[0] > most || b[1] == 0 || b[2] == 0 || b[3] >= w - 1 || b[4] >= h - 1) continue;
             if (o == null) o = a.clone();
-            for (int y = b[2]; y <= b[4]; y++) for (int x = b[1]; x <= b[3]; x++) { int i = y * w + x; if (gap[i] > 0.5f) o[i] = 1; }
+            for (int y = b[2]; y < b[4]; y++) for (int x = b[1]; x < b[3]; x++) { int i = y * w + x; if (gap[i] > 0.5f) o[i] = 1; }
         }
         if (o == null) return a;
         float[] filled = new float[w * h]; for (int i = 0; i < o.length; i++) if (o[i] > a[i]) filled[i] = 1;

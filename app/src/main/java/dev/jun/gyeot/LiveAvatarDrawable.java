@@ -64,7 +64,7 @@ final class LiveAvatarDrawable extends Drawable implements Animatable, Choreogra
         rig = LiveRig.read(json);
         W = rig.W; H = rig.H; hcx = rig.hcx; hcy = rig.hcy; rx = rig.rx; ry = rig.ry; bottom = rig.bottom; bodyCx = rig.bodyCx;
         int sample = head ? 2 : 1;
-        if (head) rig.cells(56);
+        if (head) rig.cells(36);
         for (LiveRig.Part p : rig.parts) {
             Bitmap b = bitmap(new File(dir, p.file), sample);
             if (b != null) bitmaps.put(p, b);

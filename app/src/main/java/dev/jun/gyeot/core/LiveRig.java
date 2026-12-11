@@ -40,11 +40,13 @@ public final class LiveRig {
         public Object image;
         public Part(String role, int side, String shape, String file, float x, float y, float w, float h) {
             this.role = role; this.side = side; this.shape = shape == null ? "" : shape; this.file = file; this.x = x; this.y = y; this.w = w; this.h = h;
-            mesh(28);
+            mesh(20);
         }
         /** The mesh: about one cell per cell px (bigger cells for a small view), 1..40 each way. */
         public void mesh(float cell) {
-            cols = Math.max(1, Math.min(40, Math.round(w / cell))); rows = Math.max(1, Math.min(40, Math.round(h / cell)));
+            // small parts still get enough columns to bend smoothly (a brow or a mouth is a curve, not two hinges)
+            cols = Math.max(Math.min(8, Math.max(1, Math.round(w / 6))), Math.min(40, Math.round(w / cell)));
+            rows = Math.max(Math.min(4, Math.max(1, Math.round(h / 6))), Math.min(40, Math.round(h / cell)));
             rest = new float[(cols + 1) * (rows + 1) * 2];
             int k = 0;
             for (int r = 0; r <= rows; r++) for (int c = 0; c <= cols; c++) { rest[k++] = x + w * c / cols; rest[k++] = y + h * r / rows; }
@@ -460,6 +462,9 @@ public final class LiveRig {
         }
         // the part's own move, as a little affine: scale about a pivot, turn, shift
         float sx = 1, sy = 1, px = 0, py = 0, rot = 0, tx = 0, ty = 0;
+        // 준 (2026-12-11): "부드럽게 휘어지게 해줘". Parts bend instead of turning stiff: the brow arches and tilts along a curve,
+        // the arm bends from a shoulder that stays on the body (its turn grows down the arm), the closed mouth's corners curl.
+        float browBend = 0, browArch = 0, armBend = 0, curl = 0;
         int e = q.side;
         boolean eyePart = EYE.equals(q.role) || EYE_WHITE.equals(q.role) || SCLERA.equals(q.role) || IRIS.equals(q.role) || SHINE.equals(q.role);
         if (e >= 0 && e < 2 && (eyePart || EYE_CLOSED.equals(q.role) || EYE_SMILE.equals(q.role) || LASH.equals(q.role))) {
@@ -486,10 +491,11 @@ public final class LiveRig {
             float eh = ((eyes[0][3] - eyes[0][1]) + (eyes[1][3] - eyes[1][1])) / 2;
             px = q.x + q.w / 2; py = q.y + q.h / 2;
             ty = -p.browY * eh * 0.5f - p.eyeWide * eh * 0.15f;
-            rot = (float) Math.toRadians((e == 0 ? -1 : 1) * p.browTilt * 14);
+            browBend = (float) Math.toRadians((e == 0 ? -1 : 1) * p.browTilt * 14); browArch = p.eyeWide * eh * 0.14f + Math.max(0, p.browY) * eh * 0.1f;
         } else if (MOUTH.equals(q.role) || TEETH.equals(q.role) || TONGUE.equals(q.role)) {
             float mw = mouth[2] - mouth[0], mh = mouth[3] - mouth[1];
             px = (mouth[0] + mouth[2]) / 2; py = mouth[1] + mh * 0.3f;
+            if ("closed".equals(q.shape) && p.pout <= 0.01f) curl = p.eyeSmile * mh * 0.35f;
             if (p.pout > 0.01f && ("closed".equals(q.shape) || "frown".equals(q.shape))) { // a pout: lips pushed together and up a little
                 sx = 1 - 0.32f * p.pout; sy = 1 + 0.25f * p.pout; ty = -mh * 0.25f * p.pout;
             } else if (!"closed".equals(q.shape)) {
@@ -505,7 +511,7 @@ public final class LiveRig {
             px = left ? q.x + q.w * 0.7f : q.x + q.w * 0.3f; py = q.y + q.h * 0.04f;
             Strands s = strands(q);
             float swing = s == null ? 0 : s.c[0].tip((float) Math.toRadians(p.bodyZ)) * 0.55f;
-            rot = clamp(swing, -0.35f, 0.35f) + (p.breath - 0.5f) * 0.025f * (left ? 1 : -1);
+            armBend = clamp(swing, -0.35f, 0.35f) + (p.breath - 0.5f) * 0.025f * (left ? 1 : -1);
         }
         Strands sw = ARM.equals(q.role) ? null : strands(q);
         float cr = (float) Math.cos(rot), sr = (float) Math.sin(rot);
@@ -514,6 +520,16 @@ public final class LiveRig {
             float x = src[i] - px, y = src[i + 1] - py;
             x *= sx; y *= sy;
             float x2 = x * cr - y * sr, y2 = x * sr + y * cr;
+            if (browBend != 0 || browArch != 0) { // along the brow: tilted more toward its ends, arched in its middle
+                float xn = clamp(x / Math.max(1, q.w * 0.5f), -1.2f, 1.2f);
+                y2 += browBend * x * (0.65f + 0.35f * Math.abs(xn)) - browArch * (1 - xn * xn);
+            }
+            if (curl != 0) { float xn = clamp(x / Math.max(1, (mouth[2] - mouth[0]) * 0.5f), -1.3f, 1.3f); y2 -= curl * xn * xn * xn * xn; }
+            if (armBend != 0) { // the turn grows from nothing at the shoulder to all of it at the hand: a bend, not a hinge
+                float t = clamp(y / Math.max(1, q.h * 0.96f), 0, 1), k = t * t * (3 - 2 * t), a = armBend * k;
+                float ca = (float) Math.cos(a), sa = (float) Math.sin(a);
+                float bx2 = x2 * ca - y2 * sa, by2 = x2 * sa + y2 * ca; x2 = bx2; y2 = by2;
+            }
             float fx = x2 + px + tx, fy = y2 + py + ty;
             if (puff) { // the cheeks puff out round the pout (a soft bulge under each eye's outer half)
                 for (int k = 0; k < 2; k++) {
@@ -548,7 +564,7 @@ public final class LiveRig {
         float ox = bx - bodyCx, oy = by - bottom;
         bx = bodyCx + ox * cb - oy * sb + p.bodyX * rx * bodyT; by = bottom + ox * sb + oy * cb;
         float fx = bx, fy = by;
-        float hw = kind == 0 ? smooth(neckY + ry * 0.32f, neckY - ry * 0.12f, y) : kind >= 2 ? 1 - 0.45f * smooth(neckY, neckY + ry * 2.5f, y) : 1;
+        float hw = kind == 0 ? smooth(neckY + ry * 0.42f, neckY - ry * 0.3f, y) : kind >= 2 ? 1 - 0.45f * smooth(neckY, neckY + ry * 2.5f, y) : 1;
         if (hw > 0) {
             float u = (x - hcx) / rx, v = (y - hcy) / ry;
             float cu = (float) Math.cos(clamp(u, -1.4f, 1.4f) * 1.1f), cv = (float) Math.cos(clamp(v, -1.4f, 1.4f) * 1.1f);
