@@ -509,6 +509,11 @@ public final class HtmlWallpaper extends WallpaperService {
         Intent open;
         // 알림을 행동으로's one tap: the notice's screen, the calendar filled in, or the reply sheet (NoticeActActivity).
         if (what.startsWith("act:")) return NoticeActActivity.of(c, what);
+        // 홈의 AI 앱 줄에서 안 깔린 앱(준: "1층은 ai앱들 바로가기"): Play 스토어에서 그 이름을 찾는다.
+        if (what.startsWith("store:")) {
+            String name = what.substring("store:".length());
+            return new Intent(Intent.ACTION_VIEW, android.net.Uri.parse("market://search?q=" + android.net.Uri.encode(name) + "&c=apps")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+        }
         // The food's own app (퍼레's word about a delivery, the 배달 pill): only a delivery app's package (core/Deliveries).
         if (what.startsWith("delivery:")) {
             String pkg = what.substring("delivery:".length());

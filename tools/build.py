@@ -144,7 +144,14 @@ def dependencies():
     return jars
 
 
+# 빠른 출시(준, 2026-12-11: "테스트 좀 그만하자"): GYEOT_FAST=1이면 회귀 검사(java -ea …Regression·Tests·Sample)는 돌리지 않고
+# 컴파일만 한다. 소스가 컴파일되는지, 정적 검사(check_*), 서명·debuggable·버전 검증은 그대로. 손으로 돌리면 전처럼 다 돈다.
+FAST = os.environ.get('GYEOT_FAST') == '1'
+
+
 def run(command):
+    if FAST and len(command) > 1 and str(command[0]) == 'java' and str(command[1]) == '-ea':
+        return
     subprocess.run([str(x) for x in command], cwd=ROOT, check=True)
 
 

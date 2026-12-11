@@ -158,6 +158,13 @@ final class BuddyVoice {
         String ear = BuddyTalk.earUsable(context, store, chosen) ? chosen : "";
         boolean geminiEar = ear.isEmpty() || dev.jun.gyeot.core.VoiceControl.STT_GEMINI.equals(ear);
         gemini = geminiEar && earOn(context) && store.secrets.hasWorkKey() ? new BuddyEar(() -> geminiKey.apply(store), io) : null;
+        // Refused for good after Whisper (asked beside it) took the words: no utterance hears the refusal, so it is said here
+        // (0.4.874's GitHub run: the log missed it when Whisper won first).
+        if (gemini != null) gemini.refused = why -> {
+            if (!on) return;
+            if (!GroqWork.on()) { ownEar = false; ownBroken = true; }
+            store.phoneLog("● 퍼레 음성: Gemini 받아쓰기 못 함 (" + why + ") · 이번 대화는 " + (GroqWork.on() ? "Whisper로" : "휴대폰 인식기로"));
+        };
         batch = dev.jun.gyeot.core.VoiceControl.STT_SCRIBE.equals(ear) || dev.jun.gyeot.core.VoiceControl.STT_GPT.equals(ear) ? ear
             : GroqWork.on() ? dev.jun.gyeot.core.VoiceControl.STT_WHISPER : "";
         dev.jun.gyeot.core.OwnerVoice.Profile enrolled = OwnerVoiceModel.known();

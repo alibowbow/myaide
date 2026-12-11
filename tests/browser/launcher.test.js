@@ -488,11 +488,11 @@ async function open(browser, at, bridge, pages, scale, config) {
       const ic = b.querySelector('.ic').getBoundingClientRect(), dots = el('dots').getBoundingClientRect(), lib = el('stacks').getBoundingClientRect();
       return { id: b.dataset.short, w: ic.width, h: ic.height, text: b.textContent.trim(), name: b.getAttribute('aria-label'), bottom: b.getBoundingClientRect().bottom, dots: dots.top, below: ic.top >= lib.bottom - 1 };
     }));
-    assert.deepStrictEqual(s.map(x => x.id), ['mytube', 'update', 'decor', 'rec', 'agent', 'school', 'radar', 'work', 'browser']);
+    assert.deepStrictEqual(s.map(x => x.id), ['mytube', 'update', 'decor', 'rec', 'agent', 'school', 'radar', 'work', 'settings', 'browser']);
     for (const x of s) {
       assert(x.w <= 44 && x.h <= 44 && x.w >= 36, 'small, smaller than an app icon: ' + JSON.stringify(x));
       assert.strictEqual(x.text, '', 'no name under it');
-      assert(/마이튜브|화면 꾸미기|업데이트|녹화·녹음|에이전트|나의학교|메타 레이더|작업창|AI 브라우저/.test(x.name), 'its name for the screen reader: ' + x.name);
+      assert(/마이튜브|화면 꾸미기|업데이트|녹화·녹음|에이전트|나의학교|메타 레이더|작업창|들퍼레 설정|AI 브라우저/.test(x.name), 'its name for the screen reader: ' + x.name);
       assert(x.below && x.bottom <= x.dots, 'under App Library, above the dots: ' + JSON.stringify(x));
     }
     // In one row, inside the screen, also on a narrow phone (nine of them now).
@@ -502,8 +502,8 @@ async function open(browser, at, bridge, pages, scale, config) {
     const narrow = await p.evaluate(() => { const r = [...document.querySelectorAll('#shorts [data-short]')].map(b => b.getBoundingClientRect()); return { tops: new Set(r.map(x => Math.round(x.top))).size, left: Math.min(...r.map(x => x.left)), right: Math.max(...r.map(x => x.right)), wide: document.documentElement.scrollWidth }; });
     assert(narrow.tops === 1 && narrow.left >= 0 && narrow.right <= 360 && narrow.wide <= 360, 'one row on a 360 px phone too: ' + JSON.stringify(narrow));
     await p.setViewportSize({ width: 412, height: 900 });
-    await p.evaluate(() => { window._calls.length = 0; ['mytube', 'update', 'decor', 'school', 'radar', 'work', 'browser'].forEach(id => document.querySelector('#shorts [data-short="' + id + '"]').click()); });
-    assert.deepStrictEqual(await p.evaluate(() => window._calls.filter(c => c[0] === 'open' || c[0] === 'settings').map(c => c[0] + ':' + JSON.parse(c[1])[0])), ['open:mytube', 'open:update', 'settings:decor', 'open:school', 'open:radar', 'open:work', 'open:browser']);
+    await p.evaluate(() => { window._calls.length = 0; ['mytube', 'update', 'decor', 'school', 'radar', 'work', 'settings', 'browser'].forEach(id => document.querySelector('#shorts [data-short="' + id + '"]').click()); });
+    assert.deepStrictEqual(await p.evaluate(() => window._calls.filter(c => c[0] === 'open' || c[0] === 'settings').map(c => c[0] + ':' + JSON.parse(c[1])[0])), ['open:mytube', 'open:update', 'settings:decor', 'open:school', 'open:radar', 'open:work', 'open:settings', 'open:browser']);
     // 업데이트 (준: "업데이트 바로가기 버튼"): a red dot when the app found a newer build, gone when there is none.
     assert.strictEqual(await p.evaluate(() => document.querySelectorAll('#shorts .dot').length), 0, 'no dot when up to date');
     await p.evaluate(() => launcher.board({ weather: { code: 0, temp: 15, day: false }, env: { battery: 80 }, life: { heart: 60 }, update: '0.4.700' }));
@@ -520,8 +520,28 @@ async function open(browser, at, bridge, pages, scale, config) {
     await p.evaluate(() => { window._calls.length = 0; document.querySelector('.hero .date').click(); });
     await p.waitForTimeout(300);
     assert.deepStrictEqual(await p.evaluate(() => window._calls.filter(c => c[0] === 'open').map(c => JSON.parse(c[1])[0])), ['gcalendar'], 'a tap on the date opens it');
+    // 1층 AI 앱 (준, 2026-12-11: "바로가기 아이콘들 2단으로구성하고 1층은 ai앱들 바로가기", "바로가기 2층에 들퍼레 설정 바로가기 추가"):
+    // 깔린 앱은 그 앱으로, 안 깔린 앱은 흐리게·스토어에서 찾기, 들퍼레는 앱 첫 화면; 두 층이 각각 한 줄, 2층(기존) 아래가 1층.
+    await p.evaluate(() => launcher.apps({stacks: [{id: "ai", name: "AI"}], apps: [
+      {id: "a1", label: "ChatGPT", pkg: "com.openai.chatgpt", v: 1, stack: "ai"},
+      {id: "a2", label: "Claude", pkg: "com.anthropic.claude", v: 1, stack: "ai"},
+      {id: "a3", label: "그록봇", pkg: "com.example.grokbot", v: 1, stack: "ai"},
+      {id: "a4", label: "Grok", pkg: "ai.x.grok", v: 1, stack: "ai"}], dock: []}));
+    const ai = await p.evaluate(() => [...document.querySelectorAll('#aishorts [data-ai]')].map(b => ({ id: b.dataset.ai, missing: b.classList.contains('missing'), img: !!b.querySelector('img'), top: Math.round(b.getBoundingClientRect().top), right: b.getBoundingClientRect().right, name: b.getAttribute('aria-label') })));
+    assert.deepStrictEqual(ai.map(x => x.id), ['gpt', 'gemini', 'claude', 'grok', 'grokbot', 'pickle', 'muse', 'duet', 'mine']);
+    assert.deepStrictEqual(ai.filter(x => x.img).map(x => x.id), ['gpt', 'claude', 'grok', 'grokbot'], 'the installed ones show their own icons: ' + JSON.stringify(ai));
+    assert.deepStrictEqual(ai.filter(x => x.missing).map(x => x.id), ['gemini', 'pickle', 'muse', 'duet']);
+    assert(new Set(ai.map(x => x.top)).size === 1 && Math.max(...ai.map(x => x.right)) <= 412, 'one row: ' + JSON.stringify(ai));
+    const upper = await p.evaluate(() => el('shorts').getBoundingClientRect().bottom);
+    assert(ai[0].top >= upper - 1, 'the AI floor is under the old one');
+    await p.evaluate(() => { window._calls.length = 0; ['gpt', 'grok', 'grokbot', 'gemini', 'mine'].forEach(id => document.querySelector('#aishorts [data-ai="' + id + '"]').click()); });
+    assert.deepStrictEqual(await p.evaluate(() => window._calls.filter(c => c[0] === 'open' || c[0] === 'launch').map(c => c[0] + ':' + JSON.parse(c[1])[0])), ['launch:a1', 'launch:a4', 'launch:a3', 'open:store:Gemini', 'open:home']);
+    await p.setViewportSize({ width: 360, height: 800 });
+    const narrowAi = await p.evaluate(() => { const r = [...document.querySelectorAll('#aishorts [data-ai],#shorts [data-short]')].map(b => b.getBoundingClientRect()); return { tops: new Set(r.map(x => Math.round(x.top))).size, right: Math.max(...r.map(x => x.right)), wide: document.documentElement.scrollWidth }; });
+    assert(narrowAi.tops === 2 && narrowAi.right <= 360 && narrowAi.wide <= 360, 'two rows on a 360 px phone: ' + JSON.stringify(narrowAi));
+    await p.setViewportSize({ width: 412, height: 900 });
     assert.deepStrictEqual(shortsPage.errors, []);
-    await p.screenshot({ path: '/tmp/claude-0/-home-user/138b3987-18a5-5339-9471-114de8ffce30/scratchpad/shorts_home.png' });
+    await p.screenshot({ path: '/tmp/claude-0/s/394554366168/scratchpad/shorts_home.png' });
     await shortsPage.ctx.close();
   });
   await check('Today Brief opens the Home calendar even when no events are shown', async () => {

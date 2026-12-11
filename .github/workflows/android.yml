@@ -35,8 +35,10 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
+      # 빠른 출시(준, 2026-12-11: "테스트 좀 그만하자"): 손으로 시작한 실행(workflow_dispatch)만 테스트를 다 돌린다. 버전을 올린
+      # 푸시는 컴파일·정적 검사·서명·버전 검증만 하고 바로 낸다(약 30분 → 12분).
       - name: Browser DOM contracts
-        if: hashFiles('tests/browser/package.json') != ''
+        if: github.event_name == 'workflow_dispatch' && hashFiles('tests/browser/package.json') != ''
         run: npm ci --prefix tests/browser --ignore-scripts --no-audit --no-fund && npm test --prefix tests/browser
       - name: Firefox native editor verification
         if: github.event_name == 'workflow_dispatch' && hashFiles('tests/browser/package.json') != ''
@@ -86,17 +88,18 @@ jobs:
           python3 tools/signing_cache.py signing-ready
           expected=$(cat tools/signing-cert.sha256)
           if [[ ! "$expected" =~ ^[0-9a-f]{64}$ ]]; then echo "::error::A valid pinned signing certificate is required."; exit 1; fi
+          if [ "${{ github.event_name }}" != workflow_dispatch ]; then export GYEOT_FAST=1; fi
           GYEOT_SIGNING_CERT="$expected" python3 tools/signing_cache.py run-build
       - name: Long-task evidence and recovery policy
-        if: hashFiles('tests/longtask/run.sh') != ''
+        if: github.event_name == 'workflow_dispatch' && hashFiles('tests/longtask/run.sh') != ''
         run: bash tests/longtask/run.sh
       - name: Native UI startup checks
-        if: hashFiles('tests/ui/*.java') != ''
+        if: github.event_name == 'workflow_dispatch' && hashFiles('tests/ui/*.java') != ''
         run: python3 tools/ui_verify.py
       - name: Trash JNI compile and ABI verification
         run: python3 tools/verify_trash_native.py
       - name: Contract tests
-        if: hashFiles('tests/test_*.py') != ''
+        if: github.event_name == 'workflow_dispatch' && hashFiles('tests/test_*.py') != ''
         run: python3 -m unittest discover -s tests -p 'test_*.py'
       - name: Validate public dependency cache before saving
         run: python3 tools/signing_cache.py signing-ready

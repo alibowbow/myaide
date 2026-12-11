@@ -111,11 +111,19 @@ body.launcher{position:fixed;inset:0}
    the screen reader. */
 .shorts{display:flex;flex-wrap:wrap;justify-content:center;gap:6px;padding:6px 8px 6px}
 .shorts:empty{display:none}
+.shorts.ai{padding-top:0}
+.shorts.ai .app img{width:100%;height:100%;border-radius:inherit;object-fit:cover;display:block}
+.shorts.ai .app.missing .ic{opacity:.38;filter:grayscale(1)}
+.shorts.ai .own-ic.mine{font:800 15px/1 system-ui,sans-serif;color:#fff;display:flex;align-items:center;justify-content:center;width:100%;height:100%}
 .shorts .app{width:38px}
 .shorts .app .ic{width:38px;height:38px}
 /* Nine of them on a wide screen (520 px+): roomier 42 px tiles; on a narrow phone (360 px): 36 px, one row, never past the screen. */
 @media (min-width:520px){.shorts{gap:12px;padding:6px 14px 6px}.shorts .app{width:42px}.shorts .app .ic{width:42px;height:42px}}
 @media (max-width:390px){.shorts{gap:3px;padding:6px 4px 6px}.shorts .app{width:36px}.shorts .app .ic{width:36px;height:36px}}
+/* 두 층이 각각 한 줄로(2층 10개·1층 9개): 좁은 폰은 아이콘을 줄인다 */
+.shorts{flex-wrap:nowrap}
+@media (max-width:460px){.shorts{gap:4px;padding:6px 4px 6px}.shorts .app{width:36px}.shorts .app .ic{width:36px;height:36px}}
+@media (max-width:380px){.shorts{gap:2px;padding:6px 2px 6px}.shorts .app{width:32px}.shorts .app .ic{width:32px;height:32px}}
 .own-ic{display:grid;place-items:center;width:100%;height:100%;border-radius:23%;box-shadow:0 3px 8px rgba(20,24,50,.28),inset 0 1px 0 rgba(255,255,255,.35)}
 .own-ic svg{width:58%;height:58%;display:block;filter:drop-shadow(0 1px 1px rgba(0,0,0,.18))}
 /* 마이튜브: not YouTube's red and white play button (준: "마이튜브가 너무 유튜브 같다"): a little TV with two antennae, no feet and no
@@ -659,6 +667,7 @@ body.liquid .bubble{right:4px;bottom:auto;top:calc(100% - 4px);border-radius:18p
   <div class="lib-head"><h2>App <em>Library</em></h2><span id="libCount"></span></div>
   <div class="stacks" id="stacks"></div>
   <div class="shorts" id="shorts"></div>
+  <div class="shorts ai" id="aishorts"></div>
 </div></main>
 <!-- The page to the right is the user's to fill later (준: "거기는 추가로 내가 넣을 페이지라서 all app 넣지 말아줘"). -->
 </div>
@@ -790,7 +799,7 @@ function drawDock() {
   const h = shelf.offsetHeight;
   if (h) { document.documentElement.style.setProperty("--dockTop", (8 + h) + "px"); requestAnimationFrame(() => { boards.forEach(fit); sizeFolders(); }); }
 }
-function drawAll() { drawStacks(); drawDock(); drawAllApps(); if (el("pad").classList.contains("on")) drawPad(); }
+function drawAll() { drawStacks(); drawDock(); drawAllApps(); drawAiShorts(); if (el("pad").classList.contains("on")) drawPad(); }
 
 /* ── launching ────────────────────────────────────────────── */
 function launch(id, from) {
@@ -1165,12 +1174,57 @@ const SHORTS = [{id: "mytube", label: "마이튜브",
     + '<rect x="3.4" y="6.8" width="17.2" height="12.6" rx="3" fill="rgba(255,255,255,.18)"/>'
     + '<path d="M8.6 6.8V5.4c0-.9.7-1.6 1.6-1.6h3.6c.9 0 1.6.7 1.6 1.6v1.4"/>'
     + '<path d="M8.2 13.2l2.4 2.4 5.2-5.2" stroke-width="2.1"/></svg>'},
+  // 들퍼레 설정 (준, 2026-12-11: "바로가기 2층에 들퍼레 설정 바로가기 추가"): the app's settings in one tap (HtmlWallpaper.target "settings").
+  {id: "settings", label: "들퍼레 설정",
+  icon: '<svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">'
+    + '<circle cx="12" cy="12" r="3.1"/>'
+    + '<path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1.08-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1.08 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>'},
   // AI 브라우저 바로가기: opens 들퍼레's in-app AI browser in one tap.
   {id: "browser", label: "AI 브라우저",
   icon: '<svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">'
     + '<circle cx="11.5" cy="12.5" r="7.5"/>'
     + '<path d="M4.3 12.5h14.4M11.5 5c2.2 2 3.3 4.6 3.3 7.5S13.7 18 11.5 20c-2.2-2-3.3-4.6-3.3-7.5S9.3 7 11.5 5z"/>'
     + '<path d="M18.6 3.2c.3 1.7 1.3 2.7 3 3-1.7.3-2.7 1.3-3 3-.3-1.7-1.3-2.7-3-3 1.7-.3 2.7-1.3 3-3z" fill="#fff" stroke="none"/></svg>'}];
+/*
+  1층: AI 앱 바로가기 (준, 2026-12-11: "바로가기 아이콘들 2단으로구성하고 1층은 ai앱들 바로가기 만들어줘 gpt gemini claude grok grokbot 피클 뮤즈 클로드듀엣 들퍼레").
+  폰에 깔린 앱을 패키지나 이름으로 찾아 그 앱의 아이콘으로 열고, 안 깔린 앱은 흐리게 두고 누르면 Play 스토어에서 그 이름을 찾는다.
+  들퍼레는 이 앱의 첫 화면(B.open("home")).
+*/
+const AI_APPS = [
+  {id: "gpt", label: "ChatGPT", pkgs: ["com.openai.chatgpt"], names: ["chatgpt", "챗gpt", "챗지피티"]},
+  {id: "gemini", label: "Gemini", pkgs: ["com.google.android.apps.bard"], names: ["gemini", "제미나이"]},
+  {id: "claude", label: "Claude", pkgs: ["com.anthropic.claude"], names: ["claude", "클로드"]},
+  {id: "grok", label: "Grok", pkgs: ["ai.x.grok"], names: ["grok", "그록"]},
+  {id: "grokbot", label: "그록봇", pkgs: [], names: ["grokbot", "그록봇"]},
+  {id: "pickle", label: "피클", pkgs: [], names: ["피클", "pickle"]},
+  {id: "muse", label: "뮤즈", pkgs: [], names: ["뮤즈", "muse"]},
+  {id: "duet", label: "클로드 듀엣", pkgs: [], names: ["클로드듀엣", "claudeduet", "듀엣", "duet"]},
+  {id: "mine", label: "들퍼레", pkgs: ["dev.jun.gyeot"], names: [], own: true}];
+const squash = t => String(t || "").toLowerCase().replace(/[\s·._-]+/g, "");
+/** 그 AI 앱이 폰에 깔려 있으면 그 앱(APPS의 한 줄): 패키지가 먼저, 다음은 이름이 같은 앱, 그다음 이름으로 시작하는 앱. */
+function aiApp(x) {
+  for (const p of x.pkgs) { const a = APPS.find(a => a.pkg === p); if (a) return a; }
+  for (const n of x.names) { const a = APPS.find(a => squash(a.label) === squash(n)); if (a) return a; }
+  // 짧은 이름(그록·듀엣)이 다른 앱(그록봇)을 잡지 않게, 이름으로 시작하는 건 그 이름이 셋 넘는 글자일 때만
+  for (const n of x.names) { if (squash(n).length < 4) continue; const a = APPS.find(a => squash(a.label).startsWith(squash(n))); if (a) return a; }
+  return null;
+}
+function drawAiShorts() {
+  const box = el("aishorts"); if (!box) return;
+  box.innerHTML = AI_APPS.map(x => {
+    const a = aiApp(x), missing = !a && !x.own;
+    const face = a ? '<img alt="" decoding="async" src="' + iconOf(a) + '">' : x.own ? '<span class="own-ic mine">들</span>' : '<span class="own-ic mine">' + esc(x.label.slice(0, 1)) + '</span>';
+    return '<button class="app short' + (missing ? ' missing' : '') + '" data-ai="' + x.id + '" aria-label="' + esc(x.label + (missing ? " · 설치 안 됨 · 스토어에서 찾기" : " 열기")) + '"><span class="ic">' + face + '</span></button>';
+  }).join("");
+}
+el("aishorts").addEventListener("click", e => {
+  const b = e.target.closest("[data-ai]"); if (!b) return;
+  const x = AI_APPS.find(s => s.id === b.dataset.ai); if (!x) return;
+  if (x.own) { if (B) B.open("home"); return; }
+  const a = aiApp(x);
+  if (a) { launch(a.id, b); return; }
+  if (B) B.open("store:" + x.label);
+});
 let newBuild = "";
 /** 화면 녹화 and 녹음 now, as the app says them (launcher.record): "" (none), "starting", "on", "paused", "saving". */
 let REC = {screen: "", audio: ""};

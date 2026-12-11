@@ -6221,6 +6221,11 @@ public final class MainActivity extends Activity {
             i -> KeyboardSettings.setScale(this, i)), false);
         ui.addRow(look, ui.choiceRow("키 높이", "키 높이", "폭은 그대로 두고 높이만", KeyboardSettings.TALL_LABELS, KeyboardSettings.tallIndex(this),
             i -> KeyboardSettings.setTall(this, i)), false);
+        ui.addRow(look, padRow(true), false);
+        ui.addRow(look, padRow(false), false);
+        ui.addRow(look, gapRow(), false);
+        ui.addRow(look, ui.choiceRow("키 사이 경계 무시", "키 사이 경계 무시", "두 키 사이 경계를 누르면 아무것도 안 들어가요", KeyboardSettings.DEAD_LABELS, KeyboardSettings.deadIndex(this),
+            i -> KeyboardSettings.setDead(this, i)), false);
         ui.addRow(look, ui.switchRow("누를 때 진동", "키마다 짧게", KeyboardSettings.haptic(this), on -> KeyboardSettings.setHaptic(this, on)), false);
         add(look, 0);
         add(ui.sectionHeader("써 보기"), 0);
@@ -6274,6 +6279,68 @@ public final class MainActivity extends Activity {
         int n = KeyboardSettings.TRACE.size();
         long left = KeyboardSettings.traceLeftMs();
         return (n == 0 ? "기록 없음" : n + "줄") + (left > 0 ? " · " + Math.max(1, Math.round(left / 60_000.0)) + "분 남음" : " · 꺼짐");
+    }
+    /**
+     * 들퍼레 자판의 왼쪽·오른쪽 여백(준: "여백 크기는 임의로 조정가능하게"): 0~120dp 슬라이더, 바로 저장, 다음 입력창부터(써 보기 칸은
+     * 칸을 다시 누르면). 지금 배치(넓은 화면은 나눔)의 값을 보여 주고, 두 여백은 합쳐 화면 폭의 30%까지만 쓴다.
+     */
+    private LinearLayout padRow(boolean left) {
+        int width = getResources().getDisplayMetrics().widthPixels;
+        float d = getResources().getDisplayMetrics().density;
+        dev.jun.gyeot.core.KeyLayout.Mode mode = KeyboardSettings.mode(this, width, d);
+        int now = KeyboardSettings.padShown(this, left, mode);
+        LinearLayout row = ui.listRow(0, 0, left ? "왼쪽 여백" : "오른쪽 여백", now + "dp" + (KeyboardSettings.padDp(this, left) < 0 ? " · 기본" : ""), null, null);
+        android.widget.SeekBar bar = new android.widget.SeekBar(this);
+        bar.setMax(KeyboardSettings.PAD_MOST);
+        bar.setProgress(now);
+        bar.setContentDescription(left ? "왼쪽 여백" : "오른쪽 여백");
+        bar.setOnSeekBarChangeListener(new android.widget.SeekBar.OnSeekBarChangeListener() {
+            @Override public void onProgressChanged(android.widget.SeekBar seek, int value, boolean byUser) {
+                if (!byUser) return;
+                KeyboardSettings.setPadDp(MainActivity.this, left, value);
+                TextView sub = subtitleOf(row);
+                if (sub != null) sub.setText(value + "dp");
+            }
+            @Override public void onStartTrackingTouch(android.widget.SeekBar seek) { }
+            @Override public void onStopTrackingTouch(android.widget.SeekBar seek) { }
+        });
+        LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(Math.round(170 * d), -2);
+        row.addView(bar, p);
+        return row;
+    }
+    /**
+     * 나눔 자판의 가운데 간격(준: "나눔 자판 중앙 간격을 좀 더 좁게 해줘", "중앙간격 조절할 수 있게 해줘"): 0~400dp 슬라이더, 바로 저장.
+     * 간격을 줄이면 키 높이는 그대로 키 폭이 넓어진다. 줄을 누르면 자동(키 크기대로)으로 돌아간다. 나눔 배치(펼친 폴드)에서만 쓴다.
+     */
+    private LinearLayout gapRow() {
+        float d = getResources().getDisplayMetrics().density;
+        int width = getResources().getDisplayMetrics().widthPixels;
+        int set = KeyboardSettings.gapDp(this);
+        dev.jun.gyeot.core.KeyLayout.Mode split = dev.jun.gyeot.core.KeyLayout.Mode.SPLIT;
+        float u = dev.jun.gyeot.core.KeyLayout.unit(split, width, d, KeyboardSettings.scale(this));
+        int auto = Math.max(0, Math.round(dev.jun.gyeot.core.KeyLayout.splitGap(width, u,
+            KeyboardSettings.padShown(this, true, split) * d, KeyboardSettings.padShown(this, false, split) * d) / d));
+        android.widget.SeekBar bar = new android.widget.SeekBar(this);
+        LinearLayout[] row = new LinearLayout[1];
+        row[0] = ui.listRow(0, 0, "나눔 가운데 간격", (set < 0 ? "자동" : set + "dp · 누르면 자동") + " · 펼쳤을 때", null, () -> {
+            KeyboardSettings.setGapDp(this, -1);
+            TextView sub = subtitleOf(row[0]); if (sub != null) sub.setText("자동 · 펼쳤을 때");
+            bar.setProgress(Math.min(KeyboardSettings.GAP_MOST, auto));
+        });
+        bar.setMax(KeyboardSettings.GAP_MOST);
+        bar.setProgress(set < 0 ? Math.min(KeyboardSettings.GAP_MOST, auto) : set);
+        bar.setContentDescription("나눔 가운데 간격");
+        bar.setOnSeekBarChangeListener(new android.widget.SeekBar.OnSeekBarChangeListener() {
+            @Override public void onProgressChanged(android.widget.SeekBar seek, int value, boolean byUser) {
+                if (!byUser) return;
+                KeyboardSettings.setGapDp(MainActivity.this, value);
+                TextView sub = subtitleOf(row[0]); if (sub != null) sub.setText(value + "dp · 누르면 자동");
+            }
+            @Override public void onStartTrackingTouch(android.widget.SeekBar seek) { }
+            @Override public void onStopTrackingTouch(android.widget.SeekBar seek) { }
+        });
+        row[0].addView(bar, new LinearLayout.LayoutParams(Math.round(170 * d), -2));
+        return row[0];
     }
     /** listRow의 아래 줄. */
     private static TextView subtitleOf(LinearLayout row) {

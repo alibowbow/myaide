@@ -17,13 +17,40 @@ final class KeyboardSettings {
     /** 설정의 페이지 id(MainActivity.SETTINGS_PAGES). */
     static final String PAGE = "keyboard";
     static final String FILE = "keyboard";
-    static final String MODE = "mode", SCALE = "scale", HAPTIC = "haptic", TALL = "tall";
+    static final String MODE = "mode", SCALE = "scale", HAPTIC = "haptic", TALL = "tall", EDGE = "edge", DEAD = "dead";
     /** 키 높이: 폭과 따로 줄 높이만(준: "키보드 너비조절만 있고 높이 조절이 없어"). */
     static final float[] TALLS = {0.85f, 1f, 1.15f, 1.3f};
     static final String[] TALL_LABELS = {"낮게", "보통", "높게", "더 높게"};
     static int tallIndex(Context context) { return Math.max(0, Math.min(3, prefs(context).getInt(TALL, 1))); }
     static float tall(Context context) { return TALLS[tallIndex(context)]; }
     static void setTall(Context context, int index) { prefs(context).edit().putInt(TALL, Math.max(0, Math.min(3, index))).apply(); }
+    /** 가장자리 여백(KeyLayout.padLeft·padRight에 곱함). */
+    static final float[] EDGES = {0.5f, 1f, 1.5f, 2f};
+    static final String[] EDGE_LABELS = {"좁게", "보통", "넓게", "더 넓게"};
+    static int edgeIndex(Context context) { return Math.max(0, Math.min(3, prefs(context).getInt(EDGE, 1))); }
+    static float edge(Context context) { return EDGES[edgeIndex(context)]; }
+    /** 키 사이 경계 무시(KeyTouch.dead: 키 폭의 비율). */
+    static final float[] DEADS = {0f, 0.06f, 0.1f, 0.15f};
+    static final String[] DEAD_LABELS = {"끔", "좁게", "보통", "넓게"};
+    static int deadIndex(Context context) { return Math.max(0, Math.min(3, prefs(context).getInt(DEAD, 1))); }
+    static float dead(Context context) { return DEADS[deadIndex(context)]; }
+    static void setDead(Context context, int index) { prefs(context).edit().putInt(DEAD, Math.max(0, Math.min(3, index))).apply(); }
+    /** 왼쪽·오른쪽 여백(dp, 준이 슬라이더로 고른 값; 없으면 -1 = 배치마다 기본값). */
+    static final int PAD_MOST = 120;
+    static int padDp(Context context, boolean left) { return prefs(context).getInt(left ? "padLeft" : "padRight", -1); }
+    static void setPadDp(Context context, boolean left, int dp) { prefs(context).edit().putInt(left ? "padLeft" : "padRight", Math.max(0, Math.min(PAD_MOST, dp))).apply(); }
+    /** 나눔의 가운데 간격(dp, -1이면 자동). */
+    static final int GAP_MOST = 400;
+    static int gapDp(Context context) { return prefs(context).getInt("splitGap", -1); }
+    static void setGapDp(Context context, int dp) { prefs(context).edit().putInt("splitGap", dp < 0 ? -1 : Math.min(GAP_MOST, dp)).apply(); }
+    static void resetPads(Context context) { prefs(context).edit().remove("padLeft").remove("padRight").apply(); }
+    /** 그 배치에서 실제 쓰는 여백(dp). */
+    static int padShown(Context context, boolean left, dev.jun.gyeot.core.KeyLayout.Mode mode) {
+        int dp = padDp(context, left);
+        if (dp >= 0) return dp;
+        return Math.round(left ? dev.jun.gyeot.core.KeyLayout.padLeft(mode, 1, edge(context)) : dev.jun.gyeot.core.KeyLayout.padRight(mode, 1, edge(context)));
+    }
+    static void setEdge(Context context, int index) { prefs(context).edit().putInt(EDGE, Math.max(0, Math.min(3, index))).apply(); }
     static final String[] MODE_IDS = {"split", "center", "wide"};
     static final String[] MODE_LABELS = {"나눔 · 양손 엄지", "가운데 · 좁게", "넓게 · 화면 가득"};
     static final float[] SCALES = {0.9f, 1f, 1.1f};
