@@ -14,6 +14,18 @@ public final class Reasoning {
     private Reasoning() {}
     /** How deep a level thinks: none 0 … ultra 7 (unknown and the model default -1), for listing them shallow to deep. */
     public static int rank(String effort) { return ORDER.indexOf(effort == null ? "" : effort); }
+    /**
+     * The level a voice turn asks for (퍼레's voice talk; 준's log 2026-12-11 14:21, "딜레이가 ㄷㄷ": GPT-6-Luna took 2.2 s for two
+     * short sentences): the one chosen for the model; when none was (기본), Low where the model offers it and its own default
+     * thinks more or is not told (a provider's unsaid default is Medium or more). 준 had 퍼레 on 낮음 before ("…하이드로젠 낮음으로").
+     */
+    public static String forVoice(Profile p, String chosen) {
+        if (p == null) return chosen == null ? "" : chosen;
+        String c = p.normalize(chosen == null ? "" : chosen);
+        if (!c.isEmpty()) return c;
+        int d = rank(p.defaultEffort);
+        return p.efforts.contains("low") && (d < 0 || d > rank("low")) ? "low" : "";
+    }
 
     public static final class Profile {
         public final List<String> efforts;

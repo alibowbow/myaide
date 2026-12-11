@@ -147,7 +147,7 @@ final class BuddyVoice {
         VoicePresets.prepare(context, store);
         // The user's voice known and Whisper at hand: 퍼레 listens itself, to know whose voice it is (준: "내 목소리를 알아볼 수 있게해줘").
         voice = BuddyTalk.voice(context); ownBroken = false; deviceOff = false; heardSome = false;
-        whoNow = dev.jun.gyeot.core.VoiceWho.Kind.NONE; whoSure = null; kinds.clear();
+        whoNow = dev.jun.gyeot.core.VoiceWho.Kind.NONE; whoSure = null; kinds.clear(); early = null; earlyVoice = null;
         // Gemini Transcribe Live 1 hears 퍼레's talk when there is a Gemini key (준: "트랜스크라이브라이브랑 타입캐스트 조합가자"):
         // the words as they are said, and the sound for whose voice it is. Whisper (Groq) when there is none, or it fails.
         // The ear the user chose (퍼레 두뇌 menu → 받아쓰기; 준: "Gpt transcribe도 있고 일레븐도 있는데"): Gemini as it is said,
@@ -269,7 +269,10 @@ final class BuddyVoice {
         BuddyEar g = gemini != null && gemini.usable() ? gemini : null;
         java.util.concurrent.atomic.AtomicBoolean streamed = new java.util.concurrent.atomic.AtomicBoolean();
         capture = mic.start(7000, new VoiceCapture.Heard() {
-            @Override public void speech(short[] pcm) { if (on && mine == generation) { capture = null; heardAt = android.os.SystemClock.uptimeMillis(); hear(pcm, mine, false, streamed.get() ? g : null); } }
+            @Override public void speech(short[] pcm) { speech(pcm, null); }
+            @Override public void speech(short[] pcm, short[] voice) { if (on && mine == generation) { capture = null; heardAt = android.os.SystemClock.uptimeMillis(); hear(pcm, mine, false, streamed.get() ? g : null, voice); } }
+            // The voice stopped: whose voice it is, checked now, before the quiet that ends it (the end's own check waited 0.48 s).
+            @Override public void paused(short[] voice) { if (on && mine == generation) early(voice); }
             @Override public void silent() { if (on && mine == generation) { capture = null; if (streamed.get()) g.cancel(); quiet(false); } }
             @Override public void audio(short[] samples, int count) {
                 if (g == null) return;
@@ -287,8 +290,9 @@ final class BuddyVoice {
             @Override public void began() {
                 if (!on || mine != generation) return;
                 heardNow = true; show("listening", gated() ? "♪" : "…");
-                // The answer's ways opened while the words are said: the quick brain's and Typecast's (no TLS handshake after them).
-                GroqWork.warm(); store.typecast.warm();
+                // The answer's ways opened while the words are said: the quick brain's, the chosen AI's and Typecast's (no TLS
+                // handshake after them; 준 2026-12-11 "딜레이가 ㄷㄷ").
+                GroqWork.warm(); store.typecast.warm(); BuddyTalk.warm(context);
             }
         });
     }
@@ -299,10 +303,13 @@ final class BuddyVoice {
      * guest, and nothing is learned (the owner must never become a guest). streamed: the ear that already heard it as it was
      * said (null: it hears the whole of it now).
      */
-    private void hear(short[] pcm, int mine, boolean fromOverMic, BuddyEar streamed) {
+    private void hear(short[] pcm, int mine, boolean fromOverMic, BuddyEar streamed) { hear(pcm, mine, fromOverMic, streamed, null); }
+    /** voice: its voice for whose-voice (Utterance.voice), the sound the check begun at its last stop had when it is the same. */
+    private void hear(short[] pcm, int mine, boolean fromOverMic, BuddyEar streamed, short[] voice) {
         // Over music it is not known yet whether this was said to 퍼레: the note stays until it is.
         if (!gated()) show("thinking", "");
-        java.util.concurrent.Future<Boolean> guest = ownerCheck(pcm, fromOverMic);
+        java.util.concurrent.Future<Boolean> atStop = fromOverMic ? null : adopt(voice);
+        java.util.concurrent.Future<Boolean> guest = atStop != null ? atStop : ownerCheck(voice != null ? voice : pcm, fromOverMic, false);
         BuddyEar g = streamed != null ? streamed : gemini != null && gemini.usable() ? gemini : null;
         if (g == null) { whisperWords(pcm, mine, guest); return; }
         /*
@@ -533,7 +540,30 @@ final class BuddyVoice {
      */
     private final java.util.Map<Object, Told> kinds = java.util.Collections.synchronizedMap(new java.util.WeakHashMap<>());
     /** Evidence for this utterance, independent of the speaker of earlier turns. */
-    private static final class Told { volatile dev.jun.gyeot.core.VoiceWho.Kind kind = dev.jun.gyeot.core.VoiceWho.Kind.UNSURE; }
+    /** What a check of whose voice found; held: begun at a stop (early), its log line kept until it is the turn's (adopt). */
+    private static final class Told { volatile dev.jun.gyeot.core.VoiceWho.Kind kind = dev.jun.gyeot.core.VoiceWho.Kind.UNSURE; boolean held; String line; }
+    /**
+     * The check begun where the voice stopped (Utterance.pause, 준 2026-12-11 "딜레이가 ㄷㄷ": the words came, then 0.48 s more for
+     * whose voice they were) and the sound it was begun with. Main thread.
+     */
+    private java.util.concurrent.Future<Boolean> early; private short[] earlyVoice;
+    /** A stop: its check begun now, one at a time (a stop the voice went on after may still be running: then the end checks). */
+    private void early(short[] voice) {
+        if (voice == null || early != null && !early.isDone()) return;
+        early = ownerCheck(voice, false, true); earlyVoice = voice;
+    }
+    /**
+     * The check begun at the last stop, when the end's voice is the very sound it was begun with: its line logged now. Else it is
+     * dropped (not run if it has not started) and null.
+     */
+    private java.util.concurrent.Future<Boolean> adopt(short[] voice) {
+        java.util.concurrent.Future<Boolean> e = early; short[] with = earlyVoice; early = null; earlyVoice = null;
+        if (e == null) return null;
+        if (voice == null || !java.util.Arrays.equals(with, voice)) { e.cancel(false); kinds.remove(e); return null; }
+        Told t = kinds.get(e);
+        if (t != null) synchronized (t) { t.held = false; if (t.line != null) store.phoneLog(t.line); t.line = null; }
+        return e;
+    }
     private dev.jun.gyeot.core.VoiceWho.Kind whoNow = dev.jun.gyeot.core.VoiceWho.Kind.NONE, whoSure;
     private int whoAsked;
     /** 음성조작's voice model (core/OwnerVoice, WeSpeaker), open while a talk goes on; ownerWork runs it, one at a time. */
@@ -560,9 +590,9 @@ final class BuddyVoice {
      * model runs here: its level, NORMAL when 음성조작 has it off (the user enrolled it to be known); only a match on this utterance may operate the phone. Else 퍼레's own fingerprint (VoicePrint: the owner's confident ones are learned). Neither:
      * everyone is the user, as before.
      */
-    private java.util.concurrent.Future<Boolean> ownerCheck(short[] pcm, boolean fromOverMic) {
+    private java.util.concurrent.Future<Boolean> ownerCheck(short[] pcm, boolean fromOverMic, boolean held) {
         dev.jun.gyeot.core.VoicePrint.Profile known = voice;
-        Told told = new Told();
+        Told told = new Told(); told.held = held;
         boolean overSong = music;
         try {
             java.util.concurrent.Future<Boolean> check = ownerWork.submit(() -> {
@@ -577,8 +607,11 @@ final class BuddyVoice {
                         told.kind = k == dev.jun.gyeot.core.VoiceWho.Kind.NONE ? dev.jun.gyeot.core.VoiceWho.Kind.UNSURE : k;
                         boolean guest = told.kind != dev.jun.gyeot.core.VoiceWho.Kind.OWNER;
                         String line = dev.jun.gyeot.core.OwnerVoice.line(v).replaceFirst("^\\s*· 음성조작 · ", "").replace("아니라 무시함", "아님");
-                        if (!line.isEmpty()) store.phoneLog("  · 퍼레 음성 · " + line + " · " + (android.os.SystemClock.uptimeMillis() - at) + "ms"
-                            + (k == dev.jun.gyeot.core.VoiceWho.Kind.OTHER ? " · 손님 목소리라 대화만" : guest ? " · 이번 목소리 미확인 · 대화만" : ""));
+                        if (!line.isEmpty()) {
+                            String said = "  · 퍼레 음성 · " + line + " · " + (android.os.SystemClock.uptimeMillis() - at) + "ms" + (held ? " (말이 멈출 때 미리)" : "")
+                                + (k == dev.jun.gyeot.core.VoiceWho.Kind.OTHER ? " · 손님 목소리라 대화만" : guest ? " · 이번 목소리 미확인 · 대화만" : "");
+                            synchronized (told) { if (told.held) told.line = said; else store.phoneLog(said); }
+                        }
                         return guest;
                     } catch (Throwable failed) { store.phoneLog("  · 퍼레 음성 · 목소리를 확인하지 못함 · " + failed); }
                 }

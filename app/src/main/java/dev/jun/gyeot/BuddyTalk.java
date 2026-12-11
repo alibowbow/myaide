@@ -319,6 +319,14 @@ final class BuddyTalk {
      */
     static String askCustom(AppStore store, String instructions, String input, AtomicReference<Runnable> cancel, long waitMs, java.util.function.BooleanSupplier wanted,
             Consumer<String> onText) throws Exception {
+        return askCustom(store, instructions, input, cancel, waitMs, wanted, onText, false);
+    }
+    /**
+     * As above; voice: a voice turn's, which asks with the level the model was chosen with or, when none was, Low
+     * (Reasoning.forVoice; 준 2026-12-11 "딜레이가 ㄷㄷ").
+     */
+    static String askCustom(AppStore store, String instructions, String input, AtomicReference<Runnable> cancel, long waitMs, java.util.function.BooleanSupplier wanted,
+            Consumer<String> onText, boolean voice) throws Exception {
         java.util.List<ScopedModels.Answer> ways = answerers(store);
         if (ways.isEmpty()) throw new IllegalStateException(ScopedModels.NO_AI);
         Exception last = null; java.util.List<String> failed = new java.util.ArrayList<>();
@@ -327,10 +335,12 @@ final class BuddyTalk {
         for (ScopedModels.Answer by : ways) {
             if (!wanted.getAsBoolean()) throw new java.util.concurrent.CancellationException();
             try {
-                String said = customOnce(store, by, instructions, input, cancel, waitMs, told, heard);
+                String effort = voice ? voiceEffort(store, by) : null;
+                String said = customOnce(store, by, instructions, input, cancel, waitMs, told, heard, effort);
                 // Counted as 퍼레's, under the AI that answered (its client tells no tokens here: 모름 in 예상 비용).
                 UsageLedger.count(store, UsageLedger.BUDDY, by.engine(), by.model(), dev.jun.gyeot.core.Usage.UNKNOWN);
                 CUSTOM_BY.set(by.label(store) + (failed.isEmpty() ? "" : " (" + String.join(", ", failed) + "라서)"));
+                CUSTOM_EFFORT.set(effort == null ? by.effort() : effort);
                 return said;
             } catch (java.util.concurrent.CancellationException stopped) { throw stopped; }
             catch (Exception e) {
@@ -342,20 +352,76 @@ final class BuddyTalk {
     }
     /** Tests put their own (no network): one AI asked once; onText (null: not wanted) may hear the answer as it streams. */
     interface CustomAsk { String ask(AppStore store, ScopedModels.Answer by, String instructions, String input, AtomicReference<Runnable> cancel, Consumer<String> onText) throws Exception; }
-    static volatile CustomAsk customAsk = (store, by, instructions, input, cancel, onText) ->
-        FileAiOperationsUi.complete(store, FileAiOperationsUi.Connection.capture(store, by.engine()), by.model(), by.effort(), instructions, input, () -> {}, cancel, onText);
+    /** The level the ask on this thread goes with (null: the one chosen): a voice turn's (askCustom's voice). */
+    static final ThreadLocal<String> EFFORT = new ThreadLocal<>();
+    static volatile CustomAsk customAsk = (store, by, instructions, input, cancel, onText) -> {
+        String effort = EFFORT.get();
+        return FileAiOperationsUi.complete(store, FileAiOperationsUi.Connection.capture(store, by.engine()), by.model(), effort != null ? effort : by.effort(), instructions, input, () -> {}, cancel, onText);
+    };
+    /**
+     * The voice talk's timing line's end for the chosen AI: " · 낮음 · 반응 0.8초 · 첫 글자 1.4초 · 끝 2.2초" (the level asked; 퍼레's
+     * reaction picked first when it took any time; from the ask to the AI's first letters, to its end). 0: not known.
+     */
+    static String voiceTiming(String effort, long begun, long asked, long first, long end) {
+        StringBuilder out = new StringBuilder();
+        if (effort != null && !effort.isBlank()) out.append(" · ").append(dev.jun.gyeot.core.Reasoning.claudeLabel(effort));
+        long from = asked > 0 ? asked : begun;
+        if (asked > 0 && asked - begun >= 100) out.append(String.format(Locale.ROOT, " · 반응 %.1f초", (asked - begun) / 1000.0));
+        if (first > 0 && first >= from) out.append(String.format(Locale.ROOT, " · 첫 글자 %.1f초", (first - from) / 1000.0));
+        out.append(String.format(Locale.ROOT, " · 끝 %.1f초", (end - from) / 1000.0));
+        return out.toString();
+    }
+    /** The level the last answer on this thread was asked with ("" the model's own), for the voice talk's timing line. */
+    static final ThreadLocal<String> CUSTOM_EFFORT = ThreadLocal.withInitial(() -> "");
+    /** A voice turn's level for this AI: the one chosen, else Low where the model has it (Reasoning.forVoice). */
+    static String voiceEffort(AppStore store, ScopedModels.Answer by) {
+        try { return dev.jun.gyeot.core.Reasoning.forVoice(new TeamRoster(store).profile(by.engine(), by.model()), by.effort()); }
+        catch (RuntimeException unknown) { return by.effort(); }
+    }
+    /**
+     * 퍼레's chosen AI opened ahead while it is spoken to (준 2026-12-11 "딜레이가 ㄷㄷ": "대답 2.4초", each turn a new TLS connection
+     * to OpenAI): ChatGPT, the OpenAI API, Grok (the backup) on their own threads; others ask as before. Any thread.
+     */
+    static void warm(Context c) {
+        Thread t = new Thread(() -> {
+            try {
+                AppStore store = ((GyeotApp) c.getApplicationContext()).store();
+                if (!CUSTOM.equals(brain(c))) return;
+                for (ScopedModels.Answer by : answerers(store)) warmer.accept(store, by.engine());
+            } catch (RuntimeException unknown) { /* the answer opens its own */ }
+        }, "gyeot-buddy-warm");
+        t.setDaemon(true); t.start();
+    }
+    /** Opens one AI's connection ahead (tests put their own: no network). */
+    static volatile java.util.function.BiConsumer<AppStore, String> warmer = BuddyTalk::warmNow;
+    private static void warmNow(AppStore store, String engine) {
+        if (dev.jun.gyeot.core.WorkBook.gpt(engine)) store.gpt(engine).warm();
+        else if (dev.jun.gyeot.core.WorkBook.GROK.equals(engine)) store.grok.warm();
+    }
+    /** A kept connection the answer just used: no warm for a while. */
+    private static void used(AppStore store, String engine) {
+        try {
+            if (dev.jun.gyeot.core.WorkBook.gpt(engine)) store.gpt(engine).used();
+            else if (dev.jun.gyeot.core.WorkBook.GROK.equals(engine)) store.grok.used();
+        } catch (RuntimeException unknown) { /* none */ }
+    }
     /**
      * One AI asked, given up (stopped, a "시간 초과") when no words came in waitMs, or the answer is not whole in CUSTOM_MS after
      * words came. told hears the answer, whole after it when the AI told none of it as it came.
      */
     private static String customOnce(AppStore store, ScopedModels.Answer by, String instructions, String input, AtomicReference<Runnable> cancel, long waitMs,
-            Consumer<String> told, java.util.concurrent.atomic.AtomicBoolean heard) throws Exception {
+            Consumer<String> told, java.util.concurrent.atomic.AtomicBoolean heard, String effort) throws Exception {
         AtomicReference<Runnable> stop = cancel != null ? cancel : new AtomicReference<>();
         java.util.concurrent.Future<String> asked = CUSTOM_ASKS.submit(() -> {
             boolean before = heard.get();
-            String text = customAsk.ask(store, by, instructions, input, stop, told);
-            if (told != null && heard.get() == before && text != null) told.accept(text);
-            return text;
+            // The connection stays open for the next turn (OpenAiAccount.Http.KEEP): no new TLS handshake for each answer.
+            OpenAiAccount.Http.KEEP.set(true); EFFORT.set(effort);
+            try {
+                String text = customAsk.ask(store, by, instructions, input, stop, told);
+                used(store, by.engine());
+                if (told != null && heard.get() == before && text != null) told.accept(text);
+                return text;
+            } finally { OpenAiAccount.Http.KEEP.remove(); EFFORT.remove(); }
         });
         long begun = System.currentTimeMillis();
         try {
@@ -1326,17 +1392,21 @@ final class BuddyTalk {
             new Thread(() -> {
                 AtomicReference<JSONObject> mine = new AtomicReference<>();
                 Sentences sentences = new Sentences(gate::deep, said);
-                Consumer<String> words = wordsOnly(sentences::add);
+                Consumer<String> toSay = wordsOnly(sentences::add);
+                // When the AI was asked and its first letters came, for the timing line (what waits: 퍼레's reaction, the AI's start).
+                long[] at = {0, 0};
+                Consumer<String> words = piece -> { if (at[1] == 0 && piece != null && !piece.isEmpty()) at[1] = System.currentTimeMillis(); toSay.accept(piece); };
                 String chosenWhy;
                 try {
-                    CUSTOM_BY.set("");
+                    CUSTOM_BY.set(""); CUSTOM_EFFORT.set("");
                     // 퍼레's own reactions (to wear, a toy, the dice, a play) picked by a Decisions model and done first, then
                     // told to the AI as facts (BuddyReact, 준: "도구 및 리액션은 디시전 모델이 판별해서 수행해도 되지 않을까?").
                     BuddyReact.Done reacted = doIt == null || ask.dry() ? BuddyReact.Done.NONE : BuddyReact.now(c, store, said, before);
-                    String text = askCustom(store, withText + reacted.line(), input, null, VOICE_CUSTOM_MS, () -> true, words);
+                    at[0] = System.currentTimeMillis();
+                    String text = askCustom(store, withText + reacted.line(), input, null, VOICE_CUSTOM_MS, () -> true, words, true);
                     // A thing to do not among this turn's groups: asked once more with all of them (nothing was said: "할일: more" alone).
                     if (doIt != null && BuddyPrompt.wantsMore(text) && sentences.said().isEmpty())
-                        text = askCustom(store, withAll + reacted.line(), input, null, VOICE_CUSTOM_MS, () -> true, words);
+                        text = askCustom(store, withAll + reacted.line(), input, null, VOICE_CUSTOM_MS, () -> true, words, true);
                     text = BuddyReact.withoutDone(text, reacted);
                     // Said it did a thing of its own and wrote no line for it ("마녀 모자 썼어!", 12/11): done now, as said, not asked
                     // again (the second round trip put the hat on after the next turn, "모자가 없는데" said in between).
@@ -1345,7 +1415,7 @@ final class BuddyTalk {
                     // once more, quietly, for the line alone (the voice already said its words).
                     if (doIt != null && !reacted.any() && !kept.any() && act(text) == null && BuddyTools.promised(said, text)) {
                         try {
-                            String again = BuddyReact.withoutDone(askCustom(store, withAll + BuddyPrompt.DO_IT_NOW, input, null, VOICE_CUSTOM_MS, () -> true, null), reacted);
+                            String again = BuddyReact.withoutDone(askCustom(store, withAll + BuddyPrompt.DO_IT_NOW, input, null, VOICE_CUSTOM_MS, () -> true, null, true), reacted);
                             JSONObject a2 = act(again); if (a2 != null && !"more".equals(a2.optString("tool"))) text = text + "\n할일: " + a2;
                         } catch (Exception keep) { /* the first answer stands */ }
                     }
@@ -1358,7 +1428,7 @@ final class BuddyTalk {
                         // Nothing came as sentences (every one left out, or only a thing to do): its words said now.
                         String spoken = sentences.said();
                         if (spoken.isEmpty()) { spoken = line.isBlank() && mine.get() != null ? BuddyTools.say(mine.get()) : line; if (spoken != null && !spoken.isBlank()) gate.deep(spoken); }
-                        answeredBy = CUSTOM_BY.get() + " · " + String.format(Locale.ROOT, "%.1f초", (System.currentTimeMillis() - begun) / 1000.0);
+                        answeredBy = CUSTOM_BY.get() + voiceTiming(CUSTOM_EFFORT.get(), begun, at[0], at[1], System.currentTimeMillis());
                         finishWith.accept((gate.said().isEmpty() ? "" : gate.said() + " ") + spoken, mine.get());
                         return;
                     }

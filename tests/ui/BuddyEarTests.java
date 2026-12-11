@@ -52,11 +52,12 @@ public class BuddyEarTests {
     private final BuddyTalk.CustomAsk realAsk = BuddyTalk.customAsk;
     private final ElevenLabsAccount.Net realEleven = ElevenLabsAccount.net;
     private final OpenAiVoices.Net realOpenAi = OpenAiVoices.net;
+    private final java.util.function.BiConsumer<AppStore, String> realWarmer = BuddyTalk.warmer;
 
     @After public void putBack() {
         BuddyEar.opener = realOpener; BuddyVoice.mic = realMic; BuddyVoice.geminiKey = realKey; BuddyVoice.brain = realBrain;
         OwnerVoiceModel.opener = realModel; GroqWork.net = realNet; BuddyTalk.customAsk = realAsk; BuddyTalk.songs = null;
-        ElevenLabsAccount.net = realEleven; OpenAiVoices.net = realOpenAi;
+        ElevenLabsAccount.net = realEleven; OpenAiVoices.net = realOpenAi; BuddyTalk.warmer = realWarmer;
         android.app.Application app = RuntimeEnvironment.getApplication();
         app.getSharedPreferences("secret", 0).edit().remove(SecretStore.ELEVENLABS).remove(SecretStore.OPENAI_API).remove(SecretStore.TYPECAST).commit();
         OwnerVoiceModel.forget(app); OwnerVoiceModel.deleteModel(app);
@@ -182,6 +183,107 @@ public class BuddyEarTests {
         assertTrue(rules, rules.contains("불확실할 때는 누구인지 단정하지 말고"));
         assertTrue(rules, rules.contains("대장님 목소리로만 할 수 있다고"));
         assertFalse("not for the owner", BuddyPrompt.voiceRules("너는 퍼레야.", "대장님", false).contains("목소리가 아니네"));
+    }
+
+    /**
+     * 준's log 2026-12-11 14:21 ("딜레이가 ㄷㄷ"): "글자로 0.7초(Gemini) · 대답 2.4초 … ChatGPT · GPT-6-Luna · 2.2초", the words held
+     * for "내 목소리 0.47 · 480ms" begun only at the end. Now whose voice it is is checked where the voice stopped (Utterance.pause)
+     * and that check is the turn's when nothing was said after it: one check, none at the end; a voice that went on after a
+     * stop is checked again at the end. The chosen AI's connection is opened while the words are said.
+     */
+    @Test public void whoseVoiceIsCheckedWhereTheVoiceStoppedAndTheAiIsOpenedAhead() throws Exception {
+        GyeotApp app = setUp(true);
+        AppStore store = app.store();
+        connectGpt(store);
+        ScopedModels.buddy(store).preset(WorkBook.CHATGPT, "gpt-6.1-sol", "");
+        assertEquals(BuddyTalk.CUSTOM, BuddyTalk.brain(app));
+        List<String> warmed = new CopyOnWriteArrayList<>();
+        BuddyTalk.warmer = (st, engine) -> warmed.add(engine);
+        java.util.concurrent.atomic.AtomicInteger runs = new java.util.concurrent.atomic.AtomicInteger();
+        OwnerVoiceModel.opener = c -> features -> { runs.incrementAndGet(); return OwnerVoiceTests.MINE.clone(); };
+        BuddyVoice talk = new BuddyVoice(app, store);
+        try {
+            talk.attach((state, text) -> {}, then -> then.run());
+            talk.start();
+            settle(() -> heard.size() == 1);
+            VoiceCapture.Heard h = heard.get(0);
+            short[] pcm = voice(), stop = java.util.Arrays.copyOf(pcm, pcm.length - 1600);
+            h.began();
+            settle(() -> warmed.contains(WorkBook.CHATGPT));
+            assertTrue("the chosen AI opened while the words are said: " + warmed, warmed.contains(WorkBook.CHATGPT));
+            for (int i = 0; i < pcm.length; i += 800) { int n = Math.min(800, pcm.length - i); h.audio(java.util.Arrays.copyOfRange(pcm, i, i + n), n); }
+            h.paused(stop);
+            settle(() -> runs.get() == 1);
+            assertEquals("whose voice, checked where it stopped", 1, runs.get());
+            h.speech(pcm, stop);
+            settle(() -> links.size() == 1 && links.get(0).connected);
+            FakeLink link = links.get(0);
+            link.listener.ready();
+            link.listener.transcript("오늘 기분 어때", false);
+            link.listener.utteranceComplete();
+            settle(() -> asks.size() == 1);
+            assertEquals("오늘 기분 어때", asks.get(0).said());
+            assertFalse("대장님", asks.get(0).guest());
+            assertEquals("the stop's check is the turn's: none at the end", 1, runs.get());
+            String log = store.phoneLogText();
+            assertEquals(log, 1, log.split("말이 멈출 때 미리", -1).length - 1);
+
+            // Said on after a stop: that check is not the turn's, the end checks its own (its line once, not the stop's).
+            asks.get(0).done().accept("");
+            settle(() -> heard.size() == 2);
+            VoiceCapture.Heard h2 = heard.get(1);
+            h2.began();
+            for (int i = 0; i < pcm.length; i += 800) { int n = Math.min(800, pcm.length - i); h2.audio(java.util.Arrays.copyOfRange(pcm, i, i + n), n); }
+            h2.paused(java.util.Arrays.copyOf(pcm, 8000));
+            settle(() -> runs.get() == 2);
+            h2.speech(pcm, stop);
+            settle(() -> runs.get() == 3);
+            assertEquals("the end checked its own", 3, runs.get());
+            settle(() -> ends(link) == 2);
+            link.listener.transcript("그래서 뭐 해", false);
+            link.listener.utteranceComplete();
+            settle(() -> asks.size() == 2);
+            assertFalse(asks.get(1).guest());
+            String after = store.phoneLogText();
+            assertEquals("the dropped stop's line is not logged: " + after, 1, after.split("말이 멈출 때 미리", -1).length - 1);
+        } finally { talk.stop(); }
+    }
+
+    /**
+     * The voice turn's ask (준, 2026-12-11 "딜레이가 ㄷㄷ"): with no level chosen for 퍼레's model it asks at Low, a level chosen
+     * stands; the request keeps its connection open for the next turn (OpenAiAccount.Http.KEEP), and the timing line says the
+     * level, the first letters and the end.
+     */
+    @Test public void aVoiceTurnAsksAtLowOnAKeptConnection() throws Exception {
+        GyeotApp app = (GyeotApp) RuntimeEnvironment.getApplication();
+        AppStore store = app.store();
+        connectGpt(store);
+        ScopedModels.buddy(store).preset(WorkBook.CHATGPT, "gpt-6.1-sol", "");
+        app.getSharedPreferences("buddyTalk", android.content.Context.MODE_PRIVATE).edit().putString("dreamt", java.time.LocalDate.now().toString()).commit();
+        List<String> efforts = new CopyOnWriteArrayList<>(); List<Boolean> kept = new CopyOnWriteArrayList<>();
+        BuddyTalk.customAsk = (st, by, instructions, input, cancel, onText) -> {
+            efforts.add(String.valueOf(BuddyTalk.EFFORT.get())); kept.add(OpenAiAccount.Http.KEEP.get());
+            Thread.sleep(50);
+            onText.accept("좋아! ");
+            onText.accept("오늘은 하늘이 맑대.");
+            return "좋아! 오늘은 하늘이 맑대.";
+        };
+        java.util.concurrent.atomic.AtomicReference<String> said = new java.util.concurrent.atomic.AtomicReference<>();
+        BuddyTalk.reply(app, new BuddyTalk.Ask("오늘 기분 어때?", List.of(), false, a -> {}, p -> {}, said::set, why -> said.set("실패: " + why), false, ""));
+        settle(() -> said.get() != null);
+        assertEquals("좋아! 오늘은 하늘이 맑대.", said.get());
+        assertEquals("기본 on GPT-6.1-Sol (Medium): Low for the voice", List.of("low"), efforts);
+        assertEquals("the connection is kept", List.of(true), kept);
+        assertTrue(BuddyTalk.answeredBy, BuddyTalk.answeredBy.startsWith("ChatGPT") && BuddyTalk.answeredBy.contains(" · 낮음 · 첫 글자 ") && BuddyTalk.answeredBy.contains(" · 끝 "));
+        assertFalse("nothing left on the thread", OpenAiAccount.Http.KEEP.get());
+
+        // A level chosen stands.
+        ScopedModels.buddy(store).preset(WorkBook.CHATGPT, "gpt-6.1-sol", "high");
+        efforts.clear(); said.set(null);
+        BuddyTalk.reply(app, new BuddyTalk.Ask("오늘 기분 어때?", List.of(), false, a -> {}, p -> {}, said::set, why -> said.set("실패: " + why), false, ""));
+        settle(() -> said.get() != null);
+        assertEquals(List.of("high"), efforts);
+        assertTrue(BuddyTalk.answeredBy, BuddyTalk.answeredBy.contains(" · 높음 · "));
     }
 
     /**

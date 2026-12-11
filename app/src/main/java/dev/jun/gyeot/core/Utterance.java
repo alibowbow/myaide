@@ -18,6 +18,14 @@ public final class Utterance {
      * 말자 대답하는"). A hint grows stale after STALE blocks of voice past it (a new sentence begun, its words not written yet).
      */
     static final int QUIET_WHOLE = 30, STALE = 20;
+    /**
+     * Where the voice stopped, for a check of whose voice begun before the end (BuddyVoice; 준's log 2026-12-11 14:21, "딜레이가
+     * ㄷㄷ": the words were there and the check, 0.48 s, began only at the end): after PAUSE_WHOLE blocks of quiet once the words
+     * end a sentence, PAUSE otherwise (a breath inside a sentence is shorter). voice() at the end is the very sound pause() gave
+     * then when no voice came after it, so that check stands.
+     */
+    static final int PAUSE_WHOLE = 10, PAUSE = 30;
+    private int pausedAt = -1; private boolean pauseTold = true;
     private volatile boolean whole; private volatile int hintAt;
     static final float SPEECH_DB = 9f, FLOOR_DB = -62f;
     private final int waitBlocks;
@@ -31,6 +39,19 @@ public final class Utterance {
     public State state() { return state; }
     /** What was said, from just before it opened to its end (empty until DONE). */
     public short[] pcm() { return state == State.DONE ? Arrays.copyOf(pcm, length) : new short[0]; }
+    /**
+     * The sound up to where the voice stopped, once for each stop (null: none new); the caller's. Only while it is being said:
+     * at the end voice() has it.
+     */
+    public short[] pause() {
+        if (pauseTold || pausedAt < 0 || state != State.SPEAKING) return null;
+        pauseTold = true; return Arrays.copyOf(pcm, pausedAt);
+    }
+    /**
+     * Its voice for whose-voice, at the end: what pause() gave at the last stop when no voice came after it (the same samples),
+     * else what was said (pcm()).
+     */
+    public short[] voice() { return state == State.DONE && pausedAt > 0 ? Arrays.copyOf(pcm, pausedAt) : pcm(); }
     /** The words so far end a sentence (true) or not: said each time they change (any thread). */
     public void hint(boolean wholeNow) { hintAt = speech; whole = wholeNow; }
     /** Seconds of speech heard so far (for a level shown while listening). */
@@ -77,8 +98,10 @@ public final class Utterance {
             else if (blocks >= waitBlocks) state = State.SILENT;
             return;
         }
-        if (voiced) { speech++; quiet = 0; } else quiet++;
-        int ends = whole && speech - hintAt <= STALE && speech >= MIN_SPEECH ? QUIET_WHOLE : QUIET;
+        if (voiced) { speech++; quiet = 0; pausedAt = -1; } else quiet++;
+        boolean sentence = whole && speech - hintAt <= STALE && speech >= MIN_SPEECH;
+        int ends = sentence ? QUIET_WHOLE : QUIET;
+        if (!voiced && pausedAt < 0 && speech >= MIN_SPEECH && quiet >= (sentence ? PAUSE_WHOLE : PAUSE)) { pausedAt = length; pauseTold = false; }
         if (quiet >= ends) {
             if (speech >= MIN_SPEECH) { length -= (ends - 20) * BLOCK; state = State.DONE; }
             // A knock or a cough: back to waiting.

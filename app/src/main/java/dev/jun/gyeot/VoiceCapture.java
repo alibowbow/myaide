@@ -27,6 +27,13 @@ final class VoiceCapture {
         default void audio(short[] samples, int count) {}
         /** The words written so far as it is said ("" none), on the microphone's thread: a finished sentence ends it sooner (SpeechEnd). */
         default String soFar() { return ""; }
+        /**
+         * The voice stopped (Utterance.pause): the sound so far, for a check of whose voice begun before the end (BuddyVoice).
+         * The end's voice is these same samples when no voice came after.
+         */
+        default void paused(short[] voice) {}
+        /** What was said, with its voice for whose-voice (Utterance.voice: what paused() gave at the last stop). */
+        default void speech(short[] pcm, short[] voice) { speech(pcm); }
     }
     private final Handler main = new Handler(Looper.getMainLooper());
     private volatile boolean stopped;
@@ -79,8 +86,10 @@ final class VoiceCapture {
                     if (now != null && !now.equals(soFar)) { soFar = now; u.hint(dev.jun.gyeot.core.SpeechEnd.whole(now)); }
                 }
                 else { before.addLast(java.util.Arrays.copyOf(chunk, n)); while (before.size() > 8) before.removeFirst(); }
-                if (s == Utterance.State.DONE) { short[] pcm = u.pcm(); post(() -> heard.speech(pcm)); return; }
+                if (s == Utterance.State.DONE) { short[] pcm = u.pcm(), voice = u.voice(); post(() -> heard.speech(pcm, voice)); return; }
                 if (s == Utterance.State.SILENT) { post(heard::silent); return; }
+                short[] paused = u.pause();
+                if (paused != null) post(() -> heard.paused(paused));
             }
         } catch (RuntimeException failed) {
             post(() -> heard.failed("마이크 소리를 받지 못했어요"));

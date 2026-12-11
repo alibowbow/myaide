@@ -2299,6 +2299,71 @@ public class BuddyBrainTests {
     }
 
     /**
+     * 준's log 2026-12-11 14:21 ("딜레이가 ㄷㄷ": "글자로 0.7초 … 내 목소리 0.47 · 480ms"): where the voice stops, the sound so far is
+     * told once (Utterance.pause), 0.1 s into the quiet once the words end a sentence and 0.3 s otherwise, so whose voice it is is
+     * checked while the quiet that ends it runs; at the end voice() is those very samples when no voice came after, the later stop
+     * when it did. A voice turn asks at Low when no level was chosen (Reasoning.forVoice), and its timing line says what waited.
+     */
+    @Test public void theVoiceStopIsToldBeforeTheEnd() {
+        java.util.Random r = new java.util.Random(7);
+        java.util.function.IntFunction<short[]> voice = ms -> { short[] v = new short[16 * ms]; for (int i = 0; i < v.length; i++) v[i] = (short) (r.nextGaussian() * 40 + Math.sin(i * 2 * Math.PI * 140 / 16000) * 6000); return v; };
+        java.util.function.IntFunction<short[]> quiet = ms -> { short[] q = new short[16 * ms]; for (int i = 0; i < q.length; i++) q[i] = (short) (r.nextGaussian() * 40); return q; };
+        dev.jun.gyeot.core.Utterance hinted = new dev.jun.gyeot.core.Utterance(7000), plain = new dev.jun.gyeot.core.Utterance(7000);
+        for (dev.jun.gyeot.core.Utterance u : new dev.jun.gyeot.core.Utterance[]{hinted, plain}) { short[] q = quiet.apply(500), v = voice.apply(1200); u.add(q, q.length); u.add(v, v.length); }
+        hinted.hint(true);
+        assertNull("nothing while it is said", hinted.pause());
+        short[] q50 = quiet.apply(50); hinted.add(q50, q50.length);
+        assertNull("a breath of 0.05 s is no stop", hinted.pause());
+        short[] q100 = quiet.apply(100); hinted.add(q100, q100.length);
+        short[] stop = hinted.pause();
+        assertNotNull("0.1 s into the quiet after a whole sentence: the stop is told", stop);
+        assertNull("told once", hinted.pause());
+        short[] q200 = quiet.apply(200);
+        assertEquals(dev.jun.gyeot.core.Utterance.State.DONE, hinted.add(q200, q200.length));
+        assertArrayEquals("the end's voice is the very sound told at the stop", stop, hinted.voice());
+        assertTrue("its voice is the end's sound with less of the quiet after: " + stop.length + " / " + hinted.pcm().length, stop.length < hinted.pcm().length);
+
+        // Not a whole sentence: 0.3 s; a voice after the stop makes a new one, and the end's voice is the later.
+        short[] q150 = quiet.apply(150); plain.add(q150, q150.length);
+        assertNull("0.15 s inside a sentence is a breath", plain.pause());
+        short[] q200b = quiet.apply(200); plain.add(q200b, q200b.length);
+        short[] first = plain.pause();
+        assertNotNull("0.3 s: a stop", first);
+        short[] on = voice.apply(600); plain.add(on, on.length);
+        assertNull("speaking again: no stop", plain.pause());
+        short[] q400 = quiet.apply(400); plain.add(q400, q400.length);
+        short[] second = plain.pause();
+        assertNotNull(second);
+        assertTrue("the later stop has what was said after the first", second.length > first.length + 16 * 500);
+        short[] q500 = quiet.apply(500);
+        assertEquals(dev.jun.gyeot.core.Utterance.State.DONE, plain.add(q500, q500.length));
+        assertArrayEquals(second, plain.voice());
+        assertFalse(java.util.Arrays.equals(first, plain.voice()));
+
+        // A knock is not a stop.
+        dev.jun.gyeot.core.Utterance knock = new dev.jun.gyeot.core.Utterance(7000);
+        short[] q = quiet.apply(500), k = voice.apply(100), after = quiet.apply(400);
+        knock.add(q, q.length); knock.add(k, k.length); knock.add(after, after.length);
+        assertNull(knock.pause());
+
+        // The level a voice turn asks at.
+        dev.jun.gyeot.core.Reasoning.Profile luna = dev.jun.gyeot.core.Reasoning.profile("gpt-6-luna", (org.json.JSONObject) null);
+        assertEquals("기본 on a model that thinks at Medium: Low", "low", dev.jun.gyeot.core.Reasoning.forVoice(luna, ""));
+        assertEquals("a level chosen stands", "high", dev.jun.gyeot.core.Reasoning.forVoice(luna, "high"));
+        assertEquals("none chosen stands", "none", dev.jun.gyeot.core.Reasoning.forVoice(luna, "none"));
+        assertEquals("no Low: the model's own", "", dev.jun.gyeot.core.Reasoning.forVoice(dev.jun.gyeot.core.Reasoning.Profile.of(java.util.List.of("medium", "high"), "medium"), ""));
+        assertEquals("a default at Low or under: the model's own", "", dev.jun.gyeot.core.Reasoning.forVoice(dev.jun.gyeot.core.Reasoning.Profile.of(java.util.List.of("minimal", "low", "high"), "minimal"), ""));
+        assertEquals("an unsaid default: Low", "low", dev.jun.gyeot.core.Reasoning.forVoice(dev.jun.gyeot.core.Reasoning.Profile.of(java.util.List.of("low", "high"), ""), ""));
+        assertEquals("no levels at all", "", dev.jun.gyeot.core.Reasoning.forVoice(dev.jun.gyeot.core.Reasoning.Profile.of(java.util.List.of(), ""), ""));
+        assertEquals("a level the model lacks is its own", "", dev.jun.gyeot.core.Reasoning.forVoice(dev.jun.gyeot.core.Reasoning.Profile.of(java.util.List.of("medium"), "medium"), "low"));
+
+        // What the timing line says it waited for.
+        assertEquals(" · 낮음 · 첫 글자 1.4초 · 끝 2.2초", BuddyTalk.voiceTiming("low", 1000, 1050, 2450, 3250));
+        assertEquals(" · 반응 0.8초 · 첫 글자 1.4초 · 끝 2.2초", BuddyTalk.voiceTiming("", 1000, 1800, 3200, 4000));
+        assertEquals(" · 끝 2.2초", BuddyTalk.voiceTiming(null, 1000, 0, 0, 3200));
+    }
+
+    /**
      * 준, 2026-12-07 ("퍼레가 왜이러지?", "왜 이렇게 지능이 저하된거야?"): "주사위 다시 넣어", "집어넣어" rolled the die or "주사위 꺼낼게!".
      */
     @Test public void toysPutBackAreNotTakenOut() throws Exception {

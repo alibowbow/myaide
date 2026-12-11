@@ -34,6 +34,28 @@ final class GrokAccount implements GrokWorkClient.Session {
     }
     private android.content.SharedPreferences prefs() { return context.getSharedPreferences("grok-work", Context.MODE_PRIVATE); }
     boolean connected() { return !accountId.isBlank(); }
+    /** When this connection was last opened ahead or kept by a request (uptime ms), for warm(). */
+    private volatile long warmAt;
+    /**
+     * Opens the connection to xAI ahead while 퍼레 is spoken to (its model list: free), as OpenAiAccount.warm does, so 퍼레's Grok
+     * answer has no TLS handshake or token renewal to wait for. Any thread.
+     */
+    void warm() {
+        long now = android.os.SystemClock.uptimeMillis();
+        if (now - warmAt < OpenAiAccount.WARM_MS || !connected()) return;
+        warmAt = now;
+        Thread t = new Thread(() -> {
+            try {
+                String token = session(accountId, null).getString("accessToken");
+                try (OpenAiAccount.Http.Exchange r = OpenAiAccount.Http.open("GET", GrokWork.MODELS, Map.of("Authorization", "Bearer " + token, "Accept", "application/json"), null, 8_000, null, true)) {
+                    OpenAiAccount.Http.read(r.body, 4 * 1024 * 1024);
+                }
+            } catch (Exception cold) { warmAt = 0; }
+        }, "gyeot-grok-warm");
+        t.setDaemon(true); t.start();
+    }
+    /** A kept request just ended on this connection (BuddyTalk). */
+    void used() { warmAt = android.os.SystemClock.uptimeMillis(); }
     public String accountId() { return accountId; }
     /** Local consent identity also changes when the same account reconnects. */
     String connectionEpoch() { synchronized(state) { return accountId + ":" + epoch; } }

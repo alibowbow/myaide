@@ -322,6 +322,30 @@ final class OpenAiAccount {
         return stored.getString("accessToken");
     }
     boolean usesPlan() { return describe().optString("mode").equals("chatgpt"); }
+    /** When this connection was last opened ahead or kept by a request (uptime ms), for warm(). */
+    private volatile long warmAt;
+    /**
+     * Opens the connection to OpenAI ahead while 퍼레 is spoken to (its model list: free), a sign-in's token renewed first when it
+     * is due, so the answer's request has neither a TLS handshake nor a renewal to wait for. Not again within WARM_MS of the last
+     * (used(): a kept request's connection is still open). Any thread; does its work on its own.
+     */
+    void warm() {
+        long now = android.os.SystemClock.uptimeMillis();
+        if (now - warmAt < WARM_MS) return;
+        warmAt = now;
+        Thread t = new Thread(() -> {
+            try {
+                String token = bearer();
+                try (Http.Exchange r = Http.open("GET", OpenAiProtocol.MODELS, Map.of("Authorization", "Bearer " + token, "Accept", "application/json"), null, 8_000, null, true)) {
+                    Http.read(r.body, 4 * 1024 * 1024);
+                }
+            } catch (Exception cold) { warmAt = 0; }
+        }, "gyeot-openai-warm");
+        t.setDaemon(true); t.start();
+    }
+    /** A kept request just ended on this connection (BuddyTalk): no warm() needed for a while. */
+    void used() { warmAt = android.os.SystemClock.uptimeMillis(); }
+    static final long WARM_MS = 45_000;
     /**
      * Hosted tools this kind of connection said it does not support ("code_interpreter", "image_generation", "mcp"): a ChatGPT
      * plan takes only web search and the app's own functions. Not offered again for a week, per sign-in kind, so a request does
@@ -510,8 +534,14 @@ final class OpenAiAccount {
          * lookup fails, so retrying over public DNS cannot repeat a request.
          */
         static Exchange open(String method, String url, Map<String, String> headers, byte[] body, int timeoutMs, AtomicReference<Runnable> cancel) throws IOException {
-            return open(method, url, headers, body, timeoutMs, cancel, false);
+            return open(method, url, headers, body, timeoutMs, cancel, KEEP.get());
         }
+        /**
+         * The requests this thread opens keep their connection for the next (kept below): 퍼레's chosen AI, one voice turn after
+         * another (BuddyTalk, 준 2026-12-11 "딜레이가 ㄷㄷ": each turn opened a new TLS connection to the AI). Set and removed by
+         * the one who asks.
+         */
+        static final ThreadLocal<Boolean> KEEP = ThreadLocal.withInitial(() -> false);
         /**
          * kept: closing the exchange after its whole body was read leaves the connection to the system's pool for the next
          * request to the same host (no disconnect), so that one needs no new TLS handshake (GroqWork, 음성조작 모드).
