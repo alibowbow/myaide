@@ -39,6 +39,10 @@ final class KeyboardSettings {
     static final int PAD_MOST = 120;
     static int padDp(Context context, boolean left) { return prefs(context).getInt(left ? "padLeft" : "padRight", -1); }
     static void setPadDp(Context context, boolean left, int dp) { prefs(context).edit().putInt(left ? "padLeft" : "padRight", Math.max(0, Math.min(PAD_MOST, dp))).apply(); }
+    /** 나눔의 가운데 간격(dp, -1이면 자동). */
+    static final int GAP_MOST = 400;
+    static int gapDp(Context context) { return prefs(context).getInt("splitGap", -1); }
+    static void setGapDp(Context context, int dp) { prefs(context).edit().putInt("splitGap", dp < 0 ? -1 : Math.min(GAP_MOST, dp)).apply(); }
     static void resetPads(Context context) { prefs(context).edit().remove("padLeft").remove("padRight").apply(); }
     /** 그 배치에서 실제 쓰는 여백(dp). */
     static int padShown(Context context, boolean left, dev.jun.gyeot.core.KeyLayout.Mode mode) {

@@ -21,6 +21,7 @@ public final class KeyboardRegression {
         trace();
         edges();
         deadBand();
+        splitGap();
         clipsAndEmoji();
         freePads();
         System.out.println("Keyboard regression checks passed: " + checks);
@@ -369,5 +370,27 @@ public final class KeyboardRegression {
             }
         }
         return text.append(comp).substring(before.length());
+    }
+
+    /** 나눔 가운데 간격: 정한 간격대로 두 덩어리 사이가 비고, 좁히면 키가 넓어지며, 범위 밖은 키 폭 한계에서 멈춘다. */
+    private static void splitGap() {
+        for (float want : new float[]{40, 120, 250}) {
+            List<KeyLayout.Key> fold = KeyLayout.keys(KeyLayout.Sheet.HANGUL, true);
+            KeyLayout.place(fold, KeyLayout.Mode.SPLIT, FOLD_W, 0, D, 1, 1, 32 * D, 22 * D, want * D);
+            float leftEnd = -1, rightStart = Float.MAX_VALUE;
+            for (KeyLayout.Key k : fold) if (k.row == 0) { if (k.side == 0) leftEnd = Math.max(leftEnd, k.drawRight); else rightStart = Math.min(rightStart, k.drawLeft); }
+            check(Math.abs((rightStart - leftEnd) / D - want) < 1.5f, "가운데 간격 " + want + "dp → " + (rightStart - leftEnd) / D);
+        }
+        List<KeyLayout.Key> a = KeyLayout.keys(KeyLayout.Sheet.HANGUL, true), b = KeyLayout.keys(KeyLayout.Sheet.HANGUL, true);
+        KeyLayout.place(a, KeyLayout.Mode.SPLIT, FOLD_W, 0, D, 1, 1, 32 * D, 22 * D, 200 * D);
+        KeyLayout.place(b, KeyLayout.Mode.SPLIT, FOLD_W, 0, D, 1, 1, 32 * D, 22 * D, 60 * D);
+        check(b.get(0).drawRight - b.get(0).drawLeft > a.get(0).drawRight - a.get(0).drawLeft, "간격을 좁히면 키가 넓어짐");
+        List<KeyLayout.Key> c = KeyLayout.keys(KeyLayout.Sheet.HANGUL, true);
+        KeyLayout.place(c, KeyLayout.Mode.SPLIT, FOLD_W, 0, D, 1, 1, 32 * D, 22 * D, 0);
+        check((c.get(0).drawRight - c.get(0).drawLeft) / D <= KeyLayout.GAP_KEY_MOST + 0.01f, "키 폭 한계");
+        List<KeyLayout.Key> auto = KeyLayout.keys(KeyLayout.Sheet.HANGUL, true), old = KeyLayout.keys(KeyLayout.Sheet.HANGUL, true);
+        KeyLayout.place(auto, KeyLayout.Mode.SPLIT, FOLD_W, 0, D, 1, 1, 32 * D, 22 * D, -1);
+        KeyLayout.place(old, KeyLayout.Mode.SPLIT, FOLD_W, 0, D, 1, 1, 32 * D, 22 * D);
+        check(auto.get(3).left == old.get(3).left, "자동은 그대로");
     }
 }

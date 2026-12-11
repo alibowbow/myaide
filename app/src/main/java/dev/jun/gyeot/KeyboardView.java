@@ -119,7 +119,8 @@ final class KeyboardView extends View {
         mode = KeyboardSettings.mode(getContext(), width, density);
         layout = KeyLayout.keys(sheet, mode == KeyLayout.Mode.SPLIT);
         KeyLayout.place(layout, mode, width, stripHeight(), density, scale, KeyboardSettings.tall(getContext()),
-            KeyboardSettings.padShown(getContext(), true, mode) * density, KeyboardSettings.padShown(getContext(), false, mode) * density);
+            KeyboardSettings.padShown(getContext(), true, mode) * density, KeyboardSettings.padShown(getContext(), false, mode) * density,
+            KeyboardSettings.gapDp(getContext()) < 0 ? -1 : KeyboardSettings.gapDp(getContext()) * density);
     }
 
     @Override protected void onMeasure(int widthSpec, int heightSpec) {
