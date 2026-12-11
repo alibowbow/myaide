@@ -736,10 +736,12 @@ final class AppStore {
     /**
      * Gemini text-to-speech (gemini-*-tts): off by default. Its free tier allows a few requests a minute
      * and ten a day, which reading aloud and the start greeting used up. Off, reading aloud uses the phone's own voice, the
-     * greeting plays a clip saved earlier or its short tick, and 작업창 offers no voice-file tool. Turning it back on is this
-     * setting alone.
+     * greeting plays a clip saved earlier or its short tick. Work narration has its own setting below.
      */
     boolean geminiSpeech() { return settings.getBoolean("geminiSpeech", false); }
+    /** 작업창 음성 파일 만들기. 따로 선택하기 전에는 이전 버전의 사용 여부를 유지한다.
+     * 한 번 선택하면 인사·읽어 주기 설정과 독립적으로 켜고 끌 수 있다. */
+    boolean workSpeech() { return settings.getBoolean("workSpeech", geminiSpeech()); }
     /** 음성으로 작업창에 일 시키기: the voice assistant may start, follow and stop 작업창 jobs; off by default. */
     boolean voiceWork() { return settings.getBoolean("voiceWork", false); }
     /** Minutes without speech before the voice connection ends on its own; 0 keeps it open. */
