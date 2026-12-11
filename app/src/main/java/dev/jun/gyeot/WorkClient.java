@@ -189,7 +189,7 @@ final class WorkClient {
             long sentAt = System.nanoTime(); long[] heardAt = {0}; int shownBefore = shown.length(); boolean[] hosted = {false};
             Runnable heard = () -> { heardAt[0] = System.nanoTime(); onActivity.run(); };
             Consumer<String> staged = stage -> { if ("코드 실행 중".equals(stage) || "그림 그리는 중".equals(stage) || "GitHub 작업 중".equals(stage)) hosted[0] = true; onStage.accept(stage); };
-            try (OpenAiAccount.Http.Exchange response = opener.open("POST", OpenAiProtocol.RESPONSES, headers, body, 300_000, cancel)) {
+            try (OpenAiAccount.Http.Exchange response = opener.open("POST", OpenAiProtocol.RESPONSES, headers, body, OpenAiProtocol.readMs(request, 300_000), cancel)) {
                 Limits seen = Limits.headers(response.headers, System.currentTimeMillis()); if (!seen.empty()) limits = seen;
                 if (response.status == 401 && !refreshed && account.usesPlan()) { refreshed = true; account.expire(); continue; }
                 if (response.status >= 300) {
