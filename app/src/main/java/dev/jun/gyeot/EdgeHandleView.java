@@ -3,6 +3,8 @@ package dev.jun.gyeot;
 import android.animation.ValueAnimator;
 import android.content.Context;
 import android.graphics.Canvas;
+import android.graphics.LinearGradient;
+import android.graphics.Shader;
 import android.graphics.CornerPathEffect;
 import android.graphics.Paint;
 import android.graphics.Path;
@@ -15,7 +17,13 @@ import android.view.View;
  */
 final class EdgeHandleView extends View {
     private final float density;
-    private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG), rim = new Paint(Paint.ANTI_ALIAS_FLAG);
+    /**
+     * 은은한 웜 그래파이트(준, 2026-12-11: "색상을 좀 더 고급스럽고 은은하게": 전에는 반투명 테라코타 한 색): 위아래로 살짝 밝아졌다
+     * 어두워지는 그라데이션, 둘레에 얇은 샴페인 골드 선(밝은 바탕에서는 몸이, 어두운 바탕에서는 선이 보인다).
+     */
+    private static final int TOP = 0xd9524c47, MID = 0xe03a3633, BOTTOM = 0xd92c2926, RIM = 0x8cd8c3a0;
+    private float shadedFor = -1;
     private final Path path = new Path();
     private boolean right = true;
     /** How far the tip is pulled into the screen (px), and the height the finger is at (px, -1: the middle). */
@@ -26,6 +34,7 @@ final class EdgeHandleView extends View {
         super(context);
         density = context.getResources().getDisplayMetrics().density;
         paint.setColor(color); paint.setStyle(Paint.Style.FILL); paint.setPathEffect(new CornerPathEffect(4 * density));
+        rim.setColor(RIM); rim.setStyle(Paint.Style.STROKE); rim.setStrokeWidth(Math.max(1f, 0.8f * density)); rim.setPathEffect(new CornerPathEffect(4 * density));
     }
     private float dp(float value) { return value * density; }
     void side(boolean right) { this.right = right; invalidate(); }
@@ -52,12 +61,13 @@ final class EdgeHandleView extends View {
 
     @Override protected void onDraw(Canvas canvas) {
         float w = getWidth(), h = getHeight();
-        // The resting trapezoid: 60dp along the edge, 38dp on the inner side, 6dp thick, in the window's middle.
-        float base = Math.min(h - dp(8), dp(60)), thick = dp(6);
+        // The resting trapezoid: 76dp along the edge, 46dp on the inner side, 6dp thick, in the window's middle.
+        float base = Math.min(h - dp(8), dp(76)), thick = dp(6);
+        if (shadedFor != h) { shadedFor = h; paint.setShader(new LinearGradient(0, (h - base) / 2, 0, (h + base) / 2, new int[]{TOP, MID, BOTTOM}, new float[]{0f, 0.5f, 1f}, Shader.TileMode.CLAMP)); }
         float top = (h - base) / 2, bottom = top + base;
         float stretch = pull / dp(40);
         // Pulled, the tip narrows and leans toward the finger; the sides hug the edge, then reach out (a neck, like cheese).
-        float tipHalf = dp(19) / (1 + stretch * 1.6f);
+        float tipHalf = dp(23) / (1 + stretch * 1.6f);
         float lean = fingerY < 0 ? 0 : Math.max(-base / 3, Math.min(base / 3, fingerY - h / 2)) * Math.min(1, stretch);
         float tipTop = h / 2 + lean - tipHalf, tipBottom = h / 2 + lean + tipHalf, depth = thick + pull;
         path.reset();
@@ -74,6 +84,7 @@ final class EdgeHandleView extends View {
         path.cubicTo(x(c2x, w), lerp(tipBottom + span / 3, tipBottom, k), x(c1x, w), lerp(tipBottom + 2 * span / 3, bottom - span * 0.85f, k), x(0, w), bottom);
         path.close();
         canvas.drawPath(path, paint);
+        canvas.drawPath(path, rim);
     }
     private static float lerp(float a, float b, float t) { return a + (b - a) * t; }
     private float x(float fromEdge, float w) { return right ? w - fromEdge : fromEdge; }

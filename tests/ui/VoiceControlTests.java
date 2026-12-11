@@ -2461,7 +2461,7 @@ public class VoiceControlTests {
             assertTrue("shown while the mode runs", button.shown());
             float d = app.getResources().getDisplayMetrics().density;
             int screenW = app.getResources().getDisplayMetrics().widthPixels, screenH = app.getResources().getDisplayMetrics().heightPixels;
-            int[] spot = {1, store.settings.getInt("edgeY", Math.round(screenH / 3f)), Math.round(28 * d), Math.round(76 * d)};
+            int[] spot = {1, store.settings.getInt("edgeY", Math.round(screenH / 3f)), Math.round(28 * d), Math.round(EdgeButton.HEIGHT_DP * d)};
             WindowManager.LayoutParams p = button.params();
             assertEquals("the accessibility service's overlay, as the bubble", WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY, p.type);
             assertEquals("the model button accepts its own touches", 0, p.flags & WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE);

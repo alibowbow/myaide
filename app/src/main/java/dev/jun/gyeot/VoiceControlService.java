@@ -515,7 +515,7 @@ public final class VoiceControlService extends Service {
         int[] spot = PhoneService.edgeSpot();
         if (spot != null) return spot;
         float d = getResources().getDisplayMetrics().density;
-        return new int[]{store.settings.getBoolean("edgeRight", true) ? 1 : 0, store.settings.getInt("edgeY", Math.round(getResources().getDisplayMetrics().heightPixels / 3f)), Math.round(28 * d), Math.round(76 * d)};
+        return new int[]{store.settings.getBoolean("edgeRight", true) ? 1 : 0, store.settings.getInt("edgeY", Math.round(getResources().getDisplayMetrics().heightPixels / 3f)), Math.round(28 * d), Math.round(EdgeButton.HEIGHT_DP * d)};
     }
 
     // ── the model's own button (VoiceControlModelButton) ───────────────────────────────
