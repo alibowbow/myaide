@@ -32,7 +32,7 @@ final class KeyboardSettings {
     /** 키 사이 경계 무시(KeyTouch.dead: 키 폭의 비율). */
     static final float[] DEADS = {0f, 0.06f, 0.1f, 0.15f};
     static final String[] DEAD_LABELS = {"끔", "좁게", "보통", "넓게"};
-    static int deadIndex(Context context) { return Math.max(0, Math.min(3, prefs(context).getInt(DEAD, 2))); }
+    static int deadIndex(Context context) { return Math.max(0, Math.min(3, prefs(context).getInt(DEAD, 1))); }
     static float dead(Context context) { return DEADS[deadIndex(context)]; }
     static void setDead(Context context, int index) { prefs(context).edit().putInt(DEAD, Math.max(0, Math.min(3, index))).apply(); }
     /** 왼쪽·오른쪽 여백(dp, 준이 슬라이더로 고른 값; 없으면 -1 = 배치마다 기본값). */

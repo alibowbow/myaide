@@ -45,6 +45,10 @@ final class KeyboardView extends View {
         default void paste(String text) { }
         /** 클립 하나 지우기, null이면 모두. */
         default void forgetClip(String text) { }
+        /** 지금 복사된 글을 입력창 앱이 직접 붙이게 한다(자판이 클립보드를 못 읽는 폰에서도 된다). */
+        default void pasteSystem() { }
+        /** 클립보드를 못 읽은 까닭(읽었으면 null). */
+        default String clipWhy() { return null; }
     }
 
     private final Keys keys;
@@ -142,7 +146,23 @@ final class KeyboardView extends View {
 
     private final RectF box = new RectF();
 
+    /**
+     * 자판은 폰 조작(접근성)·가장자리 막대와 한 프로세스에서 돈다: 자판의 오류 하나가 앱 전체를 끝내면 폰 조작이 끊기고 막대가 사라진다.
+     * 그래서 그리기·손가락·되풀이 지우기의 오류는 여기서 받아 진단 기록과 폰 기록(오류 종류만)에 남기고 그 한 번만 건너뛴다.
+     */
+    static void survived(Context context, String where, RuntimeException error) {
+        try {
+            DiagnosticsExport.record(context, "keyboard", error);
+            if (warned.add(where)) ((GyeotApp) context.getApplicationContext()).store().phoneLog("들퍼레 자판 오류 · " + where + " · " + error.getClass().getSimpleName() + " · 그 한 번만 건너뜀");
+        } catch (RuntimeException ignored) { }
+    }
+    private static final java.util.Set<String> warned = java.util.Collections.synchronizedSet(new java.util.HashSet<>());
+
     @Override protected void onDraw(Canvas canvas) {
+        try { drawAll(canvas); } catch (RuntimeException e) { survived(getContext(), "그리기", e); }
+    }
+
+    private void drawAll(Canvas canvas) {
         relayout(getWidth());
         boolean dark = dark();
         int background = dark ? 0xff1c1c1e : 0xffe8e9ec, letter = dark ? 0xff3a3a3d : 0xffffffff, function = dark ? 0xff2a2a2d : 0xffc9ccd3;
@@ -262,8 +282,10 @@ final class KeyboardView extends View {
     // ── 손가락 ───────────────────────────────────────────────────────────
 
     private final Runnable repeat = new Runnable() { @Override public void run() {
-        if (!deleteHeld()) return;
-        keys.delete(); main.postDelayed(this, 55);
+        try {
+            if (!deleteHeld()) return;
+            keys.delete(); main.postDelayed(this, 55);
+        } catch (RuntimeException e) { survived(getContext(), "지우기", e); }
     } };
 
     private boolean deleteHeld() {
@@ -272,6 +294,11 @@ final class KeyboardView extends View {
     }
 
     @Override public boolean onTouchEvent(MotionEvent event) {
+        try { return touched(event); }
+        catch (RuntimeException e) { presses.clear(); main.removeCallbacksAndMessages(null); survived(getContext(), "손가락", e); return true; }
+    }
+
+    private boolean touched(MotionEvent event) {
         int action = event.getActionMasked(), index = event.getActionIndex(), id = event.getPointerId(index);
         switch (action) {
             case MotionEvent.ACTION_DOWN, MotionEvent.ACTION_POINTER_DOWN -> down(id, event.getX(index), event.getY(index));
@@ -320,7 +347,7 @@ final class KeyboardView extends View {
         switch (p.key.code) {
             case KeyLayout.DEL -> { pendingKey = null; keys.delete(); main.postDelayed(repeat, 420); }
             case KeyLayout.SHIFT -> { keys.key(p.key); presses.remove(id); }
-            case KeyLayout.LANG -> main.postDelayed(() -> { Press held = presses.get(id); if (held == p) { p.longFired = true; keys.pickKeyboard(); } }, 480);
+            case KeyLayout.LANG -> main.postDelayed(() -> { try { Press held = presses.get(id); if (held == p) { p.longFired = true; keys.pickKeyboard(); } } catch (RuntimeException e) { survived(getContext(), "자판 고르기", e); } }, 480);
             default -> { }
         }
         invalidate();
@@ -396,10 +423,12 @@ final class KeyboardView extends View {
         return null;
     }
     private void repeatHit(int id, Hit hit) {
-        Press held = presses.get(id);
-        if (held == null || hitAt(held.x, held.y) != hit) return;
-        hit.run.run();
-        main.postDelayed(() -> repeatHit(id, hit), 55);
+        try {
+            Press held = presses.get(id);
+            if (held == null || hitAt(held.x, held.y) != hit) return;
+            hit.run.run();
+            main.postDelayed(() -> repeatHit(id, hit), 55);
+        } catch (RuntimeException e) { survived(getContext(), "판 지우기", e); }
     }
     private void hit(float l, float t, float r, float b, Runnable run) { hits.add(new Hit(new RectF(l, t, r, b), run, false)); }
 
@@ -449,6 +478,14 @@ final class KeyboardView extends View {
         } else {
             List<String> list = clipList;
             float gap = 6 * density, cardH = 54 * density;
+            // 맨 위 한 줄: 지금 복사된 글을 입력창 앱이 붙인다(자판이 클립보드를 못 읽어도 된다).
+            float rowH = 40 * density;
+            box.set(side, top + gap, w - sideR, top + gap + rowH);
+            paint.setColor(function); canvas.drawRoundRect(box, 9 * density, 9 * density, paint);
+            paint.setTextSize(14 * density); paint.setColor(text); paint.setTextAlign(Paint.Align.CENTER);
+            canvas.drawText("지금 복사된 글 붙여넣기", box.centerX(), box.centerY() - (paint.descent() + paint.ascent()) / 2, paint);
+            hit(side, top + gap, w - sideR, top + gap + rowH, () -> { keys.pasteSystem(); open(null); });
+            areaTop = top + gap + rowH;
             int cols = w / density >= 600 ? 3 : 2, rows = Math.max(1, (int) ((areaBottom - areaTop - gap) / (cardH + gap)));
             float cw = (w - side - sideR - gap * (cols - 1)) / cols;
             int per = cols * rows;
@@ -456,9 +493,10 @@ final class KeyboardView extends View {
             page = Math.min(page, pages - 1);
             if (list.isEmpty()) {
                 paint.setTextSize(14 * density); paint.setColor(muted); paint.setTextAlign(Paint.Align.CENTER);
-                canvas.drawText("복사한 글이 여기 쌓여요", w / 2, (areaTop + areaBottom) / 2 - 8 * density, paint);
+                String why = keys.clipWhy();
+                canvas.drawText(why == null ? "복사한 글이 여기 쌓여요" : why, w / 2, (areaTop + areaBottom) / 2 - 8 * density, paint);
                 paint.setTextSize(12 * density);
-                canvas.drawText("들퍼레 자판을 쓰는 동안 복사한 것 · 앱을 닫으면 사라져요", w / 2, (areaTop + areaBottom) / 2 + 14 * density, paint);
+                canvas.drawText(why == null ? "들퍼레 자판을 쓰는 동안 복사한 것 · 앱을 닫으면 사라져요" : "위의 '지금 복사된 글 붙여넣기'는 그래도 돼요", w / 2, (areaTop + areaBottom) / 2 + 14 * density, paint);
             }
             for (int i = page * per; i < Math.min(list.size(), (page + 1) * per); i++) {
                 int at = i - page * per;
