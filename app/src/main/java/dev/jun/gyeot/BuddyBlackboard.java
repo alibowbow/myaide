@@ -82,6 +82,34 @@ final class BuddyBlackboard {
         long now = System.currentTimeMillis();
         try { change(c, b -> b.buddy(needs, mood, now)); } catch (RuntimeException ignored) {}
     }
+    /**
+     * What 퍼레 looks like on the home screen now (board.js boardLooks: {wear: [page keys], toys: [kinds], play: kind}), kept with
+     * their names for the brains (core/Blackboard.looks).
+     */
+    static void looks(Context c, JSONObject o) {
+        if (o == null) return;
+        java.util.List<String> wear = new java.util.ArrayList<>(), names = new java.util.ArrayList<>(), toys = new java.util.ArrayList<>();
+        org.json.JSONArray w = o.optJSONArray("wear"), t = o.optJSONArray("toys");
+        for (int i = 0; w != null && i < w.length() && i < 12; i++) {
+            String key = w.optString(i); String name = nameOf(BuddyBoard.CLOTHES, key);
+            if (name.isEmpty() || wear.contains(key)) continue;
+            wear.add(key); names.add(name);
+        }
+        for (int i = 0; t != null && i < t.length() && i < 12; i++) { String name = nameOf(BuddyBoard.TOYS, t.optString(i)); if (!name.isEmpty() && !toys.contains(name)) toys.add(name); }
+        String play = nameOf(BuddyBoard.PLAYS, o.optString("play"));
+        long now = System.currentTimeMillis();
+        try { change(c, b -> b.looks(wear, names, toys, play, now)); } catch (RuntimeException ignored) {}
+    }
+    /** A page key's first name in one of BuddyBoard's word lists ("witch" → "마녀 모자"), "" for none (or a key of no name). */
+    static String nameOf(java.util.Map<String, String> words, String key) {
+        if (key == null || key.isBlank() || "away".equals(key) || "any".equals(key)) return "";
+        for (java.util.Map.Entry<String, String> e : words.entrySet()) if (key.equals(e.getValue())) return e.getKey();
+        return "";
+    }
+    /** What 퍼레 looks like now, as fact for the brains ("" when the home screen has not said lately). */
+    static String looksLine(Context c) { try { return read(c).looksLine(System.currentTimeMillis()); } catch (RuntimeException e) { return ""; } }
+    /** The keys of what 퍼레 wears now; null when not known. */
+    static java.util.List<String> worn(Context c) { try { return read(c).worn(System.currentTimeMillis()); } catch (RuntimeException e) { return null; } }
     /** For the brains ("" when nothing matters now). */
     static String words(Context c) { try { return read(c).words(System.currentTimeMillis()); } catch (RuntimeException e) { return ""; } }
     /** For the home screen: the board, and what the user's memories say about them as tags (never their words). */

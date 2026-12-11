@@ -1270,6 +1270,7 @@ function selfAct(o) {
     wear.forEach(w => lived("wear", w, 1.2, "사용자가 골라 줘서"));
     try { localStorage.setItem("gyeotWear", JSON.stringify(chosen)); } catch (e) { /* this time only */ }
     boards.forEach(x => { const svg = $(x, ".bot"); if (svg) WEAR.forEach(w => svg.classList.toggle("w-" + w, wear.includes(w))); if (x._feel) x._feel(wear.length ? "proud" : "content", 1800); move(x, "hop", 760); });
+    noteLooks(true);
     return true;
   }
   return false;
@@ -1280,6 +1281,28 @@ function moodOf(b, k) {
   const more = (k.noticeCount || 0) > (b._notices == null ? Infinity : b._notices); b._notices = k.noticeCount || 0;
   if (more && b._feel && !(sleepHours() && !awake(b))) b._feel("surprised", 1400);
   b._mood(!k.locked && ((k.working || 0) > 0 || k.lab) ? "thinking" : sleepHours() && !awake(b) ? "sleepy" : "");
+}
+/*
+  What 퍼레 looks like now, for the app's brains (Blackboard.looks; 준, 2026-12-11: "모자를 안썼는데.썼다그러네": asked what it was
+  doing, the brain said "마녀 모자 쓰고 트리 구경하고 있었어" from a morning talk, nothing on its head; it could not know): what it
+  wears or holds (its w- classes), the toys out (the tree too), the play it is in. Sent a beat after it changes (a play dresses
+  and undresses at once), and again every five minutes it is looked at (envOf each minute): the app takes it for three hours.
+*/
+let looksSent = "", looksSentAt = 0, looksT = 0;
+function looksNow() {
+  const b = boards[0], svg = b && $(b, ".bot"); if (!svg) return null;
+  const T = b._toys, toys = [];
+  if (T) { T.all().forEach(it => { if (!it.free && it.kind && !toys.includes(it.kind)) toys.push(it.kind); }); if (T.hasTree && T.hasTree() && !toys.includes("tree")) toys.push("tree"); }
+  return {wear: WEAR.filter(w => svg.classList.contains("w-" + w)), toys, play: b._doing || ""};
+}
+function noteLooks(soon) {
+  clearTimeout(looksT);
+  looksT = setTimeout(() => {
+    const l = looksNow(); if (!l || !window.boardLooks) return;
+    const sig = JSON.stringify(l);
+    if (sig === looksSent && Date.now() - looksSentAt < 300000) return;
+    looksSent = sig; looksSentAt = Date.now(); window.boardLooks(sig);
+  }, soon ? 60 : 400);
 }
 const madeAdded = new Set();
 /** 퍼레's needs and mood to the app's 상황판 (life.js), at most every two minutes, while the screen is seen. */
@@ -1414,6 +1437,7 @@ function envOf(b, k) {
   svg.classList.toggle("w-bolt", !!e.charging); svg.classList.toggle("w-sweat", hot && !night);
   svg.classList.toggle("w-notes", !!e.music); svg.classList.toggle("w-q", !!e.offline);
   svg.classList.toggle("w-save", !!e.powerSave); svg.classList.toggle("w-dnd", !!e.dnd || !!e.hush);
+  noteLooks();
   const cb = $(b, ".care-btn"); if (cb) cb.style.setProperty("--fill", Math.max(8, Math.min(100, life.heart == null ? 55 : life.heart)) + "%");
   $(b, ".buddy").classList.toggle("lowpower", !!e.powerSave);
   const was = b._was; b._was = {charging: !!e.charging, music: !!e.music, heat, save: !!e.powerSave};
@@ -1870,7 +1894,7 @@ function roam(b) {
     const svg = $(b, ".bot"); if (!svg) return;
     // What the user asked it to wear stays on through a play; the play's things go on top.
     const keep = chosen && chosen.until > Date.now() ? chosen.wear : [];
-    WEAR.forEach(x => svg.classList.toggle("w-" + x, keep.includes(x))); props.forEach(x => svg.classList.add("w-" + x)); dressed = true; b._dressed = true;
+    WEAR.forEach(x => svg.classList.toggle("w-" + x, keep.includes(x))); props.forEach(x => svg.classList.add("w-" + x)); dressed = true; b._dressed = true; noteLooks();
   };
   const undress = () => { if (dressed) { dressed = false; b._dressed = false; envOf(b, info); } };
   // A few motions in a row, each with its face.
@@ -1909,14 +1933,14 @@ function roam(b) {
     const here = () => {
       if (id !== playId) return;   // a play the user asked for took its turn while it walked
       if (TOY_OF[kind] && toysPutAway()) { playing = false; return; }
-      saidInPlay = 0; inPlay = true; dress(kind);
+      saidInPlay = 0; inPlay = true; b._doing = kind; dress(kind); noteLooks();
       const ended = () => {
         if (id !== playId) return; playId++;
-        playing = false; inPlay = false; undress(); if (Math.random() < .22) { saidInPlay = Math.min(saidInPlay, 1); setTimeout(() => blurt("done", 1800), 200); }
+        playing = false; inPlay = false; b._doing = ""; undress(); noteLooks(); if (Math.random() < .22) { saidInPlay = Math.min(saidInPlay, 1); setTimeout(() => blurt("done", 1800), 200); }
         const joy = Math.random() * 1.6 - .2; lived("play", kind, joy); if (TOY_OF[kind]) lived("toy", TOY_OF[kind], joy);
         if (typeof LIFE !== "undefined") LIFE.felt(kind === "nap" ? "nap" : "play");
       };
-      try { PLAYS[kind](ended); } catch (err) { if (id === playId) { playId++; playing = false; inPlay = false; undress(); } }
+      try { PLAYS[kind](ended); } catch (err) { if (id === playId) { playId++; playing = false; inPlay = false; b._doing = ""; undress(); noteLooks(); } }
       // The AI, now and then: something of its own about this play and the moment.
       const ai = window.boardThink && !quietNow() && !(typeof LIFE !== "undefined" && LIFE.quiet()) && Date.now() - soloAiAt > 480000 && Date.now() - (b._spoke || 0) > 60000 && Date.now() - thinkAt > 12000;
       // Its own thought, said to the user unasked: two in a row they did not answer, and the director keeps it quiet a while.
@@ -1926,7 +1950,7 @@ function roam(b) {
     };
     // Most plays start somewhere new in the playground.
     if (Math.random() < .85 && !["peek", "clock", "airplane", "ninja", "skipping", "rolling", "cartwheel"].includes(kind)) { const t = spot(); walk(t.x, t.y, here); } else here();
-    setTimeout(() => { if (id === playId) { playId++; playing = false; inPlay = false; undress(); } }, 16000);
+    setTimeout(() => { if (id === playId) { playId++; playing = false; inPlay = false; b._doing = ""; undress(); noteLooks(); } }, 16000);
   };
   // A play when it feels like one (life.js: bored or playful enough); otherwise it strolls and looks about.
   const tick = () => { if (!called() && (typeof LIFE === "undefined" || LIFE.wantsPlay())) play(); setTimeout(tick, rnd(9000, 17000)); };
@@ -1961,9 +1985,9 @@ function roam(b) {
     // Asked for a toy, then to put them away before 퍼레 got to it (it was in a play): the toy does not come out after all.
     if (TOY_OF[kind] && b._toysAway && at <= b._toysAway) return;
     if (playing && (tries || 0) < 20) { setTimeout(() => b._ask(kind, (tries || 0) + 1, at, open), 400); return; }
-    playing = true; inPlay = true; saidInPlay = 2; const id = ++playId; dress(kind);
+    playing = true; inPlay = true; saidInPlay = 2; const id = ++playId; b._doing = kind; dress(kind); noteLooks();
     // Only its own end: a play's 16-second stop or late end must not end (and undress) the play after it.
-    const ended = () => { if (id !== playId) return; playId++; playing = false; inPlay = false; undress(); lived("play", kind, 1, "사용자가 하자고 해서"); if (TOY_OF[kind]) lived("toy", TOY_OF[kind], 1, "사용자가 꺼내 줘서"); };
+    const ended = () => { if (id !== playId) return; playId++; playing = false; inPlay = false; b._doing = ""; undress(); noteLooks(); lived("play", kind, 1, "사용자가 하자고 해서"); if (TOY_OF[kind]) lived("toy", TOY_OF[kind], 1, "사용자가 꺼내 줘서"); };
     asked = true; openIt = !!open;
     try { PLAYS[kind](ended); } catch (err) { ended(); } finally { asked = false; openIt = false; }
     setTimeout(ended, 16000);
@@ -2333,10 +2357,10 @@ function toys(b) {
   const make = (kind, html, o) => {
     const el = document.createElement("div"); el.className = "tb " + kind; if (html) el.innerHTML = html; layer.appendChild(el);
     const it = Object.assign({kind, el, x: 0, y: 0, vx: 0, vy: 0, a: 0, va: 0, r: 9, bounce: .6, friction: .98, grav: 1, drag: 0, held: false, born: now(), life: 90000, rest: 0, solid: true}, o || {});
-    items.push(it); wire(it); draw(it); wake(); return it;
+    items.push(it); wire(it); draw(it); wake(); noteLooks(); return it;
   };
   let cleared = 0; // how many times all were put away: what was still coming (a shower's next streaks) stops
-  const gone = it => { const i = items.indexOf(it); if (i >= 0) items.splice(i, 1); it.el.classList.add("bye"); setTimeout(() => it.el.remove(), 400); if (it.panel) it.panel.remove(); };
+  const gone = it => { const i = items.indexOf(it); if (i >= 0) items.splice(i, 1); noteLooks(); it.el.classList.add("bye"); setTimeout(() => it.el.remove(), 400); if (it.panel) it.panel.remove(); };
   const draw = it => { it.el.style.transform = "translate3d(" + (it.x - it.r).toFixed(1) + "px," + (it.y - it.r).toFixed(1) + "px,0) rotate(" + it.a.toFixed(3) + "rad)"; };
   /** Where 퍼레 holds a thing: by its hand, on the board. */
   const hand = () => { const w = W(), bb = buddyBox(w); return {x: Math.max(16, bb.l - 14 - Math.random() * 16), y: (bb.t + bb.b) / 2}; };
@@ -2577,7 +2601,7 @@ function toys(b) {
   const treeOut = () => {
     if (tree) { placeTree(); return tree; }
     tree = document.createElement("div"); tree.className = "xtree"; tree.innerHTML = TREE_SVG; layer.appendChild(tree);
-    placeTree(); drawTree();
+    placeTree(); drawTree(); noteLooks();
     tree.addEventListener("pointerdown", e => { e.stopPropagation(); tree.classList.toggle("lit"); say(tree.classList.contains("lit") ? "반짝반짝!" : "은은하게~", 1000, true); if (b._feel) b._feel("awed", 1400); lived("toy", "tree", .6, "사용자가 트리 불을 켜 줘서"); });
     addEventListener("resize", placeTree);
     return tree;
@@ -3101,7 +3125,7 @@ function toys(b) {
     count: () => items.length,
     /** All put away (the user asked). */
     clear() { cleared++; items.slice().forEach(gone); },
-    tree: treeOut, treeHang, treeX: () => { treeOut(); const r = tree.getBoundingClientRect(); return r.left + r.width / 2; },
+    tree: treeOut, hasTree: () => !!tree, treeHang, treeX: () => { treeOut(); const r = tree.getBoundingClientRect(); return r.left + r.width / 2; },
     treeGlow(ms) { treeOut(); tree.classList.add("lit"); setTimeout(() => { if (tree) tree.classList.remove("lit"); }, ms || 4000); },
     sleigh: sleighRide,
     // the new toys, for 퍼레's plays

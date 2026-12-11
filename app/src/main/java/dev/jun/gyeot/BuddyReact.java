@@ -96,9 +96,16 @@ final class BuddyReact {
         + "random: the owner leaves the choice of this kind to 퍼레 (아무거나, 네 맘대로, 원하는 대로, 알아서, 하고 싶은 거).";
 
     /** The Decisions request: the words (and the last exchange, for a yes to 퍼레's own offer), three choice questions. */
-    static JSONObject request(String said, String before) {
+    static JSONObject request(String said, String before) { return request(said, before, null); }
+    /**
+     * worn: the names of what 퍼레 really wears now (the home screen's word; null: not known). 퍼레 saying it wears a thing is not
+     * that: "something said before that is already done" read its false "지금 마녀 모자 쓰고 트리 구경 중이야" as done (12/11).
+     */
+    static JSONObject request(String said, String before, List<String> worn) {
         String input = "The owner just said: " + VoiceDecisionClip.clip(said, 600)
-            + (before == null || before.isBlank() ? "" : "\nThe talk just before (퍼레's offer may be what a yes answers): " + VoiceDecisionClip.clip(before, 600));
+            + (before == null || before.isBlank() ? "" : "\nThe talk just before (퍼레's offer may be what a yes answers; a thing it names may be what \"그거\" or a bare \"써 봐\" means): " + VoiceDecisionClip.clip(before, 600))
+            + (worn == null ? "" : "\nWhat 퍼레 really wears or holds now, as the screen shows it: " + (worn.isEmpty() ? "nothing (plain)" : String.join(", ", worn))
+                + ". 퍼레 only saying it wears or does a thing is not proof that it is done.");
         JSONObject wear = Jsons.obj("none", "nothing to wear or hold is asked", "random", "the owner lets 퍼레 pick what to wear", "plain", "take everything off, back to plain (벗어, 원래대로)");
         for (Map.Entry<String, List<String>> e : WEAR.entrySet()) put(wear, e.getKey(), meaning(e.getValue()));
         JSONObject toy = Jsons.obj("none", "no toy is asked", "random", "the owner lets 퍼레 pick a toy to take out", "away", "put the toys away (넣어, 치워, 정리해)",
@@ -167,7 +174,13 @@ final class BuddyReact {
      * kind ("고양이 귀 써 봐", "공 꺼내", "낚시 해 봐"), the dice rolled, toys put away, everything taken off, and a kind left
      * to 퍼레 ("아무 옷이나 입어", "알아서 놀아") picked at random.
      */
-    static Map<String, JSONObject> local(String said, Random r) {
+    static Map<String, JSONObject> local(String said, Random r) { return local(said, "", r); }
+    /**
+     * before: the talk just before (퍼레's last line first). A bare order with no name ("한번 써봐 봐", "그거 꺼내 봐") means the one
+     * thing of its kind named there (12/11: "마녀 모자 없는데." → "…지금 마녀 모자 쓰고 트리 구경 중이야." → "한번 써봐 봐." put on
+     * nothing, the decision reading the hat as worn already, the words naming none).
+     */
+    static Map<String, JSONObject> local(String said, String before, Random r) {
         Map<String, JSONObject> out = new LinkedHashMap<>();
         if (said == null || said.isBlank()) return out;
         String t = said.strip(), bare = t.replaceAll("\\s+", "");
@@ -177,6 +190,7 @@ final class BuddyReact {
         else if (DICE_ROLL.matcher(t).find()) out.put("toy", act("toy", "roll_dice", r));
         else if (TOY_VERB.matcher(t).find()) {
             String key = named(BuddyBoard.TOYS, bare, 2);
+            if (key == null && !random && bareOrder(t, TOY_ORDER)) key = mentioned(BuddyBoard.TOYS, before);
             if (key != null && !"away".equals(key)) out.put("toy", act("toy", key, r));
             else if (random && TOY_WORD.matcher(t).find()) out.put("toy", act("toy", "random", r));
         }
@@ -184,6 +198,7 @@ final class BuddyReact {
         if (TAKE_OFF.matcher(t).find() && (WEAR_WORD.matcher(t).find() || !TOY_VERB.matcher(t).find())) out.put("wear", act("wear", "plain", r));
         else if (WEAR_VERB.matcher(t).find()) {
             String key = named(BuddyBoard.CLOTHES, bare, 2);
+            if (key == null && !random && bareOrder(t, WEAR_ORDER)) key = mentioned(BuddyBoard.CLOTHES, before);
             if (key != null && !key.isEmpty() && !"any".equals(key)) out.put("wear", act("wear", key, r));
             else if (random && (WEAR_WORD.matcher(t).find() || "any".equals(key))) out.put("wear", act("wear", "random", r));
         }
@@ -196,6 +211,126 @@ final class BuddyReact {
         out.values().removeIf(java.util.Objects::isNull);
         return out;
     }
+    // ── a bare order: the verb alone, its thing named just before ──
+    private static final Pattern WEAR_ORDER = Pattern.compile("(?:써|입어|껴|걸쳐|둘러|달아|쓰|입)(?:봐|줘|줄래|볼래|보자|자|라|요|주라|주세요)*");
+    private static final Pattern TOY_ORDER = Pattern.compile("(?:꺼내|굴려|가지고놀아|갖고놀아|가지고놀|갖고놀)(?:봐|줘|줄래|볼래|보자|자|라|요|주라|주세요)*");
+    private static final Pattern FILLER = Pattern.compile("한번만|한번|그것도|그거|그것|그걸|이거|이걸|저거|저걸|다시|얼른|빨리|어서|직접|진짜|정말|이제|그럼|그러면|퍼레야|퍼레|네가|니가|좀|지금|그래|아니|응|너|자|어|그|이|저|를|을|도|만|는|은|야|모자|옷|장난감|의상");
+    private static final Pattern NO_ORDER = Pattern.compile("지 ?마|말고|안 ?(?:써|입|꺼|껴)|싫|그만|됐어|필요 ?없");
+    /** One sentence of the words is a verb of its kind alone (with fillers): "한번 써봐 봐.", "그거 꺼내 봐", "모자 써 줘". */
+    static boolean bareOrder(String said, Pattern order) {
+        if (said == null) return false;
+        for (String sentence : said.split("[.!?~\\n]+")) {
+            if (NO_ORDER.matcher(sentence).find()) continue;
+            String s = sentence.replaceAll("\\s+", "");
+            if (!order.matcher(s).find()) continue;
+            String left = FILLER.matcher(order.matcher(s).replaceAll("")).replaceAll("").replaceAll("[^가-힣A-Za-z0-9]", "");
+            if (left.isEmpty()) return true;
+        }
+        return false;
+    }
+    /**
+     * The one thing of a list named in the talk just before (its latest line first): null when none, or when a line names two
+     * ("고양이 귀랑 마녀 모자 중에 뭐 쓸까?": not a guess).
+     */
+    static String mentioned(Map<String, String> words, String before) {
+        if (before == null || before.isBlank()) return null;
+        for (String line : before.split("\\n")) {
+            java.util.Set<String> keys = new java.util.LinkedHashSet<>(found(words, line).keySet());
+            keys.removeIf(k -> k.isEmpty() || "any".equals(k) || "away".equals(k) || "dice".equals(k));
+            if (keys.size() == 1) return keys.iterator().next();
+            if (keys.size() > 1) return null;
+        }
+        return null;
+    }
+    /** The things of a list named in a line, each where it stands (no spaces), the longest names first (마녀 모자, not 모자). */
+    private static Map<String, int[]> found(Map<String, String> words, String line) {
+        Map<String, int[]> out = new LinkedHashMap<>();
+        if (line == null) return out;
+        StringBuilder bare = new StringBuilder(line.replaceAll("\\s+", ""));
+        List<Map.Entry<String, String>> names = new ArrayList<>(words.entrySet());
+        names.sort((a, b) -> b.getKey().replace(" ", "").length() - a.getKey().replace(" ", "").length());
+        for (Map.Entry<String, String> e : names) {
+            String k = e.getKey().replace(" ", ""); if (k.length() < 2) continue;
+            for (int at = bare.indexOf(k); at >= 0; at = bare.indexOf(k, at + 1)) {
+                out.putIfAbsent(e.getValue(), new int[]{at, k.length()});
+                for (int i = at; i < at + k.length(); i++) bare.setCharAt(i, ' '); // a shorter name inside it is not another thing
+            }
+        }
+        return out;
+    }
+
+    // ── what the AI said it did ──
+    private static final Pattern CLAIM_WEAR = Pattern.compile("^(?:를|을|도|는|은|까지|랑|이랑|좀|살짝|푹|눌러|딱|꼭|한번|방금|지금|새로)*"
+        + "(?:썼|써봤|써볼게|써볼래|쓸게|써놨|쓰는중|쓰고있|쓰고.{0,12}?(?:있었|있어|있지|중)|입었|입어봤|입어볼게|입을게|입고있|입는중|입고.{0,12}?(?:있었|있어|중)"
+        + "|꼈|껴봤|껴볼게|낄게|끼고있|걸쳤|걸었|걸어봤|둘렀|달았|챙겼|장착|변신했|변신할게)");
+    /** Names that are as often something else written, used or carried (기사 썼어: an article; 지도: a map; 선물: anyone's gift). */
+    private static final java.util.Set<String> NOT_CLAIMED = java.util.Set.of("기사", "지도", "선물", "커피", "하드", "책");
+    private static final Pattern CLAIM_TOY = Pattern.compile("^(?:를|을|도|는|은|좀|하나|한번|방금|지금)*(?:꺼냈|꺼내놨|꺼낼게|꺼내볼게|꺼내왔|가지고놀|갖고놀|굴렸|굴릴게|타고있|탔)");
+    /** A sentence that is not 퍼레 doing it now: not done, imagined, someone else's, a question or an offer, a report of words. */
+    private static final Pattern NOT_REAL = Pattern.compile("안 ?(?:썼|써|쓰|쓸|입|꺼|껴|끼|꼈|들|굴)|못 ?(?:썼|써|쓰|쓸|입|꺼|껴|끼|꼈|들|굴)|상상|말고|싫|대신|않|지 ?마"
+        + "|었으면|다면|라면|척|다고|라고|구나|군요|없|줄까|할까|볼까|면 |너도|너는|네가|니가|대장님도|대장님은");
+    /**
+     * What the AI's words say 퍼레 has just done or is doing with itself (12/11: "마녀 모자 썼어! 챙이 삐뚤어져서 …" and no 할일 line,
+     * nothing on its head): its things put on or held (not already worn: worn, null when not known) and toys taken out, read
+     * sentence by sentence; not a question, an offer, a wish, the imagined or the denied ("상상 속에서만 써 볼게", "안 썼어",
+     * "썼다고 했네"), nor what it likes ("마녀 모자를 쓰고 트리 구경하는 게 제일 좋아"). The dice is not read (its number is the
+     * app's to roll).
+     */
+    static Map<String, JSONObject> claimed(String words, List<String> worn) {
+        Map<String, JSONObject> out = new LinkedHashMap<>();
+        if (words == null || words.isBlank()) return out;
+        Random none = new Random(0);
+        for (String sentence : words.split("(?<=[.!?~…\\n])")) {
+            String s = sentence.strip();
+            if (s.isEmpty() || s.endsWith("?") || NOT_REAL.matcher(s).find()) continue;
+            String bare = s.replaceAll("\\s+", "");
+            if (!out.containsKey("wear")) for (Map.Entry<String, int[]> e : found(BuddyBoard.CLOTHES, s).entrySet()) {
+                String key = e.getKey(); if (key.isEmpty() || "any".equals(key) || worn != null && worn.contains(key)) continue;
+                String as = bare.substring(e.getValue()[0], e.getValue()[0] + e.getValue()[1]); if (NOT_CLAIMED.contains(as)) continue;
+                String after = after(bare, e.getValue());
+                if (CLAIM_WEAR.matcher(after).find()) { JSONObject a = act("wear", key, none); if (a != null) { out.put("wear", a); break; } }
+            }
+            if (!out.containsKey("toy")) for (Map.Entry<String, int[]> e : found(BuddyBoard.TOYS, s).entrySet()) {
+                String key = e.getKey(); if (key.isEmpty() || "away".equals(key) || "dice".equals(key)) continue;
+                String after = after(bare, e.getValue());
+                if (CLAIM_TOY.matcher(after).find()) { JSONObject a = act("toy", key, none); if (a != null) { out.put("toy", a); break; } }
+            }
+        }
+        return out;
+    }
+    /** What follows a name where it was found ({at, length} in the words without spaces), at most 18 letters. */
+    private static String after(String bare, int[] where) {
+        int from = Math.min(bare.length(), where[0] + where[1]);
+        return bare.substring(from, Math.min(bare.length(), from + 18));
+    }
+
+    /**
+     * The AI said 퍼레 did a thing of its own and wrote no 할일 line for it: done now, as said (not asked again: the extra round
+     * trip put the hat on 10 seconds later, after "모자가 없는데"). Not a kind done already this turn (reacted) or written as a
+     * line; a phone log line. Done.NONE when nothing was claimed.
+     */
+    static Done keepWord(Context c, AppStore store, String answer, Done reacted) {
+        if (answer == null || answer.isBlank()) return Done.NONE;
+        java.util.Set<String> skip = new java.util.HashSet<>(reacted == null ? java.util.Set.of() : reacted.kinds());
+        for (JSONObject a : BuddyPrompt.allActs(answer)) { String k = kind(a); if (!k.isEmpty()) skip.add(k); }
+        List<String> worn = null;
+        try { worn = BuddyBlackboard.worn(c); } catch (RuntimeException unknown) { /* not known */ }
+        Map<String, JSONObject> claims = claimed(BuddyPrompt.withoutActs(answer), worn);
+        claims.keySet().removeAll(skip);
+        if (claims.isEmpty()) return Done.NONE;
+        List<Did> did = new ArrayList<>();
+        for (Map.Entry<String, JSONObject> e : claims.entrySet()) {
+            String outcome;
+            try { outcome = runner.apply(c, e.getValue()); } catch (RuntimeException failed) { continue; }
+            did.add(new Did(e.getValue(), e.getKey(), fact(e.getValue(), outcome)));
+        }
+        if (did.isEmpty()) return Done.NONE;
+        List<String> facts = new ArrayList<>(); for (Did x : did) facts.add(x.fact());
+        String said = BuddyPrompt.withoutActs(answer); said = said == null ? "" : said.replaceAll("\\s+", " ").strip();
+        store.phoneLog("  · 퍼레 반응 · 말한 대로 · " + String.join(" · ", facts) + " · ‘" + (said.length() > 40 ? said.substring(0, 40) + "…" : said) + "’");
+        return new Done(did, "말한 대로");
+    }
+
     /** The page key of the longest name (min letters, no spaces) in the words, null when none. */
     private static String named(Map<String, String> words, String bare, int min) {
         String best = null; int len = 0;
@@ -252,8 +387,11 @@ final class BuddyReact {
         StringBuilder how = new StringBuilder();
         Map.Entry<String, Decider> d = null;
         try { d = deciders.apply(store); } catch (RuntimeException none) { /* the words alone */ }
+        // What 퍼레 really wears (the home screen's word): its own "마녀 모자 쓰고 있어" is not taken as done.
+        List<String> worn = null;
+        try { List<String> keys = BuddyBlackboard.worn(c); if (keys != null) { worn = new ArrayList<>(); for (String k : keys) worn.add(first(WEAR, k)); } } catch (RuntimeException unknown) { /* not known */ }
         if (d != null) {
-            JSONObject response = ask(d.getValue(), request(said, before));
+            JSONObject response = ask(d.getValue(), request(said, before, worn));
             how.append(d.getKey());
             if (response == null) how.append(" 답 없음");
             for (String q : List.of("wear", "toy", "play")) {
@@ -263,7 +401,7 @@ final class BuddyReact {
             }
         }
         // A kind the decision was not sure of (or no decision): the names said, when the words are that plain.
-        Map<String, JSONObject> plain = local(said, r);
+        Map<String, JSONObject> plain = local(said, before, r);
         for (Map.Entry<String, JSONObject> e : plain.entrySet()) if (!chose.containsKey(e.getKey())) { chose.put(e.getKey(), e.getValue()); how.append(how.length() == 0 ? "" : " · ").append("말에서 ").append(e.getKey()); }
         if (chose.isEmpty()) {
             if (how.length() > 0) store.phoneLog("  · 퍼레 반응 없음 · " + how + " · " + seconds(from));
