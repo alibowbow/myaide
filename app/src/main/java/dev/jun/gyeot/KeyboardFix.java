@@ -7,6 +7,7 @@ import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Consumer;
 
 import dev.jun.gyeot.core.TextFix;
+import dev.jun.gyeot.core.WorkBook;
 
 /**
  * 들퍼레 자판의 AI 문장 교정: 설정 → 들퍼레 자판의 'AI 교정 모델'(ScopedModels.keyboard, 처음엔 메인 대화의 선택; 생각 깊이를 안 골랐으면 낮게)로 한 번 묻는다(CaptionTranslator와 같은 길).

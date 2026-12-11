@@ -171,8 +171,8 @@ android {
         // 0.4.882: 0.4.879(홈 AI 앱 네모·자판 클립보드 저장)와 0.4.881(아바타 v2)을 합친 판
         // 0.4.883: 들퍼레 자판 키 진동을 진동 장치로 직접(폰의 터치 진동이 꺼져도), 진동 세기 약하게·보통·강하게
         // 0.4.896: 0.4.893 위에 아바타 3차 · 부위 49개(코·귀·팔·속눈썹·눈 반짝임·이·혀·볼터치·앞머리 가닥·옆머리·뒷머리 좌우·장식), 머리카락은 뿌리 고정·끝만 차분히(산발 없음), 반짝 눈·뾰로통 표정, 아바타 화면·만들기 화면을 떠 있는 컴팩트 유리 패널로 · 0.4.894~895는 비워 둠
-        versionCode 922
-        versionName '0.4.897'
+        versionCode 923
+        versionName '0.4.898'
     }
     // The APK the phone installs is built from this type and re-signed with the pinned key (tools/build.py): never debuggable,
     // so a computer with USB debugging cannot run-as the app's files, attach a debugger to its keys or feed GeckoView a config
