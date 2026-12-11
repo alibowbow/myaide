@@ -978,16 +978,11 @@ final class BrowserAgent {
             refuseProposal(proposed, new AutomationGate.Verdict(AutomationGate.Tier.CONSEQUENTIAL, AutomationGate.Kind.SEND, false, AutomationGate.NOT_REQUESTED, leak.refusal()), reply, leak.hint(true));
             return;
         }
-        if (skipOptionalTransfer && held.decision() == dev.jun.gyeot.core.LeakGuard.Decision.ASK
-                && leak.how() != dev.jun.gyeot.core.LeakGuard.How.FILE) {
+        if (dev.jun.gyeot.core.BrowserWorkJobs.skipTransfer(skipOptionalTransfer, held)) {
             engine.record(lease, "선택적 외부 전송 생략 · 다른 공개 자료 확인");
-            hardNext = true;
             refuseProposal(proposed, new AutomationGate.Verdict(AutomationGate.Tier.CONSEQUENTIAL,
-                AutomationGate.Kind.SEND, false, dev.jun.gyeot.core.LeakGuard.HELD,
-                "자료 조사에 필수가 아닌 외부 전송을 생략했어요. 아무것도 보내지 않았어요."), reply,
-                "이 동작은 실행되지 않았으며 사용자가 승인한 것도 아닙니다. 같은 내용을 재입력하거나 다른 주소·사이트에 보내지 마세요. "
-                + "이미 확인한 공개 링크를 변경 없이 열거나 별도의 공개 자료를 찾아 원래 조사를 계속하세요. "
-                + "대체 자료가 없으면 확인한 범위만 보고하고, 이 전송이 꼭 필요할 때만 needs_user로 마치세요.");
+                AutomationGate.Kind.SEND, false, "optional_transfer_skipped",
+                "자료 조사 중 이 외부 전송은 실행하지 않았어요."), reply);
             return;
         }
         engine.record(lease, "확인을 기다림 · " + leak.site() + "에 읽은 내용 보내기");
@@ -1054,9 +1049,18 @@ final class BrowserAgent {
     private void refuseProposal(JSONObject proposed, AutomationGate.Verdict verdict, Consumer<JSONObject> reply, String hint) {
         if (finished || !engine.valid(lease)) return;
         refusedProposals.put(refusalKey(proposed), verdict); actionRefusals++; consecutiveRefusals++;
+        // 같은 제안을 다시 거절할 때도 보류한 주소를 돌려주지 않고 동일한 대체 경로를 안내한다.
+        boolean skipped = "optional_transfer_skipped".equals(verdict.code());
+        if (skipped) hardNext = true;
         boolean forbidden = verdict.tier() == AutomationGate.Tier.FORBIDDEN;
         if (forbidden) forbiddenRefused = true;
         if (consecutiveRefusals > MAX_CONSECUTIVE_REFUSALS || actionRefusals > MAX_ACTION_REFUSALS) {
+            if (skipped) {
+                JSONObject stop = dev.jun.gyeot.core.BrowserWorkJobs.skippedTransfer();
+                put(stop, "refused_actions", refusedProposals.size());
+                put(stop, "error", "선택적 외부 전송을 반복 제안해 이 경로의 조사를 멈췄어요. 보류된 전송은 실행하지 않았어요.");
+                complete(stop); return;
+            }
             // Which step, on which site, when, for which request, why, and what the user can do (CLAUDE.md), not only "stopped".
             JSONObject page = proposed.optString("document").isEmpty() ? latestObservation : pageObservations.getOrDefault(proposed.optString("document"), latestObservation);
             long at = System.currentTimeMillis();
@@ -1070,11 +1074,16 @@ final class BrowserAgent {
         engine.record(lease, "자동 실행하지 않음 · " + verdict.message());
         engine.setTaskStatus(lease, "실행하지 않은 동작이 있어요 · 다른 방법을 찾는 중");
         JSONObject projected = obj("action", proposed.optString("action"), "document", proposed.optString("document"), "ref", proposed.optString("ref"));
-        if (proposed.has("url")) put(projected, "url", proposed.optString("url"));
+        if (!skipped && proposed.has("url")) put(projected, "url", proposed.optString("url"));
         if (proposed.has("text")) put(projected, "input_characters", proposed.optString("text").length());
         executeSelected(obj("action", "read"), observation -> {
             put(observation, "automation_refused", true); put(observation, "original_action_executed", false);
             put(observation, "refused_proposal", projected); put(observation, "refusal_code", verdict.code()); put(observation, "refusal", verdict.message());
+            if (skipped) {
+                put(observation, "optional_transfer_skipped", true);
+                put(observation, "replan_hint", dev.jun.gyeot.core.BrowserWorkJobs.SKIP_HINT);
+                reply.accept(observation); return;
+            }
             if (hint != null) { put(observation, "replan_hint", hint); reply.accept(observation); return; }
             put(observation, "replan_hint", "This proposal was NOT executed: " + (forbidden
                     ? "payment, purchase, money transfer, a paid subscription, credential entry, operating a banking, securities, pay or crypto-exchange site, and deleting what the user did not ask to delete (an account, everything at once) are done only by the user. Opening a product page from a link that only shows its price is fine."
