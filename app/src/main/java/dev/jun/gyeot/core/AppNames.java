@@ -108,11 +108,139 @@ public final class AppNames {
         }
         return best != null && bestFar <= SAID_APP && second - bestFar >= SAID_CLEAR ? best : null;
     }
+    // ── a name said in Hangul for a label in Latin letters, word by word ───────────────────────────
+    // 준, 2026-12-11: "클로드 듀엣 앱 열어 줘" opened Claude and turned its voice chat on. Claude Duet (Anthropic's second app)
+    // is "Claude Duet" on the phone: no label is "클로드듀엣", none begins with it, none sounds like it as a whole (Hangul against
+    // Latin), so the model chose, and 클로드 was all it heard. Now each word said is matched to a word of the label: by the
+    // alias (클로드 → claude), or by how a Korean loanword sounds (듀엣 → duet, 뮤직 → music).
+
+    /** Hangul as a Korean loanword spells English: a last ㅅ is t (엣 et), ㄱ ㄷ ㅂ k t p. */
+    private static final String[] L_FIRST = {"g", "kk", "n", "d", "tt", "r", "m", "b", "pp", "s", "ss", "", "j", "jj", "ch", "k", "t", "p", "h"};
+    private static final String[] L_MIDDLE = {"a", "ae", "ya", "yae", "eo", "e", "yeo", "ye", "o", "wa", "wae", "oe", "yo", "u", "wo", "we", "wi", "yu", "eu", "ui", "i"};
+    private static final String[] L_LAST = {"", "k", "k", "k", "n", "n", "n", "t", "l", "l", "m", "l", "l", "l", "p", "l", "m", "p", "p", "t", "t", "ng", "t", "t", "k", "t", "p", "t"};
+    /** How a Hangul word said for a Latin one sounds (SpokenModels.sound of its loanword spelling; a y after a consonant gone: 듀 du). */
+    static String loan(String hangul) {
+        StringBuilder b = new StringBuilder();
+        for (char c : key(hangul).toCharArray()) {
+            if (c < '가' || c > '힣') { b.append(c); continue; }
+            int i = c - '가';
+            b.append(L_FIRST[i / 588]).append(L_MIDDLE[i % 588 / 28]).append(L_LAST[i % 28]);
+        }
+        return SpokenModels.sound(b.toString().replaceAll("([^aeiouy])y", "$1"));
+    }
+    /** The words a name is said or shown in: lower case, split on spaces and marks, a word 앱·어플 (or a word's own end 앱) left out. */
+    public static List<String> words(String s) {
+        List<String> out = new ArrayList<>();
+        if (s == null) return out;
+        for (String w : s.toLowerCase(Locale.ROOT).split("[\\s\\p{Punct}·]+")) {
+            if (w.isEmpty() || w.matches("앱|어플|어플리케이션|애플리케이션|app")) continue;
+            String bare = w.replaceAll("(앱|어플)$", "");
+            out.add(bare.length() >= 2 ? bare : w);
+        }
+        return out;
+    }
+    /** Whether a word said is a word of a label: the same, its alias, or (Hangul for Latin) the loanword's sound. */
+    static boolean sameWord(String said, String shown, Map<String, String> aliases) {
+        if (said.isEmpty() || shown.isEmpty()) return false;
+        if (said.equals(shown)) return true;
+        String alias = aliases == null ? null : aliases.get(said);
+        if (alias != null && key(alias).equals(shown)) return true;
+        if (!said.matches("[가-힣]{2,}") || !shown.matches("[a-z]{2,}")) return false;
+        String a = loan(said), b = SpokenModels.sound(shown);
+        if (a.length() < 2 || b.length() < 2) return false;
+        return a.equals(b) || Math.min(a.length(), b.length()) >= 4 && SpokenModels.distance(a, b) <= 1;
+    }
+    /**
+     * How the words said meet a label's: matched (words said that are the label's, in any order: 클로드 듀엣 → Claude Duet), all
+     * (every word said is the label's), whole (every word of the label was said), last (the last word said is the label's: people
+     * say the maker first, the app's own word last). A word said as one ("클로드듀엣") is split where both halves are the label's, or a maker's known name and then the label's word.
+     */
+    record Meet(int matched, boolean all, boolean whole, boolean last, boolean onlyAliasesLeft) {}
+    static Meet meet(List<String> said, String label, Map<String, String> aliases) {
+        List<String> shown = words(label);
+        List<String> tokens = new ArrayList<>();
+        for (String t : said) {
+            boolean one = false; for (String w : shown) if (sameWord(t, w, aliases)) { one = true; break; }
+            if (one || !t.matches("[가-힣]{4,}")) { tokens.add(t); continue; }
+            String[] split = null;
+            for (int at = 2; at <= t.length() - 2 && split == null; at++) {
+                String x = t.substring(0, at), y = t.substring(at); boolean hx = false, hy = false;
+                for (String w : shown) { hx |= sameWord(x, w, aliases); hy |= sameWord(y, w, aliases); }
+                // A maker's known name before the app's own word ("클로드듀엣" for an app shown as Duet) splits too.
+                boolean maker = aliases != null && aliases.containsKey(x);
+                if (hx && hy || maker && hy) split = new String[]{x, y};
+            }
+            if (split != null) tokens.addAll(List.of(split)); else tokens.add(t);
+        }
+        if (tokens.isEmpty() || shown.isEmpty()) return new Meet(0, false, false, false, false);
+        boolean[] hit = new boolean[shown.size()];
+        int matched = 0; boolean last = false, leftAliases = true;
+        for (int i = 0; i < tokens.size(); i++) {
+            boolean found = false;
+            for (int j = 0; j < shown.size(); j++) if (sameWord(tokens.get(i), shown.get(j), aliases)) { hit[j] = true; found = true; }
+            if (found) matched++;
+            else if (aliases == null || !aliases.containsKey(tokens.get(i))) leftAliases = false;
+            if (i == tokens.size() - 1) last = found;
+        }
+        boolean whole = true; for (boolean h : hit) whole &= h;
+        return new Meet(matched, matched == tokens.size(), whole, last, leftAliases);
+    }
+    /**
+     * The one label (with Latin letters: Hangul labels go by sound as before) the words said name, word by word: the label every
+     * word said is and that every word of was said (클로드 듀엣 → Claude Duet; with both Claude and Claude Duet, 클로드 alone is
+     * Claude by its alias before this); else, not exactOnly, the label that has the last word said and the most words said,
+     * the fewest of its own unsaid (클로드 듀엣 → Duet were it called so; never Claude, which lacks 듀엣). exactOnly (a song plays)
+     * takes the first, or a label whose every word was said with only a maker's known name (an alias) more. Null for none or two.
+     */
+    public static String byWords(String spoken, Collection<String> labels, Map<String, String> aliases, boolean exactOnly) {
+        List<String> said = words(spoken);
+        if (said.isEmpty() || labels == null || said.stream().noneMatch(w -> w.matches(".*[가-힣].*"))) return null;
+        String full = null; int fulls = 0;
+        String best = null; int bestMatched = 0, bestLeft = 99; boolean tie = false;
+        for (String label : labels) {
+            if (label == null || !label.matches(".*[A-Za-z]{2,}.*")) continue;
+            Meet m = meet(said, label, aliases);
+            if (m.matched() == 0) continue;
+            if (m.all() && m.whole()) { if (!label.equals(full)) { full = label; fulls++; } continue; }
+            if (!m.last() || !m.whole() && exactOnly) continue;
+            if (exactOnly && !m.onlyAliasesLeft()) continue;
+            int left = words(label).size() - Math.min(words(label).size(), m.matched());
+            if (m.matched() > bestMatched || m.matched() == bestMatched && left < bestLeft) { best = label; bestMatched = m.matched(); bestLeft = left; tie = false; }
+            else if (m.matched() == bestMatched && left == bestLeft && !label.equals(best)) tie = true;
+        }
+        if (fulls == 1) return full;
+        if (fulls > 1) return null;
+        return best == null || tie ? null : best;
+    }
+    /** Whether every word said is a word of what is shown (a label and its package's words: BuddyActs.sameLabel). */
+    public static boolean namedBy(String spoken, String shown, Map<String, String> aliases) {
+        List<String> said = words(spoken);
+        return !said.isEmpty() && shown != null && meet(said, shown, aliases).all();
+    }
+    /** Whether the words said are the label word for word ("클로드 듀엣" and Claude Duet): every word said is the label's and back. */
+    public static boolean sameName(String spoken, String label, Map<String, String> aliases) {
+        List<String> said = words(spoken);
+        if (said.isEmpty() || label == null) return false;
+        Meet m = meet(said, label, aliases);
+        return m.all() && m.whole();
+    }
+    /**
+     * The app the owner's own words name when an act chose another (the model's open_app "Claude" for "클로드 듀엣 열어 줘"): the
+     * label byWords finds in the name said, when the chosen label lacks the last word said; null to keep the act's.
+     */
+    public static String insteadOf(String chosen, String saidName, Collection<String> labels, Map<String, String> aliases) {
+        if (chosen == null || saidName == null || saidName.isBlank()) return null;
+        String named = byWords(saidName, labels, aliases, false);
+        if (named == null || named.equals(chosen)) return null;
+        return meet(words(saidName), chosen, aliases).last() ? null : named;
+    }
+
     /**
      * The one installed app a spoken name means with no model asked: a label that is the name (or its known alias: 유튜브 for
-     * YouTube); else the only label beginning with a name of three syllables or more that is most of it (네이버 지 … is not);
-     * else the one that sounds like it (closest). exactOnly (a song plays: its words may be the name): the first only. Null
-     * when no app or more than one fits: the model decides then, as before.
+     * YouTube); else a label in Latin letters the words name word by word (byWords: 클로드 듀엣 → Claude Duet); else the only
+     * label beginning with a name of three syllables or more that is most of it (네이버 지 … is not); else the one that sounds
+     * like it (closest). exactOnly (a song plays: its words may be the name): the first two only. Null when no app or more than
+     * one fits: the model decides then, as before.
      */
     public static String one(String spoken, Collection<String> labels, Map<String, String> aliases, boolean exactOnly) {
         if (labels == null) return null;
@@ -122,6 +250,8 @@ public final class AppNames {
             String alias = aliases == null ? "" : aliases.getOrDefault(want, "");
             for (String label : labels) { String l = key(label); if (l.equals(want) || !alias.isEmpty() && l.equals(alias)) return label; }
         }
+        String byWords = byWords(spoken, labels, aliases, exactOnly);
+        if (byWords != null) return byWords;
         if (exactOnly) return null;
         for (String want : forms) {
             if (want.codePointCount(0, want.length()) < 3) continue;

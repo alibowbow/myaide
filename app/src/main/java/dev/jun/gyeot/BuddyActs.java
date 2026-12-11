@@ -147,11 +147,24 @@ final class BuddyActs {
                     // installed app of a like name; a bare 브라우저 only when no installed app is named exactly that.
                     String own = dev.jun.gyeot.core.AppNavigation.ownScreenNamed(name);
                     LauncherActivityInfo info = own.isEmpty() ? findApp(context, name) : dev.jun.gyeot.core.AppNavigation.ownFirst(name) ? null : exactApp(context, name);
+                    // The owner said another app than the one chosen (2026-12-11: "클로드 듀엣 열어 줘", the model's open_app
+                    // "Claude", Claude's voice chat on): the app their own words name, when the chosen one lacks their last word.
+                    if (info != null) {
+                        String saidName = heard == null ? "" : dev.jun.gyeot.core.VoiceWords.opens(heard);
+                        String instead = dev.jun.gyeot.core.AppNames.insteadOf(label(info), saidName, labels(context), APP_ALIASES);
+                        LauncherActivityInfo said = instead != null ? findApp(context, instead) : saidName.isEmpty() ? null : findApp(context, saidName);
+                        // (Two apps shown by one name: the one the words said mean by its package; another app found only by sound is not taken.)
+                        if (said != null && instead == null && !label(said).equals(label(info))) said = null;
+                        if (said != null && !said.getComponentName().equals(info.getComponentName())) {
+                            ((GyeotApp) context.getApplicationContext()).store().phoneLog("  · 퍼레 · 앱 열기 ‘" + label(info) + "’ → 들은 말 ‘" + saidName + "’은 ‘" + label(said) + "’");
+                            info = said;
+                        }
+                    }
                     if (info == null && !own.isEmpty()) return ownScreen(context, own, overlay);
                     if (info == null) return fail("'" + name + "' 앱은 이 휴대폰에서 못 찾았어.", "store:" + name);
                     String route = open(context, info, overlay);
-                    if (DeviceActionRunner.started(route)) verify(context, info.getComponentName().getPackageName(), "open_app " + name, String.valueOf(info.getLabel()));
-                    return started(context, route, info.getLabel() + " 열었어", true);
+                    if (DeviceActionRunner.started(route)) verify(context, info.getComponentName().getPackageName(), "open_app " + name, label(info));
+                    return started(context, route, label(info) + " 열었어", true);
                 }
                 case "search" -> {
                     String q = act.optString("query").strip(); if (q.isEmpty()) return null;
@@ -1370,7 +1383,7 @@ final class BuddyActs {
     private static final Map<String, String> APP_ALIASES = Map.ofEntries(Map.entry("유튜브", "youtube"), Map.entry("크롬", "chrome"), Map.entry("인스타", "instagram"),
         Map.entry("인스타그램", "instagram"), Map.entry("유튜브뮤직", "youtubemusic"), Map.entry("유튜브음악", "youtubemusic"), Map.entry("와이티뮤직", "ytmusic"), Map.entry("넷플릭스", "netflix"), Map.entry("디스코드", "discord"), Map.entry("카톡", "카카오톡"), Map.entry("지메일", "gmail"),
         Map.entry("구글지도", "지도"), Map.entry("구글맵", "지도"), Map.entry("트위터", "x"), Map.entry("페이스북", "facebook"), Map.entry("스포티파이", "spotify"),
-        Map.entry("테슬라", "tesla"), Map.entry("바이낸스", "binance"), Map.entry("챗지피티", "chatgpt"), Map.entry("클로드", "claude"), Map.entry("제미나이", "gemini"),
+        Map.entry("테슬라", "tesla"), Map.entry("바이낸스", "binance"), Map.entry("챗지피티", "chatgpt"), Map.entry("클로드", "claude"), Map.entry("클로드듀엣", "claudeduet"), Map.entry("듀엣", "duet"), Map.entry("제미나이", "gemini"),
         Map.entry("트레이딩뷰", "tradingview"), Map.entry("트뷰", "tradingview"));
     /** The launchable app a spoken name means, among every profile's apps. */
     static LauncherActivityInfo findApp(Context context, String spoken) {
@@ -1379,11 +1392,30 @@ final class BuddyActs {
         try {
             for (UserHandle u : launcher.getProfiles()) for (LauncherActivityInfo info : launcher.getActivityList(null, u)) {
                 String id = info.getComponentName().flattenToShortString() + "#" + u.hashCode();
-                apps.put(id, new String[]{String.valueOf(info.getLabel()), info.getApplicationInfo().packageName}); infos.put(id, info);
+                apps.put(id, new String[]{label(info), info.getApplicationInfo().packageName}); infos.put(id, info);
             }
         } catch (RuntimeException unreadable) { return null; }
         String id = bestApp(apps, spoken);
-        return id == null ? null : infos.get(id);
+        return id == null ? null : infos.get(sameLabel(apps, id, spoken));
+    }
+    /**
+     * Of apps shown by one name, the one the words said mean by its package (Claude Duet were it shown as Claude too: its
+     * package has the word 듀엣 is); with no word to tell them, the one whose package ends in the name (com.anthropic.claude).
+     */
+    static String sameLabel(Map<String, String[]> apps, String id, String spoken) {
+        String label = apps.get(id)[0];
+        java.util.List<String> same = new java.util.ArrayList<>();
+        for (Map.Entry<String, String[]> e : apps.entrySet()) if (label.equals(e.getValue()[0])) same.add(e.getKey());
+        if (same.size() < 2) return id;
+        java.util.List<String> named = new java.util.ArrayList<>(), main = new java.util.ArrayList<>();
+        for (String s : same) {
+            String pkg = apps.get(s)[1] == null ? "" : apps.get(s)[1].toLowerCase(Locale.ROOT);
+            if (dev.jun.gyeot.core.AppNames.namedBy(spoken, label + " " + pkg.replaceAll("[._]", " "), APP_ALIASES)) named.add(s);
+            if (pkg.endsWith("." + appKey(label))) main.add(s);
+        }
+        if (named.size() == 1) return named.get(0);
+        if (main.size() == 1 && (named.isEmpty() || named.contains(main.get(0)))) return main.get(0);
+        return id;
     }
     /**
      * The installed app whose label is exactly the spoken name (or that name's known alias), else null: 기기 안 (core/LocalAnswers)
@@ -1392,15 +1424,31 @@ final class BuddyActs {
     static LauncherActivityInfo exactApp(Context context, String spoken) {
         LauncherActivityInfo info = findApp(context, spoken);
         if (info == null) return null;
-        String want = appKey(spoken).replaceAll("앱$|어플$", ""), label = appKey(String.valueOf(info.getLabel())), alias = APP_ALIASES.getOrDefault(want, "");
-        return !want.isEmpty() && (label.equals(want) || !alias.isEmpty() && label.equals(alias)) ? info : null;
+        String want = appKey(spoken).replaceAll("앱$|어플$", ""), label = appKey(label(info)), alias = APP_ALIASES.getOrDefault(want, "");
+        // Or the label word for word in Hangul ("클로드 듀엣" is Claude Duet: AppNames.sameName).
+        return !want.isEmpty() && (label.equals(want) || !alias.isEmpty() && label.equals(alias)
+            || dev.jun.gyeot.core.AppNames.sameName(spoken, label(info), APP_ALIASES)) ? info : null;
     }
     /** Of apps (id → {label, package}), the one a spoken name means: the same label, else one starting with it, else one containing it; shorter first. */
     static String bestApp(Map<String, String[]> apps, String spoken) {
         String id = exactOrPart(apps, spoken);
-        if (id != null) return id;
-        // No label is or holds the name: the one that sounds like it ("룰리앱", as a recognizer wrote 루리웹; core/AppNames).
+        // The very name first; then a label in Latin letters the words name word by word ("클로드 듀엣", "Claude 듀엣" → Claude
+        // Duet), before a label that only holds a word said (Claude, in "Claude 듀엣", scored as part of it).
+        if (id != null && sameKey(apps.get(id)[0], spoken)) return id;
         java.util.List<String> labels = new java.util.ArrayList<>(); for (String[] v : apps.values()) labels.add(v[0]);
+        String named = dev.jun.gyeot.core.AppNames.byWords(spoken, labels, APP_ALIASES, false);
+        if (named != null) for (Map.Entry<String, String[]> e : apps.entrySet()) if (named.equals(e.getValue()[0])) return e.getKey();
+        if (id != null) return id;
+        // Two apps shown by one name (Claude Duet were it shown as Claude): their packages' words tell them apart.
+        Map<String, Integer> shown = new HashMap<>(); for (String[] v : apps.values()) shown.merge(v[0], 1, Integer::sum);
+        Map<String, String> byPackage = new HashMap<>();
+        for (Map.Entry<String, String[]> e : apps.entrySet()) {
+            String pkg = e.getValue()[1] == null ? "" : e.getValue()[1].toLowerCase(Locale.ROOT);
+            if (shown.getOrDefault(e.getValue()[0], 0) > 1 && !pkg.isEmpty()) byPackage.put(e.getValue()[0] + " " + pkg.replaceAll("[._]", " "), e.getKey());
+        }
+        String twin = byPackage.isEmpty() ? null : dev.jun.gyeot.core.AppNames.byWords(spoken, byPackage.keySet(), APP_ALIASES, false);
+        if (twin != null) return byPackage.get(twin);
+        // No label is or holds the name: the one that sounds like it ("룰리앱", as a recognizer wrote 루리웹; core/AppNames).
         String near = dev.jun.gyeot.core.AppNames.closest(spoken, labels);
         if (near != null) for (Map.Entry<String, String[]> e : apps.entrySet()) if (near.equals(e.getValue()[0])) return e.getKey();
         return null;
@@ -1437,6 +1485,9 @@ final class BuddyActs {
         java.util.List<String> labels = labels(context);
         return labels.isEmpty() ? null : dev.jun.gyeot.core.AppNames.one(spoken, labels, APP_ALIASES, true);
     }
+    /** An app's name as the launcher shows it (tests give their own: Robolectric's LauncherActivityInfo shows the package). */
+    static java.util.function.Function<LauncherActivityInfo, String> labels = info -> String.valueOf(info.getLabel());
+    static String label(LauncherActivityInfo info) { return labels.apply(info); }
     /** Tests put their own installed labels here (null: the launcher's). */
     static java.util.function.Supplier<java.util.List<String>> installed;
     /** Every launchable app's label (reading them the first time takes a second or two: 음성조작 모드 reads them as it starts). */
@@ -1444,7 +1495,7 @@ final class BuddyActs {
         if (installed != null) return installed.get();
         java.util.List<String> out = new java.util.ArrayList<>();
         LauncherApps launcher = context.getSystemService(LauncherApps.class); if (launcher == null) return out;
-        try { for (UserHandle u : launcher.getProfiles()) for (LauncherActivityInfo info : launcher.getActivityList(null, u)) out.add(String.valueOf(info.getLabel())); }
+        try { for (UserHandle u : launcher.getProfiles()) for (LauncherActivityInfo info : launcher.getActivityList(null, u)) out.add(label(info)); }
         catch (RuntimeException unreadable) { /* none */ }
         return out;
     }
@@ -1462,6 +1513,11 @@ final class BuddyActs {
             if (score > bestScore) { bestScore = score; best = e.getKey(); }
         }
         return best;
+    }
+    /** Whether a label is the spoken name itself (or its alias), 앱·어플 left off. */
+    private static boolean sameKey(String label, String spoken) {
+        String want = appKey(spoken).replaceAll("앱$|어플$", ""), l = appKey(label), alias = APP_ALIASES.getOrDefault(want, "");
+        return !want.isEmpty() && (l.equals(want) || !alias.isEmpty() && l.equals(alias));
     }
     private static String appKey(String s) { return s == null ? "" : s.toLowerCase(Locale.ROOT).replaceAll("[\\s\\p{Punct}·]", ""); }
 }
