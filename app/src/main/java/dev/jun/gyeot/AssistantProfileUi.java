@@ -5,6 +5,7 @@ import android.app.Application;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
+import android.view.View;
 import android.widget.*;
 import java.util.*;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -27,7 +28,7 @@ final class AssistantProfileUi {
     static final class Editor {
         final Activity activity;final Runnable changed;final Ui ui;final Ui.Sheet sheet;final AssistantProfile profile;
         final Handler main=new Handler(Looper.getMainLooper());final AssistantProfile.Request request=new AssistantProfile.Request();
-        final AtomicInteger selection=new AtomicInteger();final EditText name;final TextView state,shelfNote;final Button choose,make,living,moods;
+        final AtomicInteger selection=new AtomicInteger();final EditText name;final TextView state,shelfNote;final View choose,make,living,moods;
         final LinearLayout shelfRow;
         byte[] replacement;String replacementName="";dev.jun.gyeot.core.ProfileShelf.Entry chosen;List<Thumb> shelf=new ArrayList<>();int shelfTicket;
         boolean closed,busy;Ui.Sheet picker,maker;
@@ -49,17 +50,35 @@ final class AssistantProfileUi {
             sheet.body.addView(ui.sectionHeader("보관함"));
             shelfRow=ui.row();HorizontalScrollView strip=new HorizontalScrollView(activity);strip.setHorizontalScrollBarEnabled(false);strip.addView(shelfRow);sheet.body.addView(strip);
             shelfNote=ui.footer("만들거나 고른 사진이 여기 모여요.");sheet.body.addView(shelfNote);
-            make=ui.button("GPT 이미지로 만들기",true,this::create);make.setContentDescription("GPT 이미지로 프로필 사진 만들기");LinearLayout.LayoutParams mp=new LinearLayout.LayoutParams(-1,-2);mp.topMargin=ui.dp(12);sheet.body.addView(make,mp);
-            choose=ui.button("들퍼레 폴더에서 사진 선택",false,this::choose);LinearLayout.LayoutParams cp=new LinearLayout.LayoutParams(-1,-2);cp.topMargin=ui.dp(8);sheet.body.addView(choose,cp);
-            moods=ui.button("표정 GIF 자동 만들기 · GPT 이미지 2.6",false,this::moods);moods.setContentDescription("표정마다 움직이는 GIF 만들기");LinearLayout.LayoutParams gp=new LinearLayout.LayoutParams(-1,-2);gp.topMargin=ui.dp(8);sheet.body.addView(moods,gp);
+            // What to do with the picture, as one row of small icon tiles (as an iOS share sheet) instead of a stack of wide
+            // buttons: 프로필 저장 below stays the one filled button. The two avatar entries are told apart by name.
+            sheet.body.addView(ui.sectionHeader("사진과 아바타"));
+            LinearLayout actions=ui.row();actions.setGravity(android.view.Gravity.TOP);actions.setBaselineAligned(false);
+            make=tile(R.drawable.ic_sparkle,ORANGE,"새로 그리기","GPT 이미지로 프로필 사진 만들기",this::create);
+            choose=tile(R.drawable.ic_folder,BLUE,"폴더에서","들퍼레 폴더에서 사진 선택",this::choose);
+            moods=tile(R.drawable.ic_smile,PINK,"표정 GIF","표정마다 움직이는 GIF 자동 만들기 · GPT 이미지 2.6",this::moods);
             // The profile as a living open-bot-avatar character: a ready shape, an AI-made one, or this very picture.
-            living=ui.button("살아있는 아바타 · 움직이는 캐릭터",false,()->{if(alive()&&!busy)AssistantAvatarUi.edit(activity,()->{profile.reload();changed.run();});});living.setContentDescription("살아있는 아바타 꾸미기");LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-1,-2);lp.topMargin=ui.dp(8);sheet.body.addView(living,lp);
+            living=tile(R.drawable.ic_heart,PURPLE,"움직이는\n프로필","살아있는 아바타 · 프로필 사진이 숨 쉬고 둘러봐요",()->{if(alive()&&!busy)AssistantAvatarUi.edit(activity,()->{profile.reload();changed.run();});});
             // 아바타 만들기 (준: "live 2d캐릭터를 생성하는 아바타 만들기 기능"): GPT draws, Nano Banana separates, it talks and makes faces.
-            Button live2d=ui.button("아바타 만들기 · 말하고 표정 짓는 Live2D",false,()->{if(alive())activity.startActivity(new android.content.Intent(activity,LiveAvatarActivity.class));});LinearLayout.LayoutParams l2=new LinearLayout.LayoutParams(-1,-2);l2.topMargin=ui.dp(8);sheet.body.addView(live2d,l2);
+            View live2d=tile(R.drawable.ic_layers,INDIGO,"Live2D\n아바타","아바타 만들기 · 말하고 표정 짓는 Live2D",()->{if(alive())activity.startActivity(new android.content.Intent(activity,LiveAvatarActivity.class));});
+            for(View t:new View[]{make,choose,moods,living,live2d})actions.addView(t,new LinearLayout.LayoutParams(0,-2,1));
+            LinearLayout.LayoutParams ap2=new LinearLayout.LayoutParams(-1,-2);ap2.topMargin=ui.dp(2);sheet.body.addView(actions,ap2);
             sheet.primary.setText("프로필 저장");sheet.primary.setOnClickListener(v->save());
             activity.getApplication().registerActivityLifecycleCallbacks(lifecycle);
             sheet.setOnDismissListener(d->{closed=true;activity.getApplication().unregisterActivityLifecycleCallbacks(lifecycle);selection.incrementAndGet();request.cancel();if(picker!=null)picker.dismiss();if(maker!=null)maker.dismiss();profile.close();});
             loadShelf();
+        }
+        /** One action tile: a tonal icon square with a short name under it; the full name is read out by screen readers. */
+        View tile(int icon,int hue,String label,String description,Runnable action){
+            LinearLayout cell=ui.column();cell.setGravity(android.view.Gravity.CENTER_HORIZONTAL);cell.setPadding(ui.dp(2),ui.dp(6),ui.dp(2),ui.dp(6));
+            android.widget.FrameLayout square=new android.widget.FrameLayout(activity);square.setBackground(ui.shape(ui.tone(hue),16));
+            ImageView glyph=new ImageView(activity);glyph.setImageResource(icon);glyph.setImageTintList(android.content.res.ColorStateList.valueOf(hue|0xff000000));
+            square.addView(glyph,new android.widget.FrameLayout.LayoutParams(ui.dp(24),ui.dp(24),android.view.Gravity.CENTER));
+            cell.addView(square,new LinearLayout.LayoutParams(ui.dp(52),ui.dp(52)));
+            TextView name=ui.text(label,12,560,TEXT);name.setGravity(android.view.Gravity.CENTER);name.setMaxLines(2);name.setLineSpacing(0,1.05f);
+            LinearLayout.LayoutParams np=new LinearLayout.LayoutParams(-2,-2);np.topMargin=ui.dp(7);cell.addView(name,np);
+            cell.setContentDescription(description);cell.setOnClickListener(v->action.run());Ui.pressable(cell,false);
+            return cell;
         }
         /** The library strip: newest first, each a small round thumbnail. Tap to pick (then 프로필 저장), long-press to delete. */
         void loadShelf(){int mine=++shelfTicket;AssistantProfile.IO.execute(()->{List<Thumb> items=new ArrayList<>();
@@ -100,7 +119,7 @@ final class AssistantProfileUi {
             public void onViewDetachedFromWindow(android.view.View v){request.cancel();profile.pause();}
         });sheet.show();profile.resume();}
         boolean alive(){return !closed&&!activity.isFinishing()&&!activity.isDestroyed()&&!request.cancelled();}
-        void setBusy(boolean value){busy=value;choose.setEnabled(!value);make.setEnabled(!value);living.setEnabled(!value);moods.setEnabled(!value);sheet.primary.setEnabled(!value);name.setEnabled(!value);}
+        void setBusy(boolean value){busy=value;for(View t:new View[]{choose,make,living,moods}){t.setEnabled(!value);t.setAlpha(value?0.45f:1f);}sheet.primary.setEnabled(!value);name.setEnabled(!value);}
         void choose(){if(!alive()||busy)return;int token=selection.incrementAndGet();setBusy(true);state.setText("들퍼레 폴더를 확인하는 중…");AssistantProfile.IO.execute(()->{try{android.net.Uri tree=SharedOutputFolder.selectedTree(activity);FileExplorerRepository repository=new FileExplorerRepository(activity,tree);main.post(()->{if(!alive()||selection.get()!=token)return;setBusy(false);openFolder(repository,repository.root,new ArrayDeque<>());});}catch(Exception e){error(token,e);}});}
         void openFolder(FileExplorerRepository repo,String parent,ArrayDeque<String> trail){
             if(!alive())return;if(picker!=null)picker.dismiss();Ui.Sheet list=ui.selectionSheet("프로필 사진 선택","들퍼레 폴더 내부 · 원본 파일은 바꾸지 않아요");picker=list;list.primary.setText("취소");list.primary.setOnClickListener(v->list.dismiss());list.body.addView(ui.footer("폴더 목록을 불러오는 중…"));

@@ -200,6 +200,8 @@ public final class LiveAvatarActivity extends Activity {
             @Override public void dizzy() { say(pick("어질어질…", "그만 그만, 눈이 돌아가!", "우왓, 빙글빙글해."), false); }
         });
 
+        // On a wide screen the top bar, the empty card and the dock share one centered column, so their edges line up.
+        int wide = getResources().getConfiguration().screenWidthDp, column = wide > 600 ? ui.dp(480) : -1;
         // when there is no avatar to show
         emptyBox = ui.column(); emptyBox.setGravity(Gravity.CENTER_HORIZONTAL); emptyBox.setPadding(ui.dp(22), ui.dp(22), ui.dp(22), ui.dp(20));
         emptyBox.setBackground(glass(Ui.R_CARD)); floatUp(emptyBox);
@@ -210,8 +212,8 @@ public final class LiveAvatarActivity extends Activity {
         emptyBox.addView(empty, new LinearLayout.LayoutParams(-2, -2));
         emptyAction = ui.pill("새 아바타 만들기", R.drawable.ic_add, true, this::openMake);
         emptyBox.addView(emptyAction, new LinearLayout.LayoutParams(-2, -2));
-        FrameLayout.LayoutParams ep = new FrameLayout.LayoutParams(Math.min(ui.dp(320), getResources().getDisplayMetrics().widthPixels - ui.dp(48)), -2, Gravity.CENTER);
-        ep.bottomMargin = ui.dp(40); root.addView(emptyBox, ep); emptyBox.setVisibility(View.GONE);
+        FrameLayout.LayoutParams ep = new FrameLayout.LayoutParams(column, -2, Gravity.CENTER);
+        ep.bottomMargin = ui.dp(40); if (column < 0) ep.leftMargin = ep.rightMargin = ui.dp(12); root.addView(emptyBox, ep); emptyBox.setVisibility(View.GONE);
 
         // the top bar: back, who it is (a tap: 내 아바타), then 내 아바타, 새로 만들기 and more
         topBar = ui.row(); topBar.setBackground(glass(Ui.PILL)); topBar.setPadding(ui.dp(5), ui.dp(5), ui.dp(5), ui.dp(5)); floatUp(topBar);
@@ -221,7 +223,8 @@ public final class LiveAvatarActivity extends Activity {
         android.graphics.drawable.Drawable down = getDrawable(R.drawable.ic_chevron_down);
         if (down != null) { down = down.mutate(); down.setTint(Ui.MUTED); down.setBounds(0, 0, ui.dp(14), ui.dp(14)); nameLine.setCompoundDrawablesRelative(null, null, down, null); nameLine.setCompoundDrawablePadding(ui.dp(3)); }
         subLine = ui.text("음성조작 AI로 대화해요", 11.5f, 480, Ui.MUTED); subLine.setSingleLine(true); subLine.setEllipsize(TextUtils.TruncateAt.END);
-        who.addView(nameLine); who.addView(subLine);
+        // the name keeps its own width, so its chevron sits right after it instead of at the far end of the bar
+        who.addView(nameLine, new LinearLayout.LayoutParams(-2, -2)); who.addView(subLine, new LinearLayout.LayoutParams(-2, -2));
         who.setOnClickListener(v -> openAvatars()); Ui.pressable(who, true); who.setContentDescription("내 아바타 열기"); who.setFocusable(true);
         topBar.addView(who, new LinearLayout.LayoutParams(0, ui.dp(40), 1));
         topBar.addView(round(R.drawable.ic_layers, "내 아바타", this::openAvatars), roundParams(4));
@@ -229,7 +232,7 @@ public final class LiveAvatarActivity extends Activity {
         ImageView[] more = {null};
         more[0] = round(R.drawable.ic_more, "아바타 메뉴", () -> menu(more[0]));
         topBar.addView(more[0], roundParams(4));
-        root.addView(topBar, new FrameLayout.LayoutParams(-1, -2, Gravity.TOP));
+        root.addView(topBar, new FrameLayout.LayoutParams(column, -2, Gravity.TOP | Gravity.CENTER_HORIZONTAL));
 
         // the job under the bar while one is being made: a small ring and where it is; a tap opens the making sheet
         jobPill = ui.row(); jobPill.setBackground(glass(Ui.PILL)); jobPill.setPadding(ui.dp(8), ui.dp(6), ui.dp(14), ui.dp(6)); floatUp(jobPill);
@@ -281,13 +284,12 @@ public final class LiveAvatarActivity extends Activity {
         // 음성조작's model, the same menu as every chat's: a tiny chip under the capsule
         modelLine = ModelLine.make(this, ui, v -> chooseModel());
         modelLine.setTextSize(12); modelLine.setMinHeight(ui.dp(28)); modelLine.setMinimumHeight(ui.dp(28)); modelLine.setBackground(glass(Ui.PILL)); modelLine.setPadding(ui.dp(12), 0, ui.dp(10), 0);
-        LinearLayout modelRow = ui.row(); modelRow.setGravity(Gravity.END | Gravity.CENTER_VERTICAL); modelRow.setPadding(0, ui.dp(6), ui.dp(4), 0);
+        LinearLayout modelRow = ui.row(); modelRow.setGravity(Gravity.CENTER); modelRow.setPadding(0, ui.dp(8), 0, 0);
         TextView modelWhat = ui.text("음성조작 AI", 11.5f, 500, Ui.MUTED); modelWhat.setPadding(0, 0, ui.dp(6), 0); modelWhat.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
         modelRow.addView(modelWhat); modelRow.addView(modelLine, new LinearLayout.LayoutParams(-2, ui.dp(28)));
         dock.addView(modelRow, new LinearLayout.LayoutParams(-1, -2));
         modelLabel();
-        int wide = getResources().getConfiguration().screenWidthDp;
-        FrameLayout.LayoutParams dp = new FrameLayout.LayoutParams(wide > 600 ? ui.dp(520) : -1, -2, Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL);
+        FrameLayout.LayoutParams dp = new FrameLayout.LayoutParams(column, -2, Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL);
         root.addView(dock, dp);
         FrontAgent.put(this, "아바타와 대화", chatIn, this::sendTyped, () -> talker != null && talking, this::stopTalk);
 
@@ -302,8 +304,10 @@ public final class LiveAvatarActivity extends Activity {
     private View tab(int icon, String name, Runnable action) {
         LinearLayout t = ui.column(); t.setGravity(Gravity.CENTER);
         ImageView glyph = new ImageView(this); glyph.setImageResource(icon); glyph.setImageTintList(ColorStateList.valueOf(Ui.MUTED)); glyph.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
-        t.addView(glyph, new LinearLayout.LayoutParams(ui.dp(20), ui.dp(20)));
-        TextView label = ui.text(name, 11, 600, Ui.MUTED); label.setPadding(0, ui.dp(2), 0, 0); label.setSingleLine(true); t.addView(label);
+        LinearLayout.LayoutParams gp = new LinearLayout.LayoutParams(ui.dp(20), ui.dp(20)); gp.gravity = Gravity.CENTER_HORIZONTAL; t.addView(glyph, gp);
+        // the name centered right under its glyph (a match-parent label left it at the tab's left edge)
+        TextView label = ui.text(name, 11, 600, Ui.MUTED); label.setGravity(Gravity.CENTER); label.setSingleLine(true); label.setIncludeFontPadding(false);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-2, -2); lp.gravity = Gravity.CENTER_HORIZONTAL; lp.topMargin = ui.dp(4); t.addView(label, lp);
         t.setContentDescription(name); t.setFocusable(true); t.setOnClickListener(v -> { Ui.tick(v); action.run(); }); Ui.pressable(t, true);
         return t;
     }
