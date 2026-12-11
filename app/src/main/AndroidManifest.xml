@@ -150,6 +150,12 @@
         <service android:name=".NoticeListener" android:exported="true" android:label="들퍼레 알림 비서" android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE">
             <intent-filter><action android:name="android.service.notification.NotificationListenerService" /></intent-filter>
         </service>
+        <!-- 들퍼레 자판 (JunKeyboard): 오타 덜 나는 두벌식. Android만 묶을 수 있고(BIND_INPUT_METHOD), 준이 설정에서 켜야 쓴다. -->
+        <service android:name=".JunKeyboard" android:label="들퍼레 자판" android:exported="true"
+            android:permission="android.permission.BIND_INPUT_METHOD">
+            <intent-filter><action android:name="android.view.InputMethod" /></intent-filter>
+            <meta-data android:name="android.view.im" android:resource="@xml/method" />
+        </service>
         <service android:name=".SecurityJob" android:exported="true" android:permission="android.permission.BIND_JOB_SERVICE" />
         <service android:name=".AppFirewall" android:exported="false"
             android:permission="android.permission.BIND_VPN_SERVICE" android:foregroundServiceType="specialUse">
