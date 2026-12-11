@@ -36,6 +36,7 @@ final class UpdateSafeRegression {
         asks();
         notes();
         pieces();
+        mediaCheckpoint();
         told();
         review();
         second();
@@ -208,6 +209,94 @@ final class UpdateSafeRegression {
         same(0, tasks.requeue(List.of(a.optString("id"))), "once: one waiting already is not put back again");
         tasks.cancel(b.optString("id"));
         same(0, tasks.requeue(List.of(b.optString("id"))), "one cancelled meanwhile is left as it is");
+    }
+
+    /** 저장한 제작 파일은 같은 실행의 업데이트 복구에서만 이어 쓰며 유료 생성은 반복하지 않는다. */
+    static void mediaCheckpoint() throws Exception {
+        org.json.JSONObject room = new org.json.JSONObject().put("id", "media-room").put("state", WorkBook.RUNNING)
+                .put("messages", new org.json.JSONArray());
+        WorkCheckpoint.begin(room, WorkBook.CHATGPT, "m", "high", false, NOW - 60_000);
+        String run = WorkCheckpoint.get(room).optString("run");
+        String root = "content://media.test/document/";
+        org.json.JSONObject voice = new org.json.JSONObject().put("name", "voice.wav").put("uri", root + "voice")
+                .put("size", 96044L).put("durationMs", 2000L).put("text", "원고는 보관하지 않음")
+                .put("generationPrompt", "생성 지시문도 보관하지 않음").put("arguments", new org.json.JSONObject().put("extra", true));
+        check(WorkCheckpoint.recordMedia(room, run, voice, NOW - 50_000), "저장한 WAV 기록");
+        check(!WorkCheckpoint.recordMedia(room, run, voice, NOW - 49_000), "같은 URI는 한 번만 기록");
+        check(WorkCheckpoint.recordMedia(room, run, new org.json.JSONObject().put("name", "scene.mp4")
+                .put("uri", root + "scene").put("size", 5000000L).put("durationMs", 55000L), NOW - 48_000), "영상 기록");
+        same(2, WorkCheckpoint.mediaFiles(room, run).length(), "음성과 영상 두 파일");
+        org.json.JSONObject clean = WorkCheckpoint.mediaFiles(room, run).getJSONObject(0);
+        same(2000L, clean.optLong("durationMs"), "내레이션 길이 유지");
+        same(4, clean.length(), "파일명·URI·크기·길이만 기록");
+        check(!clean.has("text") && !clean.has("generationPrompt") && !clean.has("arguments"), "원고와 도구 인수 제외");
+        clean.put("name", "changed.wav");
+        same("voice.wav", WorkCheckpoint.mediaFiles(room, run).getJSONObject(0).optString("name"), "반환값 변경은 원본에 영향 없음");
+
+        for (String address : List.of("https://example.test/a.wav", "file:///tmp/a.wav", "content:///empty",
+                root + "a?query=1", root + "a#part", "content://user@media.test/document/a", "content://media.test/%zz")) {
+            check(!WorkCheckpoint.recordMedia(room, run, new org.json.JSONObject(voice.toString()).put("uri", address), NOW - 47_000),
+                    "잘못된 파일 주소 제외");
+        }
+        for (String name : List.of("", "install.apk", "run.sh", "voice.wav.exe", "../voice.wav")) {
+            check(!WorkCheckpoint.recordMedia(room, run, new org.json.JSONObject(voice.toString()).put("name", name)
+                    .put("uri", root + "invalid"), NOW - 46_000), "미디어가 아닌 파일 또는 안전하지 않은 이름 제외");
+        }
+        check(!WorkCheckpoint.recordMedia(room, run, new org.json.JSONObject(voice.toString()).put("uri", root + "empty")
+                .put("size", 0), NOW - 45_000), "0바이트 파일 제외");
+        check(!WorkCheckpoint.recordMedia(room, run, new org.json.JSONObject(voice.toString()).put("uri", root + "failed")
+                .put("error", "저장 실패"), NOW - 44_000), "저장 실패 파일 제외");
+        check(!WorkCheckpoint.recordMedia(room, run, null, NOW - 43_000), "없는 파일 제외");
+        same(0, WorkCheckpoint.mediaFiles(room, "other-run").length(), "다른 실행에서는 파일을 볼 수 없음");
+        boolean wrongRun = false;
+        try { WorkCheckpoint.recordMedia(room, "other-run", voice, NOW - 42_000); }
+        catch (IllegalStateException denied) { wrongRun = true; }
+        check(wrongRun, "뒤늦게 끝난 다른 실행의 파일 기록 거절");
+
+        // 조사 도구 기록이 64건을 넘어도 제작 파일은 따로 보존된다.
+        for (int i = 0; i < 80; i++) WorkCheckpoint.receipt(room, run, "github_read", "file-" + i, "ok", NOW - 40_000 + i);
+        same(2, WorkCheckpoint.mediaFiles(room, run).length(), "일반 실행 기록과 미디어 기록은 독립적");
+        org.json.JSONArray disk = new org.json.JSONArray(new org.json.JSONArray().put(room).toString());
+        WorkBook.recover(disk, NOW);
+        room = disk.getJSONObject(0);
+        same(WorkCheckpoint.PAUSED, room.optString("state"), "프로세스 재시작 뒤 중단 상태");
+        same(0, WorkCheckpoint.mediaFiles(room, run).length(), "중단 상태에서는 아직 연결하지 않음");
+        WorkCheckpoint.goOn(room, NOW + 1);
+        same(run, WorkCheckpoint.get(room).optString("run"), "업데이트 뒤에도 같은 실행 유지");
+        org.json.JSONArray restored = WorkCheckpoint.mediaFiles(room, run);
+        same(2, restored.length(), "직렬화와 업데이트 뒤 두 파일 복구");
+        same(root + "voice", restored.getJSONObject(0).optString("uri"), "음성 주소 유지");
+        same(5000000L, restored.getJSONObject(1).optLong("size"), "영상 크기 유지");
+        same(55000L, restored.getJSONObject(1).optLong("durationMs"), "영상 길이 유지");
+        check(!WorkCheckpoint.makesMedia(room), "업데이트 복구에서 유료 미디어 재생성 금지");
+        check(!WorkCheckpoint.context(room).contains(root), "체크포인트 설명에 실제 파일 주소를 넣지 않음");
+        check(WorkCheckpoint.recordMedia(room, run, new org.json.JSONObject().put("name", "finished.mp4")
+                .put("uri", root + "finished").put("size", 7000000L), NOW + 2), "남은 로컬 편집 결과 기록 가능");
+
+        WorkBook.recover(new org.json.JSONArray().put(room), NOW + 3);
+        WorkCheckpoint.resume(room, NOW + 4);
+        same(3, WorkCheckpoint.mediaFiles(room, run).length(), "읽기 전용 복구도 기존 파일 목록은 유지");
+        boolean readOnly = false;
+        try { WorkCheckpoint.recordMedia(room, run, voice, NOW + 5); }
+        catch (IllegalStateException denied) { readOnly = true; }
+        check(readOnly && !WorkCheckpoint.makesMedia(room), "읽기 전용 복구는 새 파일 기록과 생성 금지");
+        WorkCheckpoint.get(room).put("cancelled", true);
+        same(0, WorkCheckpoint.mediaFiles(room, run).length(), "취소한 실행의 파일은 자동 연결하지 않음");
+        WorkCheckpoint.clear(room);
+        same(0, WorkCheckpoint.mediaFiles(room, run).length(), "체크포인트 정리 뒤 이전 실행은 복구하지 않음");
+
+        WorkCheckpoint.begin(room, WorkBook.CHATGPT, "m", "high", false, NOW + 6);
+        String next = WorkCheckpoint.get(room).optString("run");
+        check(!run.equals(next), "새 실행은 별도 식별자 사용");
+        same(0, WorkCheckpoint.mediaFiles(room, next).length(), "새 실행으로 이전 미디어가 넘어가지 않음");
+        for (int i = 0; i < 70; i++) {
+            check(WorkCheckpoint.recordMedia(room, next, new org.json.JSONObject().put("name", "scene-" + i + ".png")
+                    .put("uri", root + i).put("size", 1024L + i), NOW + 10 + i), "장면 기록 " + i);
+        }
+        org.json.JSONArray bounded = WorkCheckpoint.mediaFiles(room, next);
+        same(64, bounded.length(), "실행별 제작 파일은 최근 64개까지만 보관");
+        same("scene-6.png", bounded.getJSONObject(0).optString("name"), "가장 오래된 파일부터 기록에서 제외");
+        same("scene-69.png", bounded.getJSONObject(63).optString("name"), "최신 파일 유지");
     }
 
     /** What the notices say. */
