@@ -131,6 +131,7 @@ final class Speech {
         epoch++; queue.clear(); said.clear();
         if (voice != null) voice.stop();
         release(); later();
+        if (was) LiveAvatarBus.quiet();
         if (was && watcher != null) watcher.quiet(true);
     }
     /** A voice call or recording is starting: stop at once and say why. */
@@ -170,10 +171,11 @@ final class Speech {
             String key = queue.peek().key();
             do { Line line = queue.poll(); lines.add(line); text.append(text.length() == 0 ? "" : " ").append(line.text()); }
             while (join && !queue.isEmpty() && queue.peek().key().equals(key) && text.length() + 1 + queue.peek().text().length() <= GEMINI_PIECE);
+            boolean opening = firstPiece;
             firstPiece = false;
             Piece piece = new Piece(lines, text.toString()); said.add(piece);
             int mine = epoch;
-            voice.say(piece.text, problem -> heard(mine, piece, problem), at -> { if (mine == epoch && watcher != null) watcher.started(piece.lines.get(0).key(), at); });
+            voice.say(piece.text, problem -> heard(mine, piece, problem), at -> { if (mine != epoch) return; if (opening) LiveAvatarBus.line(piece.text, false); LiveAvatarBus.speaking(piece.text, 0); if (watcher != null) watcher.started(piece.lines.get(0).key(), at); });
         }
     }
     private void heard(int mine, Piece piece, String problem) {
@@ -183,7 +185,7 @@ final class Speech {
             Piece head = said.poll();
             if (head.problem != null) { failed(head); return; }
         }
-        if (!speaking()) { release(); later(); if (watcher != null) watcher.quiet(false); return; }
+        if (!speaking()) { release(); later(); LiveAvatarBus.quiet(); if (watcher != null) watcher.quiet(false); return; }
         pump();
     }
     /** A piece could not be said. From Gemini, it and the rest go to the device voice (free and local); from the device, reading stops. */

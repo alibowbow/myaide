@@ -1169,6 +1169,7 @@ final class MainChatPage implements AutoCloseable {
             LinearLayout images = ui.group(); boolean connected = !MainChatPictures.imageRoute(store).isEmpty();
             switchRow(images, R.drawable.ic_gallery, PINK, "이미지 만들기", connected ? "대화에서 그림을 만들고 갤러리에 저장해요" : "설정에서 Antigravity 또는 ChatGPT 이미지 연결", MainChatPictures.SETTING, false);
             item(images, sheet, R.drawable.ic_layers, MINT, "갤러리 열기", "만든 그림 모아 보기·공유·편집", true, () -> openMain(4));
+            item(images, sheet, R.drawable.ic_person, PURPLE, "아바타 만들기", "말하고 표정 짓는 Live2D 캐릭터 · GPT 이미지 + 나노바나나", true, () -> activity.startActivity(new Intent(activity, LiveAvatarActivity.class)));
             sheet.body.addView(images);
 
             sheet.body.addView(ui.sectionHeader("기억·개인화"));

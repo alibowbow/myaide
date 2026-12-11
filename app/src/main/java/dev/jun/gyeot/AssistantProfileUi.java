@@ -54,6 +54,8 @@ final class AssistantProfileUi {
             moods=ui.button("표정 GIF 자동 만들기 · GPT 이미지 2.6",false,this::moods);moods.setContentDescription("표정마다 움직이는 GIF 만들기");LinearLayout.LayoutParams gp=new LinearLayout.LayoutParams(-1,-2);gp.topMargin=ui.dp(8);sheet.body.addView(moods,gp);
             // The profile as a living open-bot-avatar character: a ready shape, an AI-made one, or this very picture.
             living=ui.button("살아있는 아바타 · 움직이는 캐릭터",false,()->{if(alive()&&!busy)AssistantAvatarUi.edit(activity,()->{profile.reload();changed.run();});});living.setContentDescription("살아있는 아바타 꾸미기");LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-1,-2);lp.topMargin=ui.dp(8);sheet.body.addView(living,lp);
+            // 아바타 만들기 (준: "live 2d캐릭터를 생성하는 아바타 만들기 기능"): GPT draws, Nano Banana separates, it talks and makes faces.
+            Button live2d=ui.button("아바타 만들기 · 말하고 표정 짓는 Live2D",false,()->{if(alive())activity.startActivity(new android.content.Intent(activity,LiveAvatarActivity.class));});LinearLayout.LayoutParams l2=new LinearLayout.LayoutParams(-1,-2);l2.topMargin=ui.dp(8);sheet.body.addView(live2d,l2);
             sheet.primary.setText("프로필 저장");sheet.primary.setOnClickListener(v->save());
             activity.getApplication().registerActivityLifecycleCallbacks(lifecycle);
             sheet.setOnDismissListener(d->{closed=true;activity.getApplication().unregisterActivityLifecycleCallbacks(lifecycle);selection.incrementAndGet();request.cancel();if(picker!=null)picker.dismiss();if(maker!=null)maker.dismiss();profile.close();});

@@ -397,6 +397,7 @@ public final class VoiceControlService extends Service {
         bubble = null;
         store.voiceControlActive = false; store.changed();
         if (running_ == this) running_ = null;
+        LiveAvatarBus.quiet(); LiveAvatarBus.state("idle");
         if (was) store.phoneLog("● 음성조작 모드 끝" + (from == null || from.isBlank() ? "" : " · " + from));
         stopForeground(STOP_FOREGROUND_REMOVE); stopSelf();
     }
@@ -672,6 +673,8 @@ public final class VoiceControlService extends Service {
             store.status(line);
             store.phoneLog("  · 음성조작 · " + line);
             staged(blocked ? VoiceSteps.Stage.BLOCKED : VoiceSteps.Stage.RESULT);
+            LiveAvatarBus.line(line, blocked);
+            avatarSays(line, blocked, shownMs);
             boolean shown = false;
             // The model menu is in front (the bubble would lie over its card): the line goes to the mode's notification, as on
             // the lock screen (before, it was marked shown and was nowhere but the phone log).
@@ -681,6 +684,25 @@ public final class VoiceControlService extends Service {
             placeButton();
             if (!shown) told(line);
         });
+    }
+    /**
+     * The avatar on the screen (아바타 만들기's stage, LiveAvatarBus.answersAloud) says the answer line too, in 음성조작's own
+     * voice, unless the line is already being said (a failure said aloud, a briefing, a question: they call sayLine or the
+     * question's voice right after showing it).
+     */
+    private void avatarSays(String line, boolean blocked, long shownMs) {
+        if (blocked || shownMs == CONFIRM_MS || !LiveAvatarBus.answersAloud) return;
+        long asked = SystemClock.uptimeMillis();
+        main.postDelayed(() -> { if (running && LiveAvatarBus.answersAloud && voicedAt < asked - 20) sayLine(line, false); }, 350);
+    }
+    /** When a line was last given to a voice (sayLine), so an answer is not said twice. */
+    private volatile long voicedAt;
+    /** 아바타 만들기's stage: a line said in 음성조작's voice while the mode runs; false when it does not run. */
+    static boolean avatarLine(String line) {
+        VoiceControlService s = running_;
+        if (s == null || !s.running || line == null || line.isBlank()) return false;
+        s.sayLine(line, false);
+        return true;
     }
     /**
      * A question that waits CONFIRM_MS for a spoken yes. It must be seen while it waits: the model menu in front closes for it
@@ -772,8 +794,9 @@ public final class VoiceControlService extends Service {
                 askerSaying = words; questionSaid = words; questionAt = SystemClock.uptimeMillis(); briefing = brief;
                 // Until it ends (ended): how long Live takes to say it is not known beforehand.
                 hushUntil = SystemClock.uptimeMillis() + LIVE_HUSH_MS;
+                LiveAvatarBus.speaking(words, 0);
             }
-            @Override public void ended(String words) { briefing = false; hushUntil = SystemClock.uptimeMillis() + 400; }
+            @Override public void ended(String words) { briefing = false; hushUntil = SystemClock.uptimeMillis() + 400; LiveAvatarBus.quiet(); }
             @Override public void fellBack(String words, boolean brief, boolean question, String why) {
                 hushUntil = 0;
                 if (!running) return;
@@ -797,6 +820,7 @@ public final class VoiceControlService extends Service {
     private void sayLine(String line, boolean brief) {
         String words = brief ? line : VoiceControl.spoken(line);
         if (words == null || words.isBlank()) return;
+        voicedAt = SystemClock.uptimeMillis();
         main.post(() -> {
             if (!running) return;
             if (live().say(words, brief, false)) return;
@@ -841,9 +865,10 @@ public final class VoiceControlService extends Service {
                     if (w != null) { askerSaying = w; questionSaid = w; questionAt = SystemClock.uptimeMillis(); if (askerFocus == null) focusFor(); }
                     briefing = id != null && id.startsWith(BRIEF_ID);
                     hushUntil = SystemClock.uptimeMillis() + VoiceControl.speakingMs(askerSaying);
+                    LiveAvatarBus.speaking(askerSaying, VoiceControl.speakingMs(askerSaying));
                 }); }
-                @Override public void onDone(String id) { main.post(() -> { if (id != null) sayings.remove(id); briefing = false; hushUntil = SystemClock.uptimeMillis() + 400; if (sayings.isEmpty()) letFocusGo(); }); }
-                @Override public void onError(String id) { main.post(() -> { if (id != null) sayings.remove(id); briefing = false; hushUntil = 0; if (sayings.isEmpty()) letFocusGo(); }); }
+                @Override public void onDone(String id) { main.post(() -> { if (id != null) sayings.remove(id); briefing = false; hushUntil = SystemClock.uptimeMillis() + 400; if (sayings.isEmpty()) { letFocusGo(); LiveAvatarBus.quiet(); } }); }
+                @Override public void onError(String id) { main.post(() -> { if (id != null) sayings.remove(id); briefing = false; hushUntil = 0; if (sayings.isEmpty()) { letFocusGo(); LiveAvatarBus.quiet(); } }); }
             });
             String next = askerPending; askerPending = null;
             if (next != null && running) speakNow(next);
@@ -868,13 +893,14 @@ public final class VoiceControlService extends Service {
                 mp.start();
                 int ms = mp.getDuration();
                 hushUntil = SystemClock.uptimeMillis() + (ms > 0 ? ms + 300 : VoiceControl.speakingMs(words));
+                LiveAvatarBus.speaking(words, ms > 0 ? ms : VoiceControl.speakingMs(words));
                 store.phoneLog("  · 음성조작 · 질문을 소리로 (" + dev.jun.gyeot.core.AskVoice.VOICE + ") · " + words);
                 AskClips.played(this, words);
             });
-            p.setOnCompletionListener(mp -> { if (clipPlayer != mp) return; hushUntil = SystemClock.uptimeMillis() + 400; stopClip(); letFocusGo(); });
+            p.setOnCompletionListener(mp -> { if (clipPlayer != mp) return; hushUntil = SystemClock.uptimeMillis() + 400; stopClip(); letFocusGo(); LiveAvatarBus.quiet(); });
             p.setOnErrorListener((mp, what, extra) -> {
                 if (clipPlayer != mp) return true;
-                hushUntil = 0; stopClip(); letFocusGo();
+                hushUntil = 0; stopClip(); letFocusGo(); LiveAvatarBus.quiet();
                 store.phoneLog("  · 음성조작 · 저장한 질문 음성이 재생되지 않아 휴대폰 음성으로 · " + what + "/" + extra);
                 AskClips.broken(this, store, words);
                 if (running) phoneVoice(words);
@@ -962,6 +988,7 @@ public final class VoiceControlService extends Service {
     /** The live level for the bubble's bars (the microphone's thread). */
     private void level(double db) { VoiceControlBubble b = bubble; if (b != null) b.level(db); }
     private static void staged(VoiceSteps.Stage stage) {
+        LiveAvatarBus.voiceStage(stage.name());
         synchronized (stages) { if (stages.isEmpty() || stages.get(stages.size() - 1) != stage) stages.add(stage); while (stages.size() > 24) stages.remove(0); }
     }
 

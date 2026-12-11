@@ -1,0 +1,147 @@
+package dev.jun.gyeot.core;
+
+import java.util.List;
+import java.util.Random;
+
+/**
+ * 아바타 만들기 (core/LiveMotion, LiveLayers, LiveAvatarPlan): the mouth takes each Hangul vowel's shape and closes on ㅁㅂㅍ and
+ * stops, a line's look guessed from its words, the pose stays in range while it idles, blinks, talks, makes faces and plays
+ * every gesture, touch and petting; the key color is one the picture lacks, the key is cut out, a moved and scaled part is
+ * found where it sits, a changed variant scores worse than an unchanged one, and every step has a prompt.
+ */
+public final class LiveAvatarRegression {
+    private static int checks;
+    private static void ok(boolean c, String what) { checks++; if (!c) throw new AssertionError(what); }
+
+    public static void main(String[] args) {
+        lips(); looks(); motion(); layers(); plan();
+        System.out.println("Live avatar checks passed: " + checks);
+    }
+
+    static void lips() {
+        List<LiveMotion.Lip> l = LiveMotion.LipSync.timeline("안녕하세요", 0);
+        ok(l.size() == 5, "five syllables: " + l.size());
+        ok(l.get(0).mouth().equals("a") && l.get(3).mouth().equals("e") && l.get(4).mouth().equals("o"), "안 a, 세 e, 요 o");
+        List<LiveMotion.Lip> bap = LiveMotion.LipSync.timeline("밥 먹자", 0);
+        ok(bap.get(1).mouth().equals("closed"), "ㅂ closes the lips");
+        List<LiveMotion.Lip> stretched = LiveMotion.LipSync.timeline("안녕. 반가워", 3000);
+        ok(Math.abs(stretched.get(stretched.size() - 1).end() - 3000) < 1, "stretched to the voice's length");
+        ok(LiveMotion.LipSync.at(stretched, 5000) == null, "nothing past the end");
+        ok(LiveMotion.LipSync.timeline("...", 0).isEmpty(), "no words, no mouth");
+        ok(LiveMotion.LipSync.at(l, 10).mouth().equals("a"), "the first shape at the start");
+    }
+
+    static void looks() {
+        ok(LiveMotion.guess("미안해요, 그건 못 했어요").equals(new String[0]) || LiveMotion.guess("미안해요, 그건 못 했어요")[0].equals("sad"), "sorry looks sad");
+        ok(LiveMotion.guess("고마워!")[0].equals("love"), "thanks looks loving");
+        ok(LiveMotion.guess("다 끝났어요")[0].equals("joy"), "done looks glad");
+        ok(LiveMotion.guess("어디로 갈까?")[1].equals("tilt"), "a question tilts");
+        ok(LiveMotion.guess("안녕하세요")[1].equals("bow"), "hello bows");
+        for (String g : LiveMotion.GESTURES.keySet()) ok(LiveMotion.gesture(g), "gesture known: " + g);
+        ok(!LiveMotion.gesture("fly"), "unknown gesture");
+    }
+
+    static void motion() {
+        LiveMotion m = new LiveMotion(new Random(7));
+        double t = 0; boolean blinked = false, opened = false;
+        for (; t < 12_000; t += 33) {
+            LiveMotion.Pose p = m.pose(t); inRange(p, "idle " + t);
+            if (p.eyeOpenL < 0.25f) blinked = true;
+        }
+        ok(blinked, "it blinks while idle");
+        m.say("안녕하세요 오늘도 반가워요", t, 2500);
+        float most = 0;
+        for (double end = t + 2500; t < end; t += 33) { LiveMotion.Pose p = m.pose(t); inRange(p, "talk"); most = Math.max(most, p.mouthOpen); if (p.mouthOpen > 0.3f) opened = true; }
+        ok(opened, "the mouth opens while talking: " + most);
+        m.quiet(t);
+        LiveMotion.Pose after = null;
+        for (double end = t + 800; t < end; t += 33) after = m.pose(t);
+        ok(after.mouthOpen < 0.15f, "quiet closes the mouth: " + after.mouthOpen);
+        // the babble when the length is unknown and the words are not
+        m.say("", t, 0); for (int i = 0; i < 20; i++) inRange(m.pose(t += 33), "babble");
+        m.quiet(t);
+        for (String e : LiveMotion.EXPRESSIONS.keySet()) {
+            m.expression(e, t, 1500);
+            for (int i = 0; i < 30; i++) inRange(m.pose(t += 33), "face " + e);
+            ok(m.expression().equals(e), "the face is " + e);
+        }
+        LiveMotion.Pose smiling = null; m.expression("joy", t, 0); for (int i = 0; i < 30; i++) smiling = m.pose(t += 33);
+        ok(smiling.eyeSmile > 0.3f, "joy smiles with the eyes");
+        for (String g : LiveMotion.GESTURES.keySet()) {
+            m.play(g, t);
+            for (int i = 0; i < 120; i++) inRange(m.pose(t += 33), "gesture " + g);
+        }
+        for (String s : LiveMotion.STATES) { m.state(s, t); for (int i = 0; i < 40; i++) inRange(m.pose(t += 33), "state " + s); ok(m.state().equals(s), "state " + s); }
+        m.state("nonsense", t); ok(m.state().equals("idle"), "an unknown state is idle");
+        m.touch(1.4f, -1.4f, true, t); LiveMotion.Pose look = null; for (int i = 0; i < 30; i++) look = m.pose(t += 33);
+        ok(look.gazeX > 0.2f && look.gazeY < -0.1f, "the eyes follow the finger");
+        m.touch(0, 0, false, t);
+        m.pet(t); LiveMotion.Pose pet = null; for (int i = 0; i < 20; i++) pet = m.pose(t += 33);
+        ok(pet.hearts > 0.2f, "petting shows hearts");
+        m.dizzy(t); LiveMotion.Pose dz = null; for (int i = 0; i < 20; i++) dz = m.pose(t += 33);
+        ok(dz.dizzy > 0.2f, "dizzy shows stars");
+    }
+    private static void inRange(LiveMotion.Pose p, String when) {
+        float[] all = {p.angleX, p.angleY, p.angleZ, p.bodyX, p.bodyY, p.bodyZ, p.breath, p.squash, p.eyeOpenL, p.eyeOpenR, p.eyeSmile, p.eyeWide, p.gazeX, p.gazeY,
+            p.browY, p.browTilt, p.mouthOpen, p.blush, p.hairSwing, p.hairBack, p.hearts, p.sweat, p.dizzy, p.sparkle, p.question, p.dots};
+        for (float v : all) ok(Float.isFinite(v), "finite at " + when);
+        ok(Math.abs(p.angleX) <= 1.2f && Math.abs(p.angleY) <= 1.2f, "head turn in range at " + when + ": " + p.angleX + "," + p.angleY);
+        ok(Math.abs(p.angleZ) <= 25 && Math.abs(p.bodyZ) <= 15, "tilt in range at " + when + ": " + p.angleZ + "," + p.bodyZ);
+        ok(p.eyeOpenL >= -0.01f && p.eyeOpenL <= 1.4f && p.eyeOpenR >= -0.01f && p.eyeOpenR <= 1.4f, "eyes in range at " + when);
+        ok(p.squash > 0.7f && p.squash < 1.3f, "squash in range at " + when + ": " + p.squash);
+        float sum = 0; for (float w : p.mouth) { ok(w >= -0.001f && w <= 1.001f, "mouth weight in range at " + when); sum += w; }
+        ok(sum <= 1.05f, "mouth weights add to 1 at most at " + when + ": " + sum);
+    }
+
+    static void layers() {
+        int w = 160, h = 200, gray = 0xFFE6E6E6;
+        int[] px = new int[w * h];
+        for (int y = 0; y < h; y++) for (int x = 0; x < w; x++) {
+            double dx = (x - 80) / 40.0, dy = (y - 80) / 50.0;
+            px[y * w + x] = dx * dx + dy * dy <= 1 ? (y < 70 ? 0xFF4A2F7A : 0xFFF2C8B0) : gray;
+        }
+        LiveLayers.Img base = new LiveLayers.Img(px, w, h);
+        int key = LiveLayers.chooseKey(base);
+        ok(key >= 0 && key < LiveLayers.KEYS.length, "a key color");
+        ok(LiveLayers.corner(base) == gray, "the background is the corner color");
+        float[] cut = LiveLayers.backgroundAlpha(base, gray);
+        ok(cut[0] < 0.1f && cut[80 * w + 80] > 0.9f, "the background cut away");
+        // a part on the key color: the top half kept, moved 6 px right and 4 down, 2% larger
+        int k = LiveLayers.KEYS[key];
+        int[] part = new int[w * h];
+        for (int y = 0; y < h; y++) for (int x = 0; x < w; x++) {
+            float sx = (x - 6 - 80) / 1.02f + 80, sy = (y - 4 - 100) / 1.02f + 100;
+            int ix = Math.round(sx), iy = Math.round(sy);
+            int c = ix >= 0 && iy >= 0 && ix < w && iy < h ? px[iy * w + ix] : gray;
+            part[y * w + x] = c == 0xFF4A2F7A || (c != gray && iy < 90) ? c : k;
+        }
+        LiveLayers.Img pic = new LiveLayers.Img(part, w, h);
+        float[] a = LiveLayers.keyAlpha(pic, k);
+        ok(a[0] < 0.05f && a[(int) (60 * 1.02 + 4) * w + 86] > 0.9f, "the key color cut out");
+        LiveLayers.Fit fit = LiveLayers.register(base, pic, a);
+        LiveLayers.Img placed = LiveLayers.place(pic, fit, w, h);
+        float[] back = LiveLayers.place(a, w, h, fit, w, h);
+        double moved = LiveLayers.difference(base, placed, back);
+        ok(moved < 20, "the part found where it sits: " + fit + " diff " + moved);
+        // variants
+        ok(LiveLayers.variantScore(base, base) >= 0, "a score");
+        int[] eyes = px.clone(); for (int y = 75; y < 85; y++) for (int x = 60; x < 100; x++) eyes[y * w + x] = 0xFF111111;
+        LiveLayers.Img changed = new LiveLayers.Img(eyes, w, h);
+        float[] diff = LiveLayers.changed(base, changed, 40, null);
+        LiveLayers.Box b = LiveLayers.box(diff, w, h, 0.5f, null);
+        ok(b.left() >= 58 && b.right() <= 102 && b.top() >= 73 && b.bottom() <= 87, "the changed box: " + b);
+        ok(LiveLayers.blobs(diff, w, h, 0.5f).size() == 1, "one changed blob");
+        int[] whole = px.clone(); for (int i = 0; i < whole.length; i++) whole[i] = 0xFF000000 | (~whole[i] & 0xFFFFFF);
+        ok(LiveLayers.variantScore(base, new LiveLayers.Img(whole, w, h)) > LiveLayers.variantScore(base, changed), "a picture changed everywhere scores worse than a small change");
+    }
+
+    static void plan() {
+        ok(LiveAvatarPlan.STEPS.size() >= 10, "the steps");
+        for (LiveAvatarPlan.Step s : LiveAvatarPlan.STEPS)
+            for (int key = 0; key < LiveLayers.KEYS.length; key++) { String p = LiveAvatarPlan.partPrompt(s, key); ok(p != null && p.length() > 40, "a prompt for " + s.key()); }
+        ok(LiveAvatarPlan.step("mouth_a") != null && LiveAvatarPlan.step("nope") == null, "steps by key");
+        ok(LiveAvatarPlan.tries(0) == 1 && LiveAvatarPlan.tries(99) == 8, "tries kept 1 to 8");
+        String c = LiveAvatarPlan.characterPrompt("은발 단발 소녀", "chibi", true);
+        ok(c.contains("은발") && c.toLowerCase().contains("chibi"), "the character prompt keeps the words and the style");
+    }
+}
