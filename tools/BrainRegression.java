@@ -79,7 +79,26 @@ final class BrainRegression {
         q.said("오늘 산책 다녀왔는데 날씨가 정말 좋더라. 바람도 시원하고 하늘도 맑아서 기분이 너무 좋았어. 너는 오늘 뭐 할 거야?", t0);
         check(q.words(t0).contains("답을 못 들은 것: 너는 오늘 뭐 할 거야?"), "a question at the end of a long answer, its own sentence: " + q.words(t0));
         same(List.of(), Blackboard.you(List.of("집사람이랑 저녁 먹었어")), "집사람 is not a cat's 집사");
+        looks();
         lineFactory();
+    }
+    // ── what 퍼레 looks like now, as fact (12/11: "모자를 안썼는데.썼다그러네") ──
+    static void looks() {
+        long t0 = NOW.toInstant().toEpochMilli(), min = 60_000L;
+        Blackboard b = Blackboard.read("");
+        same("", b.looksLine(t0), "nothing said by the home screen: nothing told");
+        same(null, b.worn(t0), "not known");
+        b.looks(List.of(), List.of(), List.of("크리스마스 트리"), "", t0);
+        String plain = Blackboard.read(b.save()).looksLine(t0 + min);
+        check(plain.contains("입거나 든 것 없음(기본 모습)") && plain.contains("꺼내 둔 장난감 크리스마스 트리") && plain.contains("여기 없는 걸 지금 입었다"), "plain, the tree out: " + plain);
+        same(List.of(), b.worn(t0), "it wears nothing");
+        b.looks(List.of("witch", "xscarf"), List.of("마녀 모자", "목도리"), List.of(), "트리 구경", t0);
+        String dressed = b.looksLine(t0);
+        check(dressed.contains("입거나 든 것 마녀 모자, 목도리") && dressed.contains("하는 놀이 트리 구경") && !dressed.contains("장난감"), "dressed, in a play: " + dressed);
+        same(List.of("witch", "xscarf"), b.worn(t0), "its keys");
+        same("", b.looksLine(t0 + Blackboard.LOOKS_MS + min), "three hours old: not told");
+        same(null, b.worn(t0 + Blackboard.LOOKS_MS + min), "three hours old: not known");
+        same("", b.looksLine(t0 - 5 * min), "from the future (the clock moved): not told");
     }
     // ── 대사 공장 (퍼레 두뇌 2.0 3단계): only lines that keep 퍼레's rules are kept ──
     static void lineFactory() {

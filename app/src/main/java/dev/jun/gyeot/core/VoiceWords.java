@@ -121,6 +121,48 @@ public final class VoiceWords {
      * The name said in a whole-utterance "…열어 줘 / 들어가 줘 / 켜 줘 / 실행해 줘 / 띄워 줘"; "" otherwise. Whether it is an app is the
      * phone's to say (AppNames.one over the installed labels): "문을 열어 줘" names 문, and no app is called that.
      */
+    /**
+     * Two apps side by side, said (2026-12-11 13:14: "트레이딩뷰를 화면 분할로 띄워 줄래?" only opened TradingView, and "트레이딩뷰와
+     * 네이버 지도를 화면 분할로 띄워줄래?" was a phone job that tapped about for 42 s and failed): the app names, one ("A를 화면 분할로":
+     * beside the app in front) or two, as said; none when the words ask no split, or name no app ("화면 분할 어떻게 해?").
+     */
+    public static List<String> splitSaid(String words) {
+        if (words == null || words.isBlank()) return List.of();
+        for (String sentence : words.split("[?？.!。\n]+")) {
+            String one = withoutFiller(sentence).strip();
+            if (one.isEmpty() || ASKING_HOW.matcher(one).find()) continue;
+            Matcher m = SPLIT_AFTER.matcher(one);
+            String names = m.matches() ? m.group(1) : "";
+            if (names.isEmpty()) { m = SPLIT_BEFORE.matcher(one); names = m.matches() ? m.group(1) : ""; }
+            if (names.isEmpty()) continue;
+            List<String> out = new ArrayList<>();
+            for (String part : SPLIT_AND.split(names.strip())) {
+                // Only the object mark comes off: "네이버 지도" ends in 도, "카카오 T" in no mark at all.
+                String name = part.strip().replaceFirst("(?<=\\S)(?:을|를)$", "").strip();
+                if (name.isEmpty() || name.length() > 20 || NOT_AN_APP.matcher(name).matches()) return List.of();
+                if (out.contains(name)) return List.of(); // the same app twice: not a split anyone means
+                out.add(name);
+            }
+            if (out.isEmpty() || out.size() > 2) return List.of();
+            return out;
+        }
+        return List.of();
+    }
+    /** How the split is said: 화면 분할, 분할 화면, 화면 나누기, 나눠서, 나란히, 반반, 멀티 윈도우 (with 으로·로·해서). */
+    private static final String SPLIT_HOW = "(?:화면\\s*분할|분할\\s*화면|분할|화면\\s*(?:을\\s*)?나누기|화면\\s*(?:을\\s*)?나눠서|나눠서|나란히|반반|멀티\\s*윈도우?|멀티\\s*창)"
+        + "\\s*(?:모드|창|화면)?\\s*(?:으로|로|해서|에)?";
+    private static final String SPLIT_DO = "(?:같이\\s*|함께\\s*|둘\\s*다\\s*)?(?:띄워|열어|켜|보여|실행해|만들어|해|놔|둬|띄우|열)?\\s*(?:줘|줘요|줄래|줄래요|주세요|주라|봐|볼래|줄\\s*수\\s*있어|주실래요|라|자)?";
+    /** "<A(와 B)>(를) 화면 분할로 띄워 줘", "트레이딩뷰 화면 분할로". */
+    private static final Pattern SPLIT_AFTER = Pattern.compile("^(.+?)\\s*(?:같이\\s*|함께\\s*)?" + SPLIT_HOW + "\\s*" + SPLIT_DO + "$");
+    /** "화면 분할로 <A(랑 B)> 띄워 줘". */
+    private static final Pattern SPLIT_BEFORE = Pattern.compile("^" + SPLIT_HOW + "\\s*(.+?)\\s*(?:을|를)?\\s*(?:같이\\s*|함께\\s*|둘\\s*다\\s*)?(?:띄워|열어|켜|보여|실행해|놔|둬)\\s*(?:줘|줘요|줄래|줄래요|주세요|주라|봐|볼래|주실래요)?$");
+    /** The joint between two names: 와·과·랑·이랑·하고 after a name, a comma, 그리고, 및. */
+    private static final Pattern SPLIT_AND = Pattern.compile("(?<=\\S)(?:와|과|이랑|랑|하고)\\s+|\\s*,\\s*|\\s+(?:그리고|및)\\s+");
+    /** A question about how to split, not an ask to. */
+    private static final Pattern ASKING_HOW = Pattern.compile("어떻게|방법|뭐야|되나|할\\s*수\\s*있(?:어|나)\\s*$|안\\s*돼|왜");
+    /** Words that are no app's name. */
+    private static final Pattern NOT_AN_APP = Pattern.compile("(?:이|그|저|지금|다른|두|아무)?\\s*(?:거|것|앱|어플|창|화면|두\\s*개|둘|앱들|이거|그거|저거)|이거|그거|저거|지금|둘|두\\s*개|화면");
+
     public static String opens(String words) {
         if (words == null) return "";
         Matcher m = OPEN.matcher(withoutFiller(words));
@@ -194,8 +236,12 @@ public final class VoiceWords {
     // The video in front in full screen (2026-12-03 18:06 기록: "유튜브 화면 전체 크기로 해 줘", "…키워 줘" held the screen in
     // landscape twice: there was no such act). With its verb, as the keys; "전체 화면 꺼 줘" · "원래 화면으로" brings it back.
     private static final String VIDEO = "(?:유튜브|영상|동영상|비디오|넷플릭스|티빙|마이튜브)?(?:화면)?(?:을|를|좀)*";
+    /** The navigation by its name: 내비 · 네비 · 길안내 · 지도 apps (BuddyActs brings its app back whole). */
+    private static final String NAV_APP = "(?:내비|네비|내비게이션|네비게이션|길안내|지도|네이버지도|카카오맵|카카오내비|티맵|구글지도|구글맵)";
     private static final Pattern FULL = Pattern.compile(LEAD + VIDEO + FULL_WORDS + "(?:으로|로)?(?:좀)?(?:해|해놔|키워|바꿔|만들어|보여|봐|켜|전환해|변경해|띄워|늘려)" + P + "$"
-        + "|" + LEAD + "(?:유튜브|영상|동영상|비디오)(?:화면)?(?:을|를|좀)*(?:크게)(?:해|키워|보여|봐|만들어)" + P + "$");
+        + "|" + LEAD + "(?:유튜브|영상|동영상|비디오)(?:화면)?(?:을|를|좀)*(?:크게)(?:해|키워|보여|봐|만들어)" + P + "$"
+        // The navigation's app back whole, its name said, the verb or not ("내비 전체 화면으로", 2026-12-11 13:14: 디시전 then no video found).
+        + "|" + LEAD + NAV_APP + "(?:화면)?(?:을|를|좀)*" + FULL_WORDS + "(?:으로|로)?(?:좀)?(?:해|해놔|키워|바꿔|만들어|보여|봐|켜|전환해|변경해|띄워|늘려)?" + P + "$");
     private static final Pattern UNFULL = Pattern.compile(LEAD + VIDEO + "(?:" + FULL_WORDS + "(?:을|를|좀|에서)*(?:꺼|끄자|나가|나와|해제해|해제|풀어|끝내|종료해|종료|취소해|취소)"
         + "|(?:원래|작은)화면(?:으로|로)(?:돌려|해|바꿔|돌아가|와))" + P + "$");
     /** The longest such command (flat letters, its ending too). */
@@ -771,6 +817,14 @@ public final class VoiceWords {
         // A settings screen of the phone named ("개발자 옵션 열어줘", "디스플레이 설정 들어가 줘"): opened (2026-12-08 21:50, ignored).
         String panel = settingsPage(words);
         if (!panel.isEmpty()) return of("do", "", "tool", "settings", "panel", panel);
+        // Two apps side by side ("트레이딩뷰와 네이버 지도를 화면 분할로 띄워 줘"; one: beside the app in front), each an installed app.
+        List<String> split = app == null ? List.of() : splitSaid(words);
+        if (!split.isEmpty()) {
+            org.json.JSONArray labels = new org.json.JSONArray();
+            for (String name : split) { String label = app.apply(name, playing); if (label == null || label.isBlank()) { labels = null; break; } labels.put(label); }
+            if (labels != null && (labels.length() == 1 || !labels.optString(0).equals(labels.optString(1))))
+                return of("do", "", "tool", "split_screen", "apps", labels);
+        }
         // A saved place to go to: at once, over music or another guidance too (준: "응하라고 하는게 흐름을 끊고 진행이 안돼": "집으로
         // 안내할까요? ‘응’ 하면 할게요" on a drive, where the navigation voice kept a lone 응 from being heard). Said wrongly, "길안내 꺼 줘".
         String to = placeSaid(words, places, playing);

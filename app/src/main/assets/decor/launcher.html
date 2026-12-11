@@ -2017,6 +2017,8 @@ window.boardRoutineHeard = (key, what) => { if (B) B.routine(key, what); };
 window.boardCare = kind => { if (B && B.care) B.care(kind); };
 window.boardLived = (kind, key, joy, why) => { if (B) B.lived(kind, key, joy, why); };
 window.boardNeeds = (needs, mood) => { if (B) B.needs(needs, mood); };
+// What 퍼레 looks like now (board.js noteLooks: what it wears or holds, the toys out, its play), for the brains to say what is true.
+window.boardLooks = looks => { if (B) B.looks(looks); };
 window.boardMemory = () => { if (B) B.settings("memory"); };
 // 퍼레's voice talk (held 퍼레): the app listens, answers and speaks in 퍼레's Typecast voice (BuddyVoice); seed: the typed talk
 // it goes on from (JSON [[role, text] …]), none when 퍼레 itself was held.

@@ -961,6 +961,8 @@ public final class HomeActivity extends Activity {
                 case "lived" -> { String kind = a.optString(0, ""), key = a.optString(1, ""), why = a.optString(3, ""); double joy = a.optDouble(2, 0); try { io.execute(() -> BuddyTalk.lived(HomeActivity.this, kind, key, joy, why)); } catch (RuntimeException ignored) {} }
                 // 퍼레's needs and mood from its life on the page (board.js NEEDS), for 상황판.
                 case "needs" -> { JSONObject needs; try { needs = new JSONObject(a.optString(0, "{}")); } catch (Exception bad) { needs = new JSONObject(); } String mood = a.optString(1, ""); JSONObject n = needs; try { io.execute(() -> BuddyBlackboard.buddy(HomeActivity.this, n, mood)); } catch (RuntimeException ignored) {} }
+                // What 퍼레 looks like on the page now (board.js noteLooks), for 상황판: the brains say only what is so.
+                case "looks" -> { JSONObject looks; try { looks = new JSONObject(a.optString(0, "{}")); } catch (Exception bad) { looks = null; } JSONObject l = looks; if (l != null) try { io.execute(() -> BuddyBlackboard.looks(HomeActivity.this, l)); } catch (RuntimeException ignored) {} }
                 case "care" -> { String kind = a.optString(0, ""); try { io.execute(() -> js("launcher.life(" + BuddyTalk.care(HomeActivity.this, kind) + ")")); } catch (RuntimeException ignored) {} }
                 case "home" -> { try { io.execute(() -> js("launcher.env(" + BuddyTalk.env(HomeActivity.this) + ")")); } catch (RuntimeException ignored) {} }
                 // 퍼레's routine suggestion: shown, or the choice tapped under it ("yes", "no"); a yes is said back in one line.

@@ -530,6 +530,7 @@ final class BuddyTalk {
         String acts = !full ? BuddyPrompt.ACTS_LITE : (Boolean.TRUE.equals(EVERY.get()) ? ACTS : BuddyPrompt.acts(BuddyTools.groups(question, BEFORE.get()))) + places(store);
         return BuddyPrompt.chatRules(persona(c), now, dev.jun.gyeot.core.BuddyChat.wantsLong(question)) + corrected(c, question) + acts
             + BuddyPrompt.CHAT_PHONE
+            + BuddyBlackboard.looksLine(c)
             + "휴대폰 상태: " + facts(c) + "\n" + songWords(c) + todayWords(c) + deliveryWords(c) + noticeWords(c) + dev.jun.gyeot.core.BuddyJobs.report(System.currentTimeMillis()) + BuddyBlackboard.words(c) + memoryWords(c, question, true, BuddyMeaning.CHAT_MS)
             + CHAT_EXTRA.get() + worldWords(c)
             + (about.isBlank() ? "" : "참고(비서 노트, 먼저 꺼내지 마):\n" + about);
@@ -601,8 +602,9 @@ final class BuddyTalk {
         // was said before, the turns found in every talk kept (BuddyTalks), as data for the answer.
         if (!DRY.get()) correctNow(c, question, lastAnswered(history));
         // 퍼레's own reactions picked by a Decisions model and done first, told to the AI as facts (BuddyReact).
-        BuddyReact.Done reacted = DRY.get() ? BuddyReact.Done.NONE : BuddyReact.now(c, store, question, lastAsked(history));
-        CHAT_EXTRA.set(talkWords(c, question) + reacted.line()); REACTED.set(reacted.any());
+        // The talk just before (퍼레's last line, then the user's): a bare "한번 써 봐" means the thing named there.
+        BuddyReact.Done reacted = DRY.get() ? BuddyReact.Done.NONE : BuddyReact.now(c, store, question, lastAnswered(history) + "\n" + lastAsked(history));
+        CHAT_EXTRA.set(talkWords(c, question) + reacted.line()); REACTED.set(reacted.any()); REACTED_DONE.set(reacted);
         try {
             String answer = BuddyReact.withoutDone(chatAnswered(c, store, question, history, conversation, cancel, current, dev.jun.gyeot.core.AnswerCheck.asks(question) ? null : onDelta, custom, qwen), reacted);
             // 상황판: the user's words (퍼레's question, if any, now answered), then 퍼레's (a new question waits) — after the answer
@@ -610,10 +612,12 @@ final class BuddyTalk {
             if (!DRY.get()) { BuddyBlackboard.heard(c, question); String words = answerWords(answer); if (!words.isEmpty()) BuddyBlackboard.said(c, words); }
             return answer;
         }
-        finally { CHAT_EXTRA.remove(); REACTED.remove(); }
+        finally { CHAT_EXTRA.remove(); REACTED.remove(); REACTED_DONE.remove(); }
     }
     /** 퍼레's own reactions were done before this written answer (BuddyReact): a promise of them is not asked again. */
     static final ThreadLocal<Boolean> REACTED = ThreadLocal.withInitial(() -> false);
+    /** Those reactions themselves, so the answer's words of the same kind are not done twice (BuddyReact.keepWord). */
+    static final ThreadLocal<BuddyReact.Done> REACTED_DONE = ThreadLocal.withInitial(() -> BuddyReact.Done.NONE);
     /** Words the chosen AI answers in 퍼레와 대화 (the rest is the quick brain's): they ask for thought, or for a long answer. */
     static boolean thoughtful(String question) {
         return dev.jun.gyeot.core.BuddyDeep.wants(question, BuddyTools.groups(question, "")) || dev.jun.gyeot.core.BuddyChat.wantsLong(question);
@@ -747,6 +751,8 @@ final class BuddyTalk {
         // voice talk's retry, BuddyTools.promised, for the written talk). Its answer stands only when it did a thing or stopped
         // promising; otherwise the first one is shown.
         // Or it asked back / said it can't, for a thing a tool does (BuddyChat.asksBack): asked once more, told not to ask.
+        // Said it did a thing of its own and wrote no line for it ("마녀 모자 썼어!", 12/11): done now, as said, not asked again.
+        if (!DRY.get() && act(said) == null && BuddyReact.keepWord(c, store, said, REACTED_DONE.get()).any()) REACTED.set(true);
         boolean asksBack = act(said) == null && dev.jun.gyeot.core.BuddyChat.asksBack(question, said);
         if (act(said) == null && (dev.jun.gyeot.core.BuddyChat.promised(said) && !Boolean.TRUE.equals(REACTED.get()) || asksBack)) {
             if (!current.getAsBoolean()) throw new java.util.concurrent.CancellationException();
@@ -1332,9 +1338,12 @@ final class BuddyTalk {
                     if (doIt != null && BuddyPrompt.wantsMore(text) && sentences.said().isEmpty())
                         text = askCustom(store, withAll + reacted.line(), input, null, VOICE_CUSTOM_MS, () -> true, words);
                     text = BuddyReact.withoutDone(text, reacted);
+                    // Said it did a thing of its own and wrote no line for it ("마녀 모자 썼어!", 12/11): done now, as said, not asked
+                    // again (the second round trip put the hat on after the next turn, "모자가 없는데" said in between).
+                    BuddyReact.Done kept = doIt == null || ask.dry() ? BuddyReact.Done.NONE : BuddyReact.keepWord(c, store, text, reacted);
                     // Said it would (or did) and wrote no 할일 line ("마녀 모자 눌러쓰고 주사위를 던졌어!", GPT-6-Luna 2026-12-07): asked
                     // once more, quietly, for the line alone (the voice already said its words).
-                    if (doIt != null && !reacted.any() && act(text) == null && BuddyTools.promised(said, text)) {
+                    if (doIt != null && !reacted.any() && !kept.any() && act(text) == null && BuddyTools.promised(said, text)) {
                         try {
                             String again = BuddyReact.withoutDone(askCustom(store, withAll + BuddyPrompt.DO_IT_NOW, input, null, VOICE_CUSTOM_MS, () -> true, null), reacted);
                             JSONObject a2 = act(again); if (a2 != null && !"more".equals(a2.optString("tool"))) text = text + "\n할일: " + a2;
@@ -1415,7 +1424,9 @@ final class BuddyTalk {
                 // It said it would do a thing but called no tool ("3분 타이머 시작할게!"): asked once more, a tool this time, all of
                 // them (퍼레's own too: the words may have been about it after all), or NOTHING when there was nothing to do ("내일
                 // 일정 뭐야" is a question). Only a retry that gave no answer is a miss.
-                if (doIt != null && a == null && BuddyTools.promised(said, t.text())) {
+                // Said it did a thing of its own ("마녀 모자 썼어!") and called no tool: done now as said (BuddyReact.keepWord).
+                boolean kept = doIt != null && a == null && !ask.dry() && BuddyReact.keepWord(c, store, t.text(), BuddyReact.Done.NONE).any();
+                if (doIt != null && a == null && !kept && BuddyTools.promised(said, t.text())) {
                     boolean none = false;
                     try {
                         JSONArray calls = GroqWork.stream(used[0], used[1], used[2], instructions + BuddyTools.rule(true) + places(store), messages, used[3], 0.2, BuddyTools.orNothing(), "required", 6_000, null, null).calls();
@@ -1468,7 +1479,7 @@ final class BuddyTalk {
         String note = "";
         if (!guest) try { String all = Briefing.profile(store); note = dev.jun.gyeot.core.BuddyMind.asksWork(said) ? all : dev.jun.gyeot.core.BuddyMind.everyday(all); } catch (RuntimeException ignored) {}
         String house = said.matches("(?s).*(배터리|충전|밥|음악|노래|와이파이|인터넷|데이터|절전|뜨거|방해|비행기 모드|무음).*") ? home(c) : "";
-        String context = "지금: " + when + "\n" + (house.isEmpty() ? "" : "휴대폰(너의 집): " + house + "\n") + lifeWords(c) + "\n" + songWords(c) + (voice == null || voice.isBlank() ? "" : voice.strip() + "\n")
+        String context = "지금: " + when + "\n" + (house.isEmpty() ? "" : "휴대폰(너의 집): " + house + "\n") + lifeWords(c) + "\n" + BuddyBlackboard.looksLine(c) + songWords(c) + (voice == null || voice.isBlank() ? "" : voice.strip() + "\n")
             + (guest ? "" : "휴대폰 상태(물을 때만 알려 줄 것): " + facts(c) + "\n" + todayWords(c) + deliveryWords(c) + noticeWords(c) + dev.jun.gyeot.core.BuddyJobs.report(now) + BuddyBlackboard.words(c) + memoryWords(c, said, true, BuddyMeaning.VOICE_MS)
                 + (note.isBlank() ? "" : "참고(비서 노트, 먼저 꺼내지 마):\n" + note + "\n")) + "\n";
         // The talk so far, its last lines each cut short: a long talk does not grow every request (Groq's free tier counts tokens a minute).

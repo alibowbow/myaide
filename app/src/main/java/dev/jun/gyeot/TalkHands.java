@@ -28,7 +28,7 @@ final class TalkHands {
 
     /** What is done here: quick and undone in a moment, nothing that sends, calls, pays or writes. */
     static final Set<String> TOOLS = Set.of("open_app", "close_app", "phone_key", "volume", "brightness", "torch", "rotation", "video_fullscreen",
-        "media", "phone_setting", "home_page", "open_url", "youtube_channel", "navigate_end", "browser_tab", "self_open", "tap", "screen_width");
+        "media", "phone_setting", "home_page", "open_url", "youtube_channel", "navigate_end", "browser_tab", "self_open", "tap", "screen_width", "split_screen");
 
     /** What was done: act (with "tool"), the line BuddyActs said, ok when it did it, by "말에서 바로" or the decision's name. */
     record Done(JSONObject act, String line, boolean ok, String by) {

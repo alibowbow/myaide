@@ -685,6 +685,51 @@ final class VoiceControlRegression {
         check(step != null && "down".equals(step.how()) && step.value() == 50, "a step: " + step);
     }
 
+    /** 2026-12-11 13:14: split screen said is done with no AI (one app beside the front one, or two), each name an installed app. */
+    private static void split1211() {
+        java.util.Map<String, String> apps = java.util.Map.of("트레이딩뷰", "TradingView", "네이버 지도", "네이버 지도", "네이버지도", "네이버 지도", "유튜브", "YouTube", "카톡", "카카오톡", "크롬", "Chrome");
+        java.util.function.BiFunction<String, Boolean, String> app = (n, exact) -> apps.get(n.strip());
+        for (Object[] w : new Object[][]{
+                {"트레이딩뷰를 화면 분할로 띄워 줄래? 트레이딩뷰 화면 분할로", List.of("TradingView")},
+                {"트레이딩뷰와 네이버 지도를 화면 분할로 띄워줄래?", List.of("TradingView", "네이버 지도")},
+                {"트레이딩뷰 화면 분할로", List.of("TradingView")},
+                {"유튜브랑 카톡 화면 분할해 줘", List.of("YouTube", "카카오톡")},
+                {"화면 분할로 유튜브랑 크롬 띄워 줘", List.of("YouTube", "Chrome")},
+                {"네이버지도하고 트레이딩뷰 나란히 띄워 줘", List.of("네이버 지도", "TradingView")},
+                {"카톡 분할 화면으로 열어 줘", List.of("카카오톡")},
+                {"유튜브, 크롬 반반으로 띄워 줘", List.of("YouTube", "Chrome")},
+                {"어 트레이딩뷰랑 유튜브 같이 화면 분할로 켜 줘", List.of("TradingView", "YouTube")}}) {
+            String words = (String) w[0];
+            VoiceWords.Local l = VoiceWords.local(words, false, false, false, List.of(), app);
+            check("do".equals(l.kind()) && "split_screen".equals(l.act().optString("tool")) && l.act().optJSONArray("apps").toList().equals(w[1]),
+                "split at once: " + words + " → " + l.act());
+        }
+        // No split: a question about it, no app named, an app not on the phone, the same app twice, words that only hold 분할.
+        for (String words : new String[]{"화면 분할 어떻게 해?", "화면 분할 방법 알려 줘", "화면 분할로 띄워 줘", "이거 화면 분할로 해 줘", "두 개 화면 분할로 띄워 줘",
+                "인스타그램 화면 분할로 띄워 줘", "유튜브랑 유튜브 화면 분할", "분할 납부 해 줘", "화면 분할 왜 안 돼", "트레이딩뷰 열어 줘"}) {
+            VoiceWords.Local l = VoiceWords.local(words, false, false, false, List.of(), app);
+            check(l.act() == null || !"split_screen".equals(l.act().optString("tool")), "no split: " + words + " → " + l.act());
+        }
+        // "내비 전체 화면으로" (no verb) is full screen at once, the navigation's app brought back whole (BuddyActs).
+        for (String words : new String[]{"내비 전체 화면으로", "네비 전체 화면으로 해 줘", "지도 전체화면으로 켜 줘", "길안내 화면 전체 화면으로", "네이버 지도 전체 화면으로 해 줘"}) {
+            String[] k = VoiceWords.key(words);
+            check(k != null && "video_fullscreen".equals(k[0]) && "true".equals(k[2]), "the navigation whole: " + words + " → " + (k == null ? null : String.join(",", k)));
+            check(dev.jun.gyeot.core.VideoScreen.meansNavigation(words), "the navigation named: " + words);
+        }
+        for (String words : new String[]{"전체 화면으로", "유튜브 전체 화면", "영상 전체 화면으로"})
+            check(VoiceWords.key(words) == null || !dev.jun.gyeot.core.VideoScreen.meansNavigation(words), "no navigation in: " + words);
+        check(!dev.jun.gyeot.core.VideoScreen.meansNavigation("유튜브 전체 화면으로 해 줘"), "a video is a video");
+        // A job whose end was never seen: said as that, never the check's note to the model.
+        String end = dev.jun.gyeot.core.PhoneTools.unconfirmed(3, "‘Split screen’ 못 눌렀어요. phone_screen으로 다시 읽어 주세요.");
+        check(end.startsWith("끝까지 됐는지 화면에서 확인하지 못했어요 · 3단계 함 · 안 된 것: ‘Split screen’ 못 눌렀어요") && !end.contains("phone_screen") && !end.contains("완료 근거"), end);
+        check("끝까지 됐는지 화면에서 확인하지 못했어요".equals(dev.jun.gyeot.core.PhoneTools.unconfirmed(0, "")), "no steps, no miss");
+        // Whisper reading the hint list back over music (13:13:49, twice): an echo, however long the sound.
+        String prompt = VoiceControl.whisperPrompt(List.of("TradingView", "사천집", "정남진물과학관", "외갓집", "모다아울렛"));
+        check(dev.jun.gyeot.core.VoiceHints.echo("사천집, 정남진물과학관, 외갓집, 모다아울렛", prompt, 20_000), "the list read back: " + prompt);
+        check(!dev.jun.gyeot.core.VoiceHints.echo("사천집으로 가자", prompt, 3_000), "a place said is no echo");
+        check(!dev.jun.gyeot.core.VoiceHints.echo("사천집, 그리고 회사", prompt, 3_000), "a list with words of its own is no echo");
+    }
+
     private static void shot1210() {
         for (String w : new String[]{"화면 캡처해 줘", "캡쳐해", "캡처 좀 해 줘", "지금 화면 캡처해 줘", "스크린샷 찍어 줘", "스샷 하나 찍어 줘", "캡처 떠 줘",
                 "화면 찍어 줘", "스크린샷 해 줄래?", "화면캡쳐 부탁해", "내 폰 화면 캡처해", "캡처하자", "얼른 캡처해 줘", "스크린 캡처 해 주세요"}) {
@@ -788,7 +833,7 @@ final class VoiceControlRegression {
         drive1202();
         review1202();
         drive1203();
-        drive1204(); neon1204(); brief1204(); ask1204(); record0129(); reach1204(); dial1205(); day1205(); quiet1205(); front1205(); noise1205(); reroute1205(); lp1206(); chart1206(); web1206(); hints1206(); scribe1626(); selfControl1207(); record1208(); talk1909(); width1909(); room1930(); record1932(); width2139(); log2139(); record0233(); screen1209(); hold0919(); shot1210(); width0616();
+        drive1204(); neon1204(); brief1204(); ask1204(); record0129(); reach1204(); dial1205(); day1205(); quiet1205(); front1205(); noise1205(); reroute1205(); lp1206(); chart1206(); web1206(); hints1206(); scribe1626(); selfControl1207(); record1208(); talk1909(); width1909(); room1930(); record1932(); width2139(); log2139(); record0233(); screen1209(); hold0919(); shot1210(); width0616(); split1211();
         System.out.println("Voice control regression checks passed: " + checked);
     }
 

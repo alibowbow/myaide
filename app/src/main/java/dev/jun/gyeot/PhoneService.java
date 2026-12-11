@@ -488,6 +488,20 @@ public final class PhoneService extends AccessibilityService {
     }
     /** Tests put their own here: the outcome of videoFullScreen for on (null: the phone's). */
     static java.util.function.Function<Boolean, String> videoScreens;
+    /** Tests put their own here: splitApps' outcome for {first, second} packages (null: the phone's taskbar). */
+    static java.util.function.Function<String[], String> splits;
+    /**
+     * Two apps side by side by voice (Taskbar.voiceSplit: first beside second, or second null: beside the app in front). done
+     * hears "" (split) or why not, once, on the main thread. Main thread.
+     */
+    static void splitApps(String first, String second, java.util.function.Consumer<String> done) {
+        if (splits != null) { done.accept(splits.apply(new String[]{first, second})); return; }
+        PhoneService s = instance; Taskbar bar = s == null ? null : s.taskbar;
+        if (s == null) { done.accept("접근성에서 ‘" + dev.jun.gyeot.core.Brand.NAME + " 폰 조작’을 켜 주면 할 수 있어요"); return; }
+        if (SecurityWatch.paused(s)) { done.accept("긴급 보호 중이라 화면을 나누지 않았어요"); return; }
+        if (bar == null) { done.accept("화면 나누기를 준비하지 못했어요"); return; }
+        bar.voiceSplit(first, second, done);
+    }
     /**
      * The video in front put in full screen (on) or out of it (core/VideoScreen; 2026-12-03 기록: "유튜브 화면 전체 크기로 해 줘"
      * was held in landscape twice). In the app window in front: its own full-screen button, pressed (the views marked unimportant
@@ -521,7 +535,7 @@ public final class PhoneService extends AccessibilityService {
                 case 0 -> {
                     if (on == full) { finish.accept(dev.jun.gyeot.core.VideoScreen.ALREADY); return; }
                     if (button != null && s.press(button)) { step[0] = 2; main.postDelayed(tick[0], 900); return; }
-                    if (v.picture == null) { finish.accept("앞 화면에서 영상을 못 찾았어요 · 보인 글자: " + v.seen()); return; }
+                    if (v.picture == null) { finish.accept(dev.jun.gyeot.core.VideoScreen.NO_VIDEO + " · 보인 글자: " + v.seen()); return; }
                     float[] at = dev.jun.gyeot.core.VideoScreen.showSpot(v.picture.left, v.picture.top, v.picture.right, v.picture.bottom);
                     s.tapFree(at[0], at[1]);
                     step[0] = 1; main.postDelayed(tick[0], 650);

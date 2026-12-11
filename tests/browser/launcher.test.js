@@ -1287,6 +1287,35 @@ async function open(browser, at, bridge, pages, scale, config) {
 
   // More to play (준: "퍼레에게 놀거리들을 더 많이 제공해줘 다양한 소품들도 갖춰주고").
   const more = await open(browser, '2026-11-26T15:00:00+09:00');
+  // 준, 2026-12-11: "모자를 안썼는데.썼다그러네" — the brain could not know what 퍼레 had on. The page now tells the app (boardLooks).
+  await check('what 퍼레 looks like is told to the app: its hat, the toys out, its play; once per change', async () => {
+    const seen = await open(browser, '2026-12-11T13:07:00+09:00', true);
+    const p = seen.page;
+    const looks = async () => p.evaluate(() => window._calls.filter(c => c[0] === 'looks').map(c => JSON.parse(JSON.parse(c[1])[0])));
+    for (let i = 0; i < 8; i++) await p.clock.runFor(500);
+    let all = await looks();
+    assert(all.length >= 1, 'told once the board is up');
+    let last = all[all.length - 1];
+    assert(last.toys.includes('tree'), 'December: the tree out: ' + JSON.stringify(last));
+    assert(!last.wear.includes('witch'), 'no witch hat yet: ' + JSON.stringify(last));
+    await p.evaluate(() => launcher.self({wear: ['witch']})); await p.clock.runFor(200);
+    all = await looks(); last = all[all.length - 1];
+    assert.deepStrictEqual(last.wear, ['witch'], 'the hat, at once: ' + JSON.stringify(last));
+    const count = all.length;
+    for (let i = 0; i < 6; i++) await p.clock.runFor(500);
+    assert.strictEqual((await looks()).length, count, 'nothing changed: not told again');
+    await p.evaluate(() => launcher.self({play: 'painting'})); for (let i = 0; i < 4; i++) await p.clock.runFor(500);
+    all = await looks(); last = all[all.length - 1];
+    assert(last.play === 'painting' && last.wear.includes('witch') && last.wear.includes('brush'), 'in its play, the hat kept and the brush in hand: ' + JSON.stringify(last));
+    for (let i = 0; i < 40 && (await looks()).slice(-1)[0].play; i++) await p.clock.runFor(500);
+    last = (await looks()).slice(-1)[0];
+    assert(last.play === '' && last.wear.includes('witch') && !last.wear.includes('brush'), 'the play over: ' + JSON.stringify(last));
+    await p.evaluate(() => launcher.self({wear: []})); await p.clock.runFor(200);
+    assert.deepStrictEqual((await looks()).slice(-1)[0].wear.filter(w => w === 'witch'), [], 'taken off');
+    assert.deepStrictEqual(seen.errors, []);
+    await seen.ctx.close();
+  });
+
   await check('the toys that came later: each comes out on the floor; 윷 lands on 도~모; the pins stand on the free floor and fall; 농구 scores; one panel at a time (틱택토, 짝 맞추기, 그림판); the pot grows with time; each new play runs, dressed for it', async () => {
     const p = more.page;
     await p.evaluate(() => document.querySelector('.bubble').classList.remove('on', 'asking'));

@@ -163,7 +163,8 @@ final class BuddyActs {
                 case "navigate" -> { return navigate(context, act, overlay); }
                 case "navigate_end" -> { return endNavigation(context, overlay); }
                 case "phone_key" -> { return phoneKey(context, act.optString("key").strip().toLowerCase(Locale.ROOT), overlay); }
-                case "video_fullscreen" -> { return videoFullScreen(context, act.optBoolean("on", true)); }
+                case "video_fullscreen" -> { return videoFullScreen(context, act.optBoolean("on", true), overlay); }
+                case "split_screen" -> { return splitScreen(context, act); }
                 case "screen_width" -> { return screenWidth(context, act); }
                 case "play" -> { return play(context, act, overlay); }
                 case "lp_song" -> {
@@ -796,7 +797,42 @@ final class BuddyActs {
         if (!r.seen()) return said(dev.jun.gyeot.core.SmallestWidth.unseen(r.before(), r.after()));
         return said(dev.jun.gyeot.core.SmallestWidth.line(ask, r.before(), r.after(), stock));
     }
-    private static BuddyVoice.Outcome videoFullScreen(Context context, boolean on) {
+    /**
+     * Two apps side by side (화면 분할), said by name (VoiceWords.splitSaid: apps, their labels; one: beside the app in front):
+     * the phone's own split as the taskbar opens it (PhoneService.splitApps → Taskbar.voiceSplit), said once it split or why not.
+     */
+    private static BuddyVoice.Outcome splitScreen(Context context, JSONObject act) {
+        org.json.JSONArray apps = act.optJSONArray("apps");
+        if (apps == null || apps.length() == 0 || apps.length() > 2) return fail("나란히 띄울 앱을 말해 줘.", "");
+        java.util.List<String> pkgs = new java.util.ArrayList<>(), names = new java.util.ArrayList<>();
+        for (int i = 0; i < apps.length(); i++) {
+            String label = apps.optString(i).strip();
+            LauncherActivityInfo info = findApp(context, label);
+            if (info == null) return fail("'" + label + "' 앱은 이 휴대폰에서 못 찾았어.", "store:" + label);
+            pkgs.add(info.getComponentName().getPackageName()); names.add(String.valueOf(info.getLabel()));
+        }
+        if (!PhoneService.connected() && PhoneService.splits == null)
+            return fail("화면 나누기는 접근성에서 ‘" + dev.jun.gyeot.core.Brand.NAME + " 폰 조작’을 켜 주면 바로 할게.", "accessibility");
+        String[] outcome = {null};
+        java.util.concurrent.CountDownLatch done = new java.util.concurrent.CountDownLatch(1);
+        Runnable go = () -> PhoneService.splitApps(pkgs.get(0), pkgs.size() > 1 ? pkgs.get(1) : null, why -> { if (outcome[0] == null) { outcome[0] = why; done.countDown(); } });
+        String both = String.join(" · ", names);
+        // On the main thread its steps could not run while this waits: started, and said as begun.
+        if (android.os.Looper.myLooper() == android.os.Looper.getMainLooper()) { go.run(); return said(both + " 화면 나눌게."); }
+        new android.os.Handler(android.os.Looper.getMainLooper()).post(go);
+        try { done.await(20, java.util.concurrent.TimeUnit.SECONDS); } catch (InterruptedException stopped) { Thread.currentThread().interrupt(); }
+        String why = outcome[0];
+        AppStore store = ((GyeotApp) context.getApplicationContext()).store();
+        if (why == null) { store.phoneLog("  · 퍼레 · 화면 나누기 · " + both + " · 20초 안에 끝나지 않음"); return fail("화면 나누기가 끝나지 않았어.", ""); }
+        if (why.isEmpty()) return said(names.size() > 1 ? both + " 나란히 띄웠어." : names.get(0) + " 옆에 띄웠어.");
+        store.phoneLog("  · 퍼레 · 화면 나누기 못 함 · " + both + " · " + why);
+        return fail(why + ". 최근 앱(|||)에서 앱 아이콘을 누르면 ‘분할 화면으로 열기’가 있어.", why.startsWith("접근성") ? "accessibility" : "");
+    }
+    private static BuddyVoice.Outcome videoFullScreen(Context context, boolean on, boolean overlay) {
+        // "내비 전체 화면으로" (2026-12-11 13:14: from the home screen, "앞 화면에서 영상을 못 찾았어요"): the guidance's app, or the app
+        // in a small window, comes back whole; a video in front is the video's full screen as before.
+        String heard = HEARD.get();
+        if (on && dev.jun.gyeot.core.VideoScreen.meansNavigation(heard)) { BuddyVoice.Outcome whole = bringWhole(context, heard, overlay); if (whole != null) return whole; }
         if (!PhoneService.connected() && PhoneService.videoScreens == null)
             return fail("영상 전체 화면은 접근성에서 ‘" + dev.jun.gyeot.core.Brand.NAME + " 폰 조작’을 켜 주면 바로 할게.", "accessibility");
         String[] outcome = {null};
@@ -811,9 +847,49 @@ final class BuddyActs {
         if (why == null) { store.phoneLog("  · 퍼레 · 영상 전체 화면 " + (on ? "켜기" : "끄기") + " · 6초 안에 끝나지 않음"); return fail("영상 화면이 바뀌지 않았어.", ""); }
         if (why.isEmpty()) return said(on ? "영상 전체 화면으로 했어." : "전체 화면에서 나왔어.");
         if (dev.jun.gyeot.core.VideoScreen.ALREADY.equals(why)) return said(on ? "이미 전체 화면이야." : "지금 전체 화면이 아니야.");
+        if (on && why.startsWith(dev.jun.gyeot.core.VideoScreen.NO_VIDEO)) {
+            // No video in front: the app in a small window (picture-in-picture), or the guidance's, brought back whole.
+            BuddyVoice.Outcome whole = bringWhole(context, heard, overlay);
+            if (whole != null) return whole;
+        }
         store.phoneLog("  · 퍼레 · 영상 전체 화면 " + (on ? "켜기" : "끄기") + " 못 함 · " + why);
         int cut = why.indexOf(" · 보인 글자");
         return fail(cut > 0 ? why.substring(0, cut) : why, why.startsWith("접근성") ? "accessibility" : "");
+    }
+    /** Tests put their own here: the app a small window (picture-in-picture) shows now ("" none; null: the phone's). */
+    static java.util.function.Supplier<String> pipApp;
+    /**
+     * An app brought back to the whole screen: the one in a small window (picture-in-picture: its launch brings its task back
+     * whole), else, when the words named the navigation (내비 · 네비 · 길안내 · 지도) and one guides, that app. null: neither
+     * (the caller says what it saw). Seen done when the window is gone or the app is in front. Off the main thread.
+     */
+    private static BuddyVoice.Outcome bringWhole(Context context, String heard, boolean overlay) {
+        String pkg = pipApp != null ? pipApp.get() : null;
+        if (pkg == null) { PhoneService.Pip pip = PhoneService.pip(); pkg = pip == null ? "" : pip.pkg(); }
+        boolean small = !pkg.isEmpty();
+        if (!small && dev.jun.gyeot.core.VideoScreen.meansNavigation(heard)) {
+            dev.jun.gyeot.core.Driving.State state = dev.jun.gyeot.core.Driving.of(NoticeListener.navigation(), false);
+            if (state.navigating()) pkg = state.navPkg();
+        }
+        if (pkg.isEmpty()) return null;
+        Intent launch = context.getPackageManager().getLaunchIntentForPackage(pkg);
+        AppStore store = ((GyeotApp) context.getApplicationContext()).store();
+        String label = pkg;
+        try { android.content.pm.PackageManager pm = context.getPackageManager(); label = String.valueOf(pm.getApplicationLabel(pm.getApplicationInfo(pkg, 0))); }
+        catch (Exception unknown) { label = small ? "작은 창의 앱" : dev.jun.gyeot.core.Driving.label(pkg); }
+        if (launch == null) return fail(label + " 앱을 앞으로 띄우지 못했어.", "");
+        String route = DeviceActionRunner.start(context, launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_REORDER_TO_FRONT), overlay);
+        if (!DeviceActionRunner.started(route)) return started(context, route, "", true);
+        long until = android.os.SystemClock.uptimeMillis() + 2_500;
+        boolean whole = false;
+        while (android.os.SystemClock.uptimeMillis() < until) {
+            boolean pipGone = !small || (pipApp != null ? pipApp.get().isEmpty() : PhoneService.pip() == null);
+            if (pipGone && (pkg.equals(PhoneService.frontApp()) || pipApp != null)) { whole = true; break; }
+            try { Thread.sleep(150); } catch (InterruptedException stopped) { Thread.currentThread().interrupt(); break; }
+        }
+        store.phoneLog("  · 퍼레 · 전체 화면 · " + label + (small ? " 작은 창" : " 길안내") + "을 앞으로 · " + (whole ? "됨" : "확인 못 함"));
+        if (!whole) return fail(label + " 화면을 크게 띄웠는데 전체 화면이 됐는지 확인하지 못했어.", "");
+        return said(label + " 전체 화면으로 띄웠어.");
     }
     /** How the navigation apps word the button that ends guidance, and the one that confirms it (its whole words: PressLabels.whole). */
     static final java.util.List<String> NAV_END = java.util.List.of("안내종료", "안내 종료", "길안내 종료", "경로 안내 종료", "경로안내 종료", "안내 끝내기", "종료"),

@@ -392,6 +392,44 @@ public class TaskbarTests {
         }
     }
 
+    /**
+     * 음성조작's split (2026-12-11 13:14: "트레이딩뷰와 네이버 지도를 화면 분할로 띄워줄래?" was a phone job that tapped for 42 s):
+     * the bar's own steps, said back. One app: beside the app in front. Two with one in front: the other beside it. One app
+     * that is the one in front, with no other used: why not.
+     */
+    @Test @Config(qualifiers="w825dp-h960dp-360dpi") public void aSplitSaidOpensBesideTheAppInFront() throws Exception {
+        try (Phone phone = new Phone(true)) {
+            List<String> said = new ArrayList<>();
+            phone.bar.voiceSplit(KAKAO, null, said::add);
+            Intent started = shadowOf(phone.app).getNextStartedActivity();
+            assertNotNull("KakaoTalk started", started);
+            assertEquals(new ComponentName(KAKAO, KAKAO + ".Main"), started.getComponent());
+            assertTrue("beside Chrome in front", (started.getFlags() & Intent.FLAG_ACTIVITY_LAUNCH_ADJACENT) != 0);
+            phone.windows(phone.split("카카오톡")); phone.bar.windowsChanged(cameUp(KAKAO, KAKAO + ".Main", 4));
+            idle(); step(600); idle();
+            assertEquals("split, said once", List.of(""), said);
+            String log = phone.store.phoneLogText();
+            assertTrue(log, log.contains("화면 나누기 · 카카오톡 · 음성조작 · 길: adjacent(홈에서) · 나뉨"));
+
+            // Two apps, Chrome (the second) in front: KakaoTalk opens beside it.
+            phone.windows(phone.normal()); phone.bar.windowsChanged(cameUp(CHROME, CHROME + ".Main", 3)); idle();
+            said.clear(); while (shadowOf(phone.app).getNextStartedActivity() != null) { /* drained */ }
+            phone.bar.voiceSplit(KAKAO, CHROME, said::add);
+            started = shadowOf(phone.app).getNextStartedActivity();
+            assertNotNull(started);
+            assertEquals("the one not in front opens beside", new ComponentName(KAKAO, KAKAO + ".Main"), started.getComponent());
+            phone.windows(phone.split("카카오톡")); phone.bar.windowsChanged(cameUp(KAKAO, KAKAO + ".Main", 4));
+            idle(); step(600); idle();
+            assertEquals(List.of(""), said);
+        }
+        try (Phone phone = new Phone(true)) {
+            List<String> said = new ArrayList<>();
+            phone.bar.voiceSplit(CHROME, null, said::add);
+            assertEquals("no other app to put it beside", List.of("옆에 둘 앱이 없어요 · 두 앱을 같이 말해 주세요"), said);
+            assertNull("nothing started", shadowOf(phone.app).getNextStartedActivity());
+        }
+    }
+
     @Test @Config(qualifiers="w825dp-h960dp-360dpi") public void aColdStartWithNoReadableWindowStillCountsAsSplit() throws Exception {
         try (Phone phone = new Phone(true)) {
             phone.splitKakao();

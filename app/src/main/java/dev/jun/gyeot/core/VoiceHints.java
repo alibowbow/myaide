@@ -108,6 +108,17 @@ public final class VoiceHints {
     /** Whisper wrote its prompt back: words all inside the prompt, from a clip shorter than ECHO_MS. */
     public static boolean echo(String heard, String prompt, long ms) {
         String h = VoiceTurns.bare(heard), p = VoiceTurns.bare(prompt);
-        return ms < ECHO_MS && !h.isEmpty() && p.contains(h);
+        return !h.isEmpty() && (ms < ECHO_MS && p.contains(h) || listed(heard, p));
+    }
+    /**
+     * The prompt's own list read back, however long the sound (2026-12-11 13:13: over a song Whisper wrote "사천집, 정남진물과학관,
+     * 외갓집, 모다아울렛", the places it was told, twice): two or more pieces between commas, each one of the prompt's words.
+     */
+    static boolean listed(String heard, String barePrompt) {
+        if (heard == null || barePrompt == null || barePrompt.isEmpty()) return false;
+        String[] pieces = heard.split("[,，、]");
+        if (pieces.length < 2) return false;
+        for (String piece : pieces) { String b = VoiceTurns.bare(piece); if (b.isEmpty() || !barePrompt.contains(b)) return false; }
+        return true;
     }
 }

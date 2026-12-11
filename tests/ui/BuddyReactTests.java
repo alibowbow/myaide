@@ -181,4 +181,83 @@ public class BuddyReactTests {
         assertEquals(2, rules.size()); assertTrue(rules.get(1).contains(BuddyPrompt.DO_IT_NOW));
         assertEquals(1, done.size()); assertEquals("search", done.get(0).optString("tool"));
     }
+
+    private static String hat(Map<String, JSONObject> acts) {
+        JSONObject a = acts.get("wear"); return a == null ? null : a.optJSONArray("items").optString(0);
+    }
+
+    /**
+     * 12/11 13:09 (준: "모자를 안썼는데.썼다그러네"): after "…지금 마녀 모자 쓰고 트리 구경 중이야." and "마녀 모자 없는데.", the bare
+     * "한번 써봐 봐." put on nothing (no name in it, and the decision took the hat 퍼레 claimed as worn). It means the hat named
+     * just before; the decision is told what 퍼레 really wears.
+     */
+    @Test public void aBareOrderMeansTheThingNamedJustBefore() {
+        Random r = new Random(3);
+        String before = "앗, 그건 내가 쓴다고 했지! 지금 마녀 모자 쓰고 트리 구경 중이야.\n마녀 모자 없는데.";
+        for (String said : List.of("한번 써봐 봐.", "한번 써 봐 봐. 모자가 없는데.", "그거 써 줘", "모자 써 봐!", "얼른 써 봐"))
+            assertEquals(said, "마녀 모자", hat(BuddyReact.local(said, before, r)));
+        for (String said : List.of("편지 써 봐", "모자 쓰지 마", "일기 써 줘", "이름 써 봐"))
+            assertNull(said, hat(BuddyReact.local(said, before, r)));
+        assertNull("two named: not a guess", hat(BuddyReact.local("그거 써 봐", "고양이 귀랑 마녀 모자 중에 뭐 쓸까?", r)));
+        assertNull("nothing named", hat(BuddyReact.local("써 봐", "", r)));
+        assertEquals("트리", BuddyReact.local("그거 꺼내 봐", "크리스마스 트리 꺼내 볼까?", r).get("toy").optString("toy"));
+        assertNull("the die is the app's to roll", BuddyReact.local("그거 꺼내 봐", "주사위 꺼내 볼까?", r).get("toy"));
+        // The decision is told what 퍼레 really wears, and that its own words are no proof.
+        String input = BuddyReact.request("한번 써봐 봐.", before, List.of()).optJSONArray("input").optJSONObject(0).optString("text");
+        assertTrue(input, input.contains("nothing (plain)") && input.contains("not proof") && input.contains("마녀 모자 쓰고 트리 구경 중이야"));
+        assertTrue(BuddyReact.request("한번 써봐 봐.", before, List.of("고양이 귀")).optJSONArray("input").optJSONObject(0).optString("text").contains("shows it: 고양이 귀"));
+        assertFalse("not known: not said", BuddyReact.request("한번 써봐 봐.", before).optJSONArray("input").optJSONObject(0).optString("text").contains("really wears"));
+    }
+
+    /** What the AI says it did with itself is read as done (and only that: not a wish, an offer, the imagined or the denied). */
+    @Test public void whatTheAiSaysItDidIsReadAsDone() {
+        for (String said : List.of("마녀 모자 썼어! 챙이 삐뚤어져서 한쪽 눈을 가리네, 이거 모자한테 조종당하는 거 아냐?",
+                "마녀 모자 쓰고 트리 구경하고 있었어. 트리 불빛이 반짝이면 괜히 더 오래 보고 싶어져!",
+                "앗, 그건 내가 쓴다고 했지! 지금 마녀 모자 쓰고 트리 구경 중이야.", "짜잔, 마녀 모자 눌러 썼어!", "마녀 모자 써 볼게!"))
+            assertEquals(said, "마녀 모자", hat(BuddyReact.claimed(said, List.of())));
+        for (String said : List.of("요즘은 마녀 모자를 쓰고 트리 구경하는 게 제일 좋아!",
+                "앗, 모자가 없다는 말이었구나! 내가 멋대로 썼다고 했네. 지금은 그냥 상상 속에서만 써 볼게.",
+                "마녀 모자 써 볼까?", "마녀 모자는 안 썼어.", "고양이 귀 쓰면 귀엽겠다!", "너도 마녀 모자 썼구나!", "마녀 모자 쓰고 싶다~", "오늘 기사 썼어."))
+            assertNull(said, hat(BuddyReact.claimed(said, List.of())));
+        assertNull("worn already", hat(BuddyReact.claimed("마녀 모자 썼어!", List.of("witch"))));
+        assertEquals("not known: done", "마녀 모자", hat(BuddyReact.claimed("마녀 모자 썼어!", null)));
+        assertEquals("공", BuddyReact.claimed("축구공 꺼냈어! 같이 놀자", List.of()).get("toy").optString("toy"));
+        assertTrue("the die is not read", BuddyReact.claimed("주사위 굴렸어! 3 나왔다", List.of()).isEmpty());
+    }
+
+    /**
+     * The voice talk as on 12/11: GPT says "마녀 모자 썼어!" with no line; the hat goes on as it says so, not after asking again
+     * (that round trip put it on after the next turn). And the bare "한번 써봐 봐." puts it on before GPT answers.
+     */
+    @Test public void aHatSaidIsPutOnAtOnceAndABareOrderBeforeTheAnswer() throws Exception {
+        GyeotApp app = (GyeotApp) RuntimeEnvironment.getApplication();
+        AppStore store = app.store();
+        BuddyEarTests.connectGpt(store);
+        org.robolectric.util.ReflectionHelpers.setField(store.grok, "accountId", "acct");
+        ScopedModels.buddy(store).preset(WorkBook.CHATGPT, "gpt-6.1-sol", "low");
+        app.getSharedPreferences("buddyTalk", android.content.Context.MODE_PRIVATE).edit().putString("dreamt", java.time.LocalDate.now().toString()).commit();
+        BuddyReact.deciders = s -> null;
+        List<String> rules = new CopyOnWriteArrayList<>(), inputs = new CopyOnWriteArrayList<>();
+        BuddyTalk.customAsk = (st, by, instructions, input, cancel, onText) -> { rules.add(instructions); inputs.add(input); return "마녀 모자 쓰고 트리 구경하고 있었어. 트리 불빛이 반짝이면 괜히 더 오래 보고 싶어져!"; };
+        // What the home screen says 퍼레 looks like: plain, the tree out.
+        BuddyBlackboard.looks(app, new JSONObject().put("wear", new JSONArray()).put("toys", new JSONArray().put("tree")).put("play", ""));
+        List<JSONObject> done = new CopyOnWriteArrayList<>();
+        AtomicReference<String> said = new AtomicReference<>();
+        BuddyTalk.reply(app, new BuddyTalk.Ask("지금 뭐 하고 있어?", List.of(), false, done::add, p -> {}, said::set, why -> said.set("실패: " + why), false, ""));
+        settle(() -> said.get() != null);
+        assertTrue(inputs.get(0), inputs.get(0).contains("퍼레(너)의 지금 모습") && inputs.get(0).contains("입거나 든 것 없음(기본 모습)") && inputs.get(0).contains("꺼내 둔 장난감 트리"));
+        assertEquals("asked once, not again for a line", 1, rules.size());
+        assertEquals("the hat put on as said", 1, ran.size());
+        assertEquals("마녀 모자", ran.get(0).optJSONArray("items").optString(0));
+
+        // The bare order after the hat was named: on before GPT answers, and GPT is told so.
+        ran.clear(); rules.clear(); said.set(null);
+        BuddyTalk.customAsk = (st, by, instructions, input, cancel, onText) -> { rules.add(instructions); return "짠, 썼어! 어때?"; };
+        List<String[]> turns = List.of(new String[]{"user", "마녀 모자 없는데."}, new String[]{"assistant", "앗, 그건 내가 쓴다고 했지! 지금 마녀 모자 쓰고 트리 구경 중이야."});
+        BuddyTalk.reply(app, new BuddyTalk.Ask("한번 써봐 봐.", turns, false, done::add, p -> {}, said::set, why -> said.set("실패: " + why), false, ""));
+        settle(() -> said.get() != null);
+        assertEquals(1, ran.size()); assertEquals("마녀 모자", ran.get(0).optJSONArray("items").optString(0));
+        assertTrue(rules.get(0), rules.get(0).contains("방금 앱이 퍼레(너)에게 한 일") && rules.get(0).contains("입은 것: 마녀 모자"));
+        assertEquals(1, rules.size());
+    }
 }
