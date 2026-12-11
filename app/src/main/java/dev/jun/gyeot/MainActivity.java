@@ -5781,6 +5781,29 @@ public final class MainActivity extends Activity {
      * the log scrolls; its actions stay above 닫기. 새로 보기, 지우기 and 되돌리기 redraw the sheet in place; closing it
      * redraws the settings page under it, so its row shows the new count.
      */
+    private void keyTraceSheet() {
+        Ui.Sheet sheet = ui.selectionSheet("자판 터치 기록", "앱 메모리에만 · 최근 600줄 · 앱이 닫히면 사라져요");
+        LinearLayout tools = ui.column(); sheet.footer.addView(tools, 0, new LinearLayout.LayoutParams(-1, -2));
+        Runnable[] fill = {null};
+        fill[0] = () -> {
+            sheet.body.removeAllViews(); tools.removeAllViews();
+            String log = KeyboardSettings.TRACE.text().trim();
+            LinearLayout card = ui.card();
+            TextView logText = ui.text(log.isEmpty() ? "아직 기록이 없어요. 터치 기록을 켜고 들퍼레 자판으로 쳐 보면 여기에 손가락마다 남아요." : log, 12, 400, log.isEmpty() ? MUTED : TEXT);
+            logText.setTypeface(android.graphics.Typeface.MONOSPACE); logText.setTextIsSelectable(true); card.addView(logText);
+            sheet.body.addView(card);
+            if (!log.isEmpty()) {
+                tools.addView(ui.actions(ui.chip("전체 복사 · " + KeyboardSettings.TRACE.size() + "줄", () -> copy(log)), ui.chip("새로 보기", fill[0]),
+                    ui.chip("지우기", () -> { KeyboardSettings.TRACE.clear(); fill[0].run(); })));
+                // 최신 줄부터 보이게 맨 아래로.
+                sheet.scroll.post(() -> sheet.scroll.fullScroll(android.view.View.FOCUS_DOWN));
+            }
+        };
+        fill[0].run();
+        sheet.primary.setText("닫기");
+        sheet.setOnDismissListener(d -> { if (!isDestroyed() && tab == 2) showTab(2); });
+        sheet.show();
+    }
     private void phoneLogSheet() {
         Ui.Sheet sheet = ui.selectionSheet("최근 폰 조작 기록", "음성·호출어 기록도 함께 남아요 · 앱을 끄면 지워져요");
         LinearLayout tools = ui.column(); sheet.footer.addView(tools, 0, new LinearLayout.LayoutParams(-1, -2));
@@ -6261,12 +6284,8 @@ public final class MainActivity extends Activity {
         add(ui.sectionHeader("터치 기록"), 0);
         LinearLayout traced = ui.group();
         ui.addRow(traced, ui.switchRow("터치 기록", "닿은 키·자리, 동시에 누른 손가락, 들어간 글자 · 30분 동안", KeyboardSettings.tracing(), on -> KeyboardSettings.setTracing(on)), false);
-        LinearLayout copyTrace = ui.listRow(0, 0, "기록 복사", traceLine(), ui.chevron(), () -> {
-            String text = KeyboardSettings.TRACE.text();
-            if (text.isEmpty()) { android.widget.Toast.makeText(this, "아직 기록이 없어요", android.widget.Toast.LENGTH_SHORT).show(); return; }
-            getSystemService(ClipboardManager.class).setPrimaryClip(ClipData.newPlainText("들퍼레 자판 터치 기록", text));
-            android.widget.Toast.makeText(this, "터치 기록 " + KeyboardSettings.TRACE.size() + "줄을 복사했어요", android.widget.Toast.LENGTH_SHORT).show();
-        });
+        // 복사만이 아니라 앱 안에서 읽는다(준: "기록복사만 되게 하지말고 열람도 가능하게"): 시트에서 보고, 복사·새로 보기·지우기.
+        LinearLayout copyTrace = ui.listRow(0, 0, "기록 보기", traceLine(), ui.chevron(), this::keyTraceSheet);
         ui.addRow(traced, copyTrace, false);
         ui.addRow(traced, ui.dangerRow("기록 지우기", "메모리에 있는 기록을 지워요", () -> { KeyboardSettings.TRACE.clear(); showTab(2); }), false);
         add(traced, 0);
