@@ -6228,6 +6228,14 @@ public final class MainActivity extends Activity {
             i -> KeyboardSettings.setDead(this, i)), false);
         ui.addRow(look, ui.switchRow("누를 때 진동", "키마다 짧게", KeyboardSettings.haptic(this), on -> KeyboardSettings.setHaptic(this, on)), false);
         add(look, 0);
+        add(ui.sectionHeader("클립보드"), 0);
+        LinearLayout clips = ui.group();
+        ui.addRow(clips, ui.choiceRow("클립보드 남기는 시간", "클립보드 남기는 시간", "복사한 글만 · 📌 고정한 글은 지울 때까지 · 비밀번호처럼 숨긴 복사는 남기지 않아요",
+            dev.jun.gyeot.core.ClipHistory.KEEP_LABELS, KeyboardSettings.clipKeepIndex(this), i -> KeyboardSettings.setClipKeep(this, i)), false);
+        ui.addRow(clips, ui.dangerRow("클립보드 모두 지우기", "고정한 글까지", () -> Ui.dialog(this).setTitle("클립보드를 모두 지울까요?").setMessage("고정한 글까지 지워요.").setNegativeButton("취소", null)
+            .setPositiveButton("지우기", (d, w) -> { JunKeyboard.CLIPS.clearAll(); java.io.File file = JunKeyboard.clipFile(getApplicationContext()); new Thread(file::delete, "keyboard-clips-clear").start();
+                android.widget.Toast.makeText(this, "클립보드를 지웠어요", android.widget.Toast.LENGTH_SHORT).show(); }).show()), false);
+        add(clips, 0);
         add(ui.sectionHeader("써 보기"), 0);
         LinearLayout tryIt = ui.card();
         tryIt.addView(ui.input("여기에 쳐 보세요", 3, 400));

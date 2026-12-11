@@ -39,19 +39,27 @@ public final class JunKeyboard extends InputMethodService implements KeyboardVie
     private int selStart = -1, selEnd = -1;
     private String app = "";
 
-    /** 복사한 글(메모리에만, 자판이 고른 입력기로 사는 동안). */
+    /** 복사한 글(글만). 설정의 '클립보드 남기는 시간'만큼 백업에 안 들어가는 폴더의 파일에도(저장 안 함이면 메모리에만). */
     static final ClipHistory CLIPS = new ClipHistory();
+    /** 클립 파일 읽고 쓰기는 이 한 줄에서만(메인 스레드 밖). */
+    private static final java.util.concurrent.ExecutorService CLIP_DISK = java.util.concurrent.Executors.newSingleThreadExecutor(r -> { Thread t = new Thread(r, "keyboard-clips"); t.setDaemon(true); return t; });
+    private static volatile boolean clipsLoaded;
+    private final android.os.Handler main = new android.os.Handler(android.os.Looper.getMainLooper());
+    private final Runnable saveClips = this::saveClips;
+    static java.io.File clipFile(android.content.Context c) { return new java.io.File(c.getNoBackupFilesDir(), "keyboard-clips.txt"); }
     private ClipboardManager clipboard;
     private final ClipboardManager.OnPrimaryClipChangedListener copied = () -> { try { takeClip(); } catch (RuntimeException e) { KeyboardView.survived(this, "클립보드", e); } };
 
     @Override public void onCreate() {
         super.onCreate();
         clipboard = getSystemService(ClipboardManager.class);
-        if (clipboard != null) { clipboard.addPrimaryClipChangedListener(copied); takeClip(); }
+        if (clipboard != null) clipboard.addPrimaryClipChangedListener(copied);
+        loadClips();
     }
 
     @Override public void onDestroy() {
         if (clipboard != null) clipboard.removePrimaryClipChangedListener(copied);
+        main.removeCallbacks(saveClips); if (clipsLoaded) saveClips();
         super.onDestroy();
     }
 
@@ -71,7 +79,7 @@ public final class JunKeyboard extends InputMethodService implements KeyboardVie
             ClipData.Item item = clip.getItemAt(0);
             CharSequence text = item.getText();
             if (text == null && item.getHtmlText() != null) text = android.text.Html.fromHtml(item.getHtmlText(), android.text.Html.FROM_HTML_MODE_COMPACT).toString();
-            if (CLIPS.add(text == null ? null : text.toString(), sensitive) && view != null) view.clipsChanged();
+            if (CLIPS.add(text == null ? null : text.toString(), sensitive)) { clipsMoved(); if (view != null) view.clipsChanged(); }
         } catch (RuntimeException notAllowed) {
             // 앞에 있지 않을 때 읽기가 막힌 폰: 까닭은 판에 보이고 폰 기록에 한 번(글은 남기지 않음).
             clipWhy = "폰이 자판의 클립보드 읽기를 막았어요";
@@ -100,7 +108,46 @@ public final class JunKeyboard extends InputMethodService implements KeyboardVie
         commit(ic, text);
     }
 
-    @Override public void forgetClip(String text) { if (text == null) CLIPS.clear(); else CLIPS.remove(text); }
+    @Override public void forgetClip(String text) { if (text == null) CLIPS.clear(); else CLIPS.remove(text); clipsMoved(); }
+    @Override public boolean clipPinned(String text) { return CLIPS.pinned(text); }
+    @Override public void pinClip(String text, boolean on) { if (CLIPS.pin(text, on)) clipsMoved(); }
+
+    /**
+     * 남긴 글을 파일에서 한 번 읽는다(메인 스레드 밖, 프로세스마다 한 번): 앱이 닫히거나 업데이트돼도 클립이 남게(준: "기존 삼성키보드에서
+     * 쓰던걸 가져와" → "그러면 자체적으로 구현해"). 다 읽은 뒤 지금 클립보드의 글을 더한다.
+     */
+    private void loadClips() {
+        CLIPS.keepMs = KeyboardSettings.clipKeep(this);
+        if (clipsLoaded) { takeClip(); return; }
+        android.content.Context app = getApplicationContext();
+        CLIP_DISK.execute(() -> {
+            try {
+                java.io.File file = clipFile(app);
+                if (CLIPS.keepMs > 0 && file.isFile() && file.length() < 4_000_000)
+                    CLIPS.load(new String(java.nio.file.Files.readAllBytes(file.toPath()), java.nio.charset.StandardCharsets.UTF_8), System.currentTimeMillis());
+                else if (CLIPS.keepMs <= 0) file.delete();
+            } catch (java.io.IOException | RuntimeException unreadable) { /* 처음부터 */ }
+            clipsLoaded = true;
+            main.post(() -> { try { takeClip(); if (view != null) view.clipsChanged(); } catch (RuntimeException e) { KeyboardView.survived(this, "클립보드", e); } });
+        });
+    }
+    /** 클립이 바뀜: 1초 뒤 한 번 파일에(여러 번 바뀌어도 한 번). */
+    private void clipsMoved() { main.removeCallbacks(saveClips); main.postDelayed(saveClips, 1000); }
+    private void saveClips() {
+        if (!clipsLoaded) { clipsMoved(); return; }
+        long keep = CLIPS.keepMs;
+        String text = keep > 0 ? CLIPS.save() : null;
+        android.content.Context app = getApplicationContext();
+        CLIP_DISK.execute(() -> {
+            java.io.File file = clipFile(app);
+            try {
+                if (text == null) { file.delete(); return; }
+                java.io.File tmp = new java.io.File(file.getPath() + ".tmp");
+                java.nio.file.Files.write(tmp.toPath(), text.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+                if (!tmp.renameTo(file)) { file.delete(); tmp.renameTo(file); }
+            } catch (java.io.IOException | RuntimeException failed) { /* 다음 저장에 */ }
+        });
+    }
 
     @Override public View onCreateInputView() {
         view = new KeyboardView(this, this);
@@ -110,6 +157,7 @@ public final class JunKeyboard extends InputMethodService implements KeyboardVie
 
     @Override public void onStartInputView(EditorInfo info, boolean restarting) {
         super.onStartInputView(info, restarting);
+        CLIPS.keepMs = KeyboardSettings.clipKeep(this);
         hangul.reset();
         typedKeys = deletes = breaks = 0;
         app = info.packageName == null ? "" : info.packageName;

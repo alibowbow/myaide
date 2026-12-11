@@ -44,8 +44,11 @@ final class KeyboardView extends View {
         default List<String> clips() { return new ArrayList<>(); }
         /** 글을 그대로 넣는다(클립·이모지). */
         default void paste(String text) { }
-        /** 클립 하나 지우기, null이면 모두. */
+        /** 클립 하나 지우기, null이면 모두(고정한 글은 남음). */
         default void forgetClip(String text) { }
+        /** 고정(📌)한 클립인지, 고정하거나 풀기. */
+        default boolean clipPinned(String text) { return false; }
+        default void pinClip(String text, boolean on) { }
         /** 지금 복사된 글을 입력창 앱이 직접 붙이게 한다(자판이 클립보드를 못 읽는 폰에서도 된다). */
         default void pasteSystem() { }
         /** 클립보드를 못 읽은 까닭(읽었으면 null). */
@@ -274,6 +277,22 @@ final class KeyboardView extends View {
         // 글 두 줄
         canvas.drawLine(l + 8.5f * u, t + 12f * u, l + 15.5f * u, t + 12f * u, paint);
         canvas.drawLine(l + 8.5f * u, t + 16f * u, l + 13.5f * u, t + 16f * u, paint);
+        paint.setStyle(was); paint.setStrokeWidth(stroke); paint.setStrokeCap(cap); paint.setStrokeJoin(join);
+    }
+
+    /** 핀 아이콘(선 그림, 고정이면 채움): 머리 둥근 판, 몸, 바늘. */
+    private void drawPinIcon(Canvas canvas, float cx, float cy, float size, int color, boolean filled) {
+        float u = size / 24f, l = cx - size / 2, t = cy - size / 2;
+        Paint.Style was = paint.getStyle(); float stroke = paint.getStrokeWidth(); Paint.Cap cap = paint.getStrokeCap(); Paint.Join join = paint.getStrokeJoin();
+        paint.setStrokeWidth(1.8f * u); paint.setStrokeCap(Paint.Cap.ROUND); paint.setStrokeJoin(Paint.Join.ROUND); paint.setColor(color);
+        icon.reset();
+        icon.moveTo(l + 9f * u, t + 3.5f * u); icon.lineTo(l + 15f * u, t + 3.5f * u);
+        icon.lineTo(l + 14f * u, t + 10f * u); icon.lineTo(l + 17.5f * u, t + 14f * u);
+        icon.lineTo(l + 6.5f * u, t + 14f * u); icon.lineTo(l + 10f * u, t + 10f * u); icon.close();
+        paint.setStyle(filled ? Paint.Style.FILL_AND_STROKE : Paint.Style.STROKE);
+        canvas.drawPath(icon, paint);
+        paint.setStyle(Paint.Style.STROKE);
+        canvas.drawLine(l + 12f * u, t + 14f * u, l + 12f * u, t + 20.5f * u, paint);
         paint.setStyle(was); paint.setStrokeWidth(stroke); paint.setStrokeCap(cap); paint.setStrokeJoin(join);
     }
 
@@ -530,7 +549,7 @@ final class KeyboardView extends View {
                 String why = keys.clipWhy();
                 canvas.drawText(why == null ? "복사한 글이 여기 쌓여요" : why, w / 2, (areaTop + areaBottom) / 2 - 8 * density, paint);
                 paint.setTextSize(12 * density);
-                canvas.drawText(why == null ? "들퍼레 자판을 쓰는 동안 복사한 것 · 앱을 닫으면 사라져요" : "위의 '지금 복사된 글 붙여넣기'는 그래도 돼요", w / 2, (areaTop + areaBottom) / 2 + 14 * density, paint);
+                canvas.drawText(why == null ? "복사한 글만 · 오른쪽 핀을 누르면 지울 때까지 남아요" : "위의 '지금 복사된 글 붙여넣기'는 그래도 돼요", w / 2, (areaTop + areaBottom) / 2 + 14 * density, paint);
             }
             for (int i = page * per; i < Math.min(list.size(), (page + 1) * per); i++) {
                 int at = i - page * per;
@@ -540,7 +559,8 @@ final class KeyboardView extends View {
                 String clip = list.get(i);
                 paint.setTextSize(13.5f * density); paint.setColor(text); paint.setTextAlign(Paint.Align.LEFT);
                 String one = ClipHistory.shown(clip, 200);
-                float inner = cw - 20 * density;
+                boolean pinnedClip = keys.clipPinned(clip);
+                float pinW = 34 * density, inner = cw - 20 * density - pinW;
                 int n1 = paint.breakText(one, true, inner, null);
                 String line1 = one.substring(0, n1), rest = one.substring(n1).trim();
                 canvas.drawText(line1, l + 10 * density, t + 22 * density, paint);
@@ -549,6 +569,9 @@ final class KeyboardView extends View {
                     String line2 = n2 < rest.length() ? rest.substring(0, n2) + "…" : rest;
                     canvas.drawText(line2, l + 10 * density, t + 42 * density, paint);
                 }
+                // 오른쪽 핀: 누르면 고정·풀기(카드의 나머지는 붙여넣기). 핀 칸을 먼저 둬야 hitAt이 그것을 먼저 찾는다.
+                drawPinIcon(canvas, l + cw - pinW / 2 - 2 * density, t + cardH / 2, 16 * density, pinnedClip ? accent : muted, pinnedClip);
+                hit(l + cw - pinW - 4 * density, t, l + cw, t + cardH, () -> { keys.pinClip(clip, !pinnedClip); clipList = keys.clips(); invalidate(); });
                 hit(l, t, l + cw, t + cardH, () -> { keys.paste(clip); open(null); });
             }
         }

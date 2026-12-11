@@ -258,6 +258,22 @@ public final class KeyboardRegression {
         h.remove("글 39"); check(!h.all().contains("글 39"), "하나 지우기");
         h.clear(); check(h.all().isEmpty(), "모두 지우기");
         check(ClipHistory.shown("가\n  나\t다", 10).equals("가 나 다") && ClipHistory.shown("가나다라마바", 4).equals("가나다…"), "카드 한 줄");
+        // 남기는 시간·고정·파일(준: "그러면 자체적으로 구현해", "클립보드는 텍스트 복사만").
+        ClipHistory k = new ClipHistory();
+        k.keepMs = 3_600_000L;
+        k.add("오래된 글", false, 0); k.add("고정할 글", false, 0); k.add("새 글", false, 3_000_000L);
+        check(k.pin("고정할 글", true, 0), "고정");
+        check(k.all(4_000_000L).equals(java.util.List.of("고정할 글", "새 글")), "한 시간 지난 글만 빠지고 고정은 남음 " + k.all(4_000_000L));
+        k.clear(); check(k.all(4_000_000L).equals(java.util.List.of("고정할 글")), "모두 지우기는 고정을 남김");
+        k.add("여러\n줄 \\ 글", false, 4_000_000L);
+        ClipHistory back = new ClipHistory(); back.keepMs = 3_600_000L;
+        back.load(k.save(), 4_100_000L);
+        check(back.all(4_100_000L).equals(k.all(4_100_000L)) && back.pinned("고정할 글") && !back.pinned("여러\n줄 \\ 글"), "파일로 남기고 다시 읽음 " + back.all(4_100_000L));
+        back.load("다른 파일", 0); back.load("clips 1\nx|1|나쁜 줄\n-|abc|숫자 아님\n", 0);
+        check(back.all(4_100_000L).size() == 2, "모르는 꼴은 버림");
+        check(k.pin("고정할 글", false, 5_000_000L) && k.all(5_500_000L).contains("고정할 글") && !k.all(9_000_000L).contains("고정할 글"), "풀면 그때부터 다시 셈");
+        ClipHistory mem = new ClipHistory(); mem.keepMs = 0; mem.add("메모리", false, 0);
+        check(mem.all(Long.MAX_VALUE / 2).equals(java.util.List.of("메모리")), "저장 안 함이면 시간으로 안 뺌");
         int all = 0;
         for (int g = 0; g < Emojis.GROUPS.length; g++) {
             java.util.List<String> list = Emojis.of(g);

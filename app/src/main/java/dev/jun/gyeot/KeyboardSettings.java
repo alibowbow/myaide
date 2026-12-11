@@ -40,6 +40,14 @@ final class KeyboardSettings {
     static int padDp(Context context, boolean left) { return prefs(context).getInt(left ? "padLeft" : "padRight", -1); }
     static void setPadDp(Context context, boolean left, int dp) { prefs(context).edit().putInt(left ? "padLeft" : "padRight", Math.max(0, Math.min(PAD_MOST, dp))).apply(); }
     /** 나눔의 가운데 간격(dp, -1이면 자동). */
+    /** 클립보드에 고정하지 않은 글이 남는 시간(ClipHistory.KEEPS: 1시간 기본; 마지막 '저장 안 함'은 앱 메모리에만, 파일을 지운다). */
+    static int clipKeepIndex(Context context) { return Math.max(0, Math.min(dev.jun.gyeot.core.ClipHistory.KEEPS.length - 1, prefs(context).getInt("clipKeep", 0))); }
+    static long clipKeep(Context context) { return dev.jun.gyeot.core.ClipHistory.KEEPS[clipKeepIndex(context)]; }
+    static void setClipKeep(Context context, int index) {
+        prefs(context).edit().putInt("clipKeep", Math.max(0, Math.min(dev.jun.gyeot.core.ClipHistory.KEEPS.length - 1, index))).apply();
+        JunKeyboard.CLIPS.keepMs = clipKeep(context);
+        if (JunKeyboard.CLIPS.keepMs <= 0) { java.io.File file = JunKeyboard.clipFile(context.getApplicationContext()); new Thread(file::delete, "keyboard-clips-off").start(); }
+    }
     static final int GAP_MOST = 400;
     static int gapDp(Context context) { return prefs(context).getInt("splitGap", -1); }
     static void setGapDp(Context context, int dp) { prefs(context).edit().putInt("splitGap", dp < 0 ? -1 : Math.min(GAP_MOST, dp)).apply(); }
