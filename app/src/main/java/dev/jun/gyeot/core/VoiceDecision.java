@@ -219,7 +219,7 @@ public final class VoiceDecision {
             if (c.size() >= DecisionPhone.OPTIONS) break;
             String id = e.optString("id"), label = (e.optString("text") + " " + e.optString("desc")).strip();
             put(c, acts, "tap_" + id, "Tap “" + clip(label, 60) + "” on the screen in front (" + screen.optString("app_label", screen.optString("app", "")) + ")",
-                obj("act", "tap", "tool", "tap", "element", id, "snapshot_id", screen.optString("snapshot_id"), "label", clip(label, 40)));
+                obj("act", "tap", "tool", "tap", "element", id, "snapshot_id", screen.optString("snapshot_id"), "app", screen.optString("app"), "label", clip(label, 40)));
         }
         return new Options(c, acts);
     }
@@ -255,14 +255,14 @@ public final class VoiceDecision {
                 }
                 if (hit != null) {
                     String label = (hit.optString("text").strip() + " " + hit.optString("desc").strip()).strip();
-                    return obj("act", "tap", "tool", "tap", "element", hit.optString("id"), "snapshot_id", screen.optString("snapshot_id"), "label", clip(label, 40));
+                    return obj("act", "tap", "tool", "tap", "element", hit.optString("id"), "snapshot_id", screen.optString("snapshot_id"), "app", screen.optString("app"), "label", clip(label, 40));
                 }
             }
         }
         JSONObject heard = heardName(taps, said);
         if (heard == null) return null;
         String label = (heard.optString("text").strip() + " " + heard.optString("desc").strip()).strip();
-        return obj("act", "tap", "tool", "tap", "element", heard.optString("id"), "snapshot_id", screen.optString("snapshot_id"), "label", clip(label, 40), "heard", true);
+        return obj("act", "tap", "tool", "tap", "element", heard.optString("id"), "snapshot_id", screen.optString("snapshot_id"), "app", screen.optString("app"), "label", clip(label, 40), "heard", true);
     }
     /** Room words after a name said ("이경훈 대화창", "이경훈과 대화", "엄마 채팅방"), and the particle before them. */
     private static final Pattern ROOM_WORDS = Pattern.compile("(?:과|와|이랑|랑|하고|의)?(?:대화창|대화방|채팅방|채팅창|톡방|단톡방|채팅|대화|방|창)$");

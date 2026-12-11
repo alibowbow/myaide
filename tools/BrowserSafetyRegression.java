@@ -31,6 +31,7 @@ final class BrowserSafetyRegression {
         charts();
         phone();
         readOnlyWalk();
+        youtubeComments();
         System.out.println("Browser safety regression checks passed: " + checked);
     }
 
@@ -98,6 +99,32 @@ final class BrowserSafetyRegression {
             JSONObject b = new JSONObject().put("ref", "1:0").put("tag", "button").put("role", "button").put("label", label).put("type", "button");
             check(BrowserDecisionEvidence.tier(CLICK, page(url, b), read) != AutomationGate.Tier.ROUTINE, "still not routine: " + label);
         }
+    }
+
+    /**
+     * 2026-12-11 (준: "폰조작에서 유튜브 댓글 열때 열까요?라고 물어보는거 없애줘"): YouTube's own 댓글 button only opens the comment
+     * section, so it is a routine press, even when the words only ask to read; writing, answering or liking stays as it was,
+     * and another app's 댓글 is as before.
+     */
+    private static void youtubeComments() {
+        String youtube = "com.google.android.youtube", read = "유튜브 댓글 읽어 줘";
+        for (String label : new String[]{"댓글", "댓글 1,234개", "댓글 1.2천개", "댓글 3만개 보기", "Comments", "View 12 comments", "1.2K comments"}) {
+            check(AutomationGate.phone(tap(youtube, "YouTube", label)) == AutomationGate.Tier.ROUTINE, "YouTube's comment button is routine: " + label);
+            check(phoneRuns(tap(youtube, "YouTube", label), read), "and runs on words that only read: " + label);
+        }
+        JSONObject shorts = tap(youtube, "YouTube", "댓글 1,234개 · 1.2천");
+        shorts.getJSONObject("target").put("parts", new JSONArray(java.util.List.of("댓글 1,234개", "1.2천")));
+        check(AutomationGate.phone(shorts) == AutomationGate.Tier.ROUTINE, "a Short's button with its count beside it");
+        JSONObject teaser = tap(youtube, "YouTube", "댓글 1.2천 · 영상 너무 좋네요");
+        teaser.getJSONObject("target").put("parts", new JSONArray(java.util.List.of("댓글 1.2천", "영상 너무 좋네요")));
+        check(AutomationGate.phone(teaser) == AutomationGate.Tier.ROUTINE, "the watch page's comments with the top comment's preview");
+        JSONObject withReply = tap(youtube, "YouTube", "댓글 · 답글");
+        withReply.getJSONObject("target").put("parts", new JSONArray(java.util.List.of("댓글", "답글")));
+        check(AutomationGate.phone(withReply) != AutomationGate.Tier.ROUTINE, "a part that is a control of its own keeps it strict");
+        for (String label : new String[]{"댓글 추가...", "댓글 등록", "답글", "좋아요", "구독", "댓글 달기"})
+            check(AutomationGate.phone(tap(youtube, "YouTube", label)) != AutomationGate.Tier.ROUTINE, "still not routine on YouTube: " + label);
+        for (String app : new String[]{"com.instagram.android", "com.nhn.android.search"})
+            check(AutomationGate.phone(tap(app, "앱", "댓글 12개")) != AutomationGate.Tier.ROUTINE, "another app's 댓글 is as before: " + app);
     }
 
     private static JSONObject page(String url, JSONObject... elements) {
