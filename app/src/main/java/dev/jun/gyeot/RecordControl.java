@@ -23,8 +23,8 @@ import org.json.JSONObject;
  * changed(), so all of them say the same.
  *
  * Nothing of ours is in a recording: while 화면 녹화 writes frames everything of ours that floats over other apps is veiled
- * (see-through, or off the screen): the recording bubble, the voice bubble, the edge handle, the taskbar, 퍼레's card and
- * phone control's stop. Each listens with onVeil. A touch on one of the see-through ones ticks and pauses the recording at the
+ * (see-through, or off the screen): the recording bubble, the voice bubble, the taskbar, 퍼레's card and phone control's stop.
+ * The edge handle (오른쪽 바) stays, and works as always (준: "녹화할때 우측바 없애지 말기"; EdgeButton). Each listens with onVeil. A touch on one of the see-through ones ticks and pauses the recording at the
  * touch's own time first (veiledTouch), and only then they show again; going on (재개, and the start) veils them first and
  * writes again once the frame without them is drawn and GONE_WAIT_MS more (clearThen).
  */
@@ -145,6 +145,20 @@ final class RecordControl {
     static void clearThen(Context app, Runnable then) {
         veil(true);
         Choreographer.getInstance().postFrameCallback(frame -> MAIN.postDelayed(() -> { if (veiled) then.run(); }, GONE_WAIT_MS));
+    }
+    /** How long everything of ours stays veiled after the phone's screenshot was asked for (it is taken at once). */
+    static final long SHOT_HOLD_MS = 900;
+    /**
+     * 화면 캡처 by voice (ScreenShot): everything of ours a recording veils (the voice's bubble and model button, …) is veiled,
+     * the next frame drawn without it and GONE_WAIT_MS more, then take runs; it shows again SHOT_HOLD_MS later, unless a
+     * recording veils it by then. The edge bar stays, as in a recording. Main thread.
+     */
+    static void forShot(Runnable take) {
+        boolean was = veiled;
+        veil(true);
+        Choreographer.getInstance().postFrameCallback(frame -> MAIN.postDelayed(() -> {
+            try { take.run(); } finally { MAIN.postDelayed(() -> { if (!was) unveilIfIdle(); }, SHOT_HOLD_MS); }
+        }, GONE_WAIT_MS));
     }
     private static boolean swallowing;
     /**

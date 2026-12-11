@@ -95,9 +95,11 @@ public class PopupMenuTests {
         assertTrue("about 300dp wide, not " + at.width() / dp, at.width() >= 280 * dp && at.width() <= 340 * dp);
         boolean under = at.top >= button.bottom && at.top - button.bottom <= 16 * dp, over = at.bottom <= button.top && button.top - at.bottom <= 16 * dp;
         assertTrue("at its button " + button + ", not " + at, under || over);
-        // Its right end at the button's, kept 8dp inside the screen.
-        int screen = a.getWindow().getDecorView().getWidth(), gap = Math.round(8 * dp), x = Math.max(gap, Math.min(button.right - at.width(), screen - gap - at.width()));
-        assertTrue("its right end at the button's " + button + ", not " + at, Math.abs(at.left - x) <= 2 * dp + 1);
+        // Its right end at the button's; a button too near the left for that has the card start where it starts (at the
+        // window's edge it lay over the fold's rail, away from the chip pressed). Kept 8dp inside the screen.
+        int screen = a.getWindow().getDecorView().getWidth(), gap = Math.round(8 * dp);
+        int from = button.right - at.width() < gap ? button.left : button.right - at.width(), x = Math.max(gap, Math.min(from, screen - gap - at.width()));
+        assertTrue("its right end at the button's, or its start at the button's start " + button + ", not " + at, Math.abs(at.left - x) <= 2 * dp + 1);
         View decor = d.getWindow().getDecorView();
         for (String row : rows) {
             TextView t = (TextView) text(decor, row); assertNotNull(row, t);
@@ -225,7 +227,7 @@ public class PopupMenuTests {
         View tile = described(decor, "이미지: 봄 느낌 카페 포스터"); assertNotNull("the picture", tile);
         assertTrue(tile.performLongClick()); idle();
         Dialog d = ShadowDialog.getLatestDialog(); shot(a, d, name);
-        compactAt(a, d, tile, "즐겨찾기", "앨범에 넣기", "이어서 고치기 (ChatGPT)", "공유", "지우기");
+        compactAt(a, d, tile, "즐겨찾기", "앨범에 넣기", "이어서 고치기", "공유", "지우기");
     }
     @Test @Config(qualifiers = FOLD) public void galleryOnAFold() throws Exception { gallery("popup_gallery_fold"); }
     @Test @Config(qualifiers = PHONE) public void galleryOnAPhone() throws Exception { gallery("popup_gallery_phone"); }

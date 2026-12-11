@@ -10,8 +10,11 @@ import static dev.jun.gyeot.core.Jsons.*;
  * Recordings never leave the phone until the user asks for a summary.
  */
 public final class GeminiAudio {
-    /** Tried in order; the dedicated transcription model first (25 a day free), then Flash-Lite, which also understands audio (500 a day). */
-    public static final String[] MODELS = {GeminiProtocol.FILE_TRANSCRIBE, GeminiWork.FLASH_LITE[0], GeminiWork.FLASH_LITE[1], GeminiWork.FLASH_LITE[2]};
+    /**
+     * Tried in order: Gemini Transcribe 1, then 3.5 Transcribe (25 a day free) when this key cannot open it yet or its limit is
+     * reached (a 404 or a 429 goes to the next: GeminiSearch.tryNext), then Flash-Lite, which also understands audio (500 a day).
+     */
+    public static final String[] MODELS = {GeminiProtocol.FILE_TRANSCRIBE, GeminiProtocol.FILE_TRANSCRIBE_35, GeminiWork.FLASH_LITE[0], GeminiWork.FLASH_LITE[1], GeminiWork.FLASH_LITE[2]};
     /** Audio up to this size goes inline (base64 keeps the request under Gemini's 20 MB limit); larger files are uploaded. */
     public static final long INLINE_LIMIT = 14L * 1024 * 1024;
     public static final String MIME = "audio/mp4";

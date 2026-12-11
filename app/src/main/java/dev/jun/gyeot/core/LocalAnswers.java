@@ -41,6 +41,31 @@ public final class LocalAnswers {
     private static final Pattern COIN = Pattern.compile("^(?:동전\\s*(?:을|좀)?\\s*(?:던져|던져" + PLEASE + "|던지기)|동전\\s*던지기\\s*해" + PLEASE + "|코인\\s*토스(?:\\s*해" + PLEASE + ")?)(?:요)?$");
     private static final Pattern DICE = Pattern.compile("^주사위\\s*(?:를|좀)?\\s*(?:굴려|굴려" + PLEASE + "|던져|던져" + PLEASE + ")(?:요)?$");
     /**
+     * Toys put back (준, 2026-12-07: "주사위 다시 넣어", "집어넣어" → 퍼레 rolled the die and said "주사위 꺼낼게!": the brain had only
+     * "꺼내" in its tool, the put-away being the toy word 치우기, and the small quick models took the toy's name for taking it out).
+     * A toy, or 장난감, with a verb that puts it away: never "꺼내", and never another thing ("일정에 넣어 줘", "메모 넣어").
+     */
+    private static final String AWAY_VERB = "(?:(?:다시|도로|좀|다|전부|모두|얼른|이제)\\s*)*(?:집어\\s*넣어|도로\\s*넣어|넣어\\s*둬|넣어|치워|치우자|치울래|정리해|정리하자|들여\\s*놔|갖다\\s*놔|갖다\\s*넣어|넣자)";
+    private static final Pattern TOY_AWAY = Pattern.compile("^(?:(?:그|이|저)\\s*)?(?:" + toyWords() + "|장난감(?:들)?|그거|이거|저거|그것|꺼낸\\s*거)\\s*(?:들)?\\s*(?:을|를|은|는|도|좀|다|전부|모두)?\\s*(?:" + AWAY_VERB + PLEASE + "(?:요)?\\s*)+$");
+    /** Any put-away word for a toy, inside longer words too (for the brain's choice: BuddyTools.refine). */
+    private static final Pattern AWAY_ANY = Pattern.compile("(?:집어\\s*넣|도로\\s*넣|넣어|넣자|치워|치우자|치울래|정리해|정리하자|들여\\s*놔|갖다\\s*놔)");
+    private static final Pattern TAKE_OUT = Pattern.compile("꺼내|꺼낼|굴려|굴리|던져|던지|갖고\\s*놀|가지고\\s*놀|보여");
+    private static String toyWords() {
+        java.util.List<String> names = new java.util.ArrayList<>(BuddyWorld.TOYS.keySet());
+        names.sort((x, y) -> y.length() - x.length());
+        StringBuilder b = new StringBuilder();
+        for (String n : names) { if (b.length() > 0) b.append('|'); b.append(Pattern.quote(n).replace(" ", "\\E\\s*\\Q")); }
+        return b.toString();
+    }
+    /** Whether the words ask 퍼레 to put its toys back ("주사위 다시 넣어", "장난감 치워 줘"), not to take one out. */
+    public static boolean putsAway(String said) {
+        if (said == null) return false;
+        String t = said.strip();
+        if (!AWAY_ANY.matcher(t).find() || TAKE_OUT.matcher(t).find()) return false;
+        return TOY_AWAY.matcher(END.matcher(NAME.matcher(t).replaceFirst("")).replaceAll("").strip()).matches()
+            || Pattern.compile(toyWords() + "|장난감").matcher(t).find();
+    }
+    /**
      * A quick setting switched: "다크 모드 켜 줘", "절전 모드로 바꿔 줘", "블루투스 꺼", "다크모드 해제해 줘", "라이트 모드로 바꿔 줘"
      * (dark mode off: QuickToggles.wish; never an app called 다크 모드).
      */
@@ -83,6 +108,7 @@ public final class LocalAnswers {
         Answer timer = timer(t); if (timer != null) return timer;
         if (COIN.matcher(t).matches()) return new Answer("coin", "", act("coin"));
         if (DICE.matcher(t).matches()) return new Answer("dice", "", act("dice"));
+        if (TOY_AWAY.matcher(t).matches() && !TAKE_OUT.matcher(t).find()) return new Answer("toy_away", "", Jsons.obj("tool", "buddy_toy", "toy", "치우기"));
         Matcher torch = TORCH.matcher(t);
         if (torch.matches()) return new Answer("torch", "", Jsons.obj("tool", "torch", "on", "켜".equals(torch.group(1))));
         Matcher quick = QUICK.matcher(t);

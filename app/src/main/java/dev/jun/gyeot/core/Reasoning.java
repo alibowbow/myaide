@@ -144,7 +144,7 @@ public final class Reasoning {
         }
         public String get(String model, Profile profile) { return profile.normalize(values.optString(model)); }
         public void set(String model, String effort, Profile profile) {
-            if (model == null || model.isBlank() || effort == null || (!effort.isEmpty() && !profile.efforts.contains(effort))) throw new IllegalArgumentException("이 모델이 지원하는 추론 레벨을 골라 주세요.");
+            if (model == null || model.isBlank() || effort == null || (!effort.isEmpty() && !profile.efforts.contains(effort))) throw new IllegalArgumentException("이 모델이 지원하는 생각 깊이를 골라 주세요.");
             try { values.put(model, effort); } catch (Exception e) { throw new IllegalStateException(e); }
         }
         public void migrate(String model, String legacy, Profile profile) {
@@ -165,5 +165,10 @@ public final class Reasoning {
         String param = error.optString("param"), message = OpenAiProtocol.message(body, "").toLowerCase(Locale.ROOT);
         return param.equals("reasoning.effort") || param.equals("reasoning_effort") || param.equals("reasoning")
             || message.contains("reasoning_effort") || message.contains("reasoning.effort") || (message.contains("reasoning") && message.contains("effort"));
+    }
+    /** A level at most 낮음 (low) when the model takes low; a lighter one (none, minimal, low) as it is. Plain Java. */
+    public static String atMostLow(String chosen, List<String> levels) {
+        if (chosen == null || chosen.isEmpty() || levels == null || !levels.contains("low")) return chosen;
+        return List.of("none", "minimal", "low").contains(chosen) ? chosen : "low";
     }
 }

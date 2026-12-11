@@ -192,7 +192,7 @@ final class YtMusicTone {
     /** YouTube Music's session changed (playing or not: the output mix goes the moment it stops). */
     static void changed() { handler().post(YtMusicTone::apply); }
     /** Let go now (the watch let go: 30 s without an ask; on the media thread). */
-    static void end() { chosen = false; let("페이지 안 씀"); how = VinylTone.OFF; }
+    static void end() { chosen = false; let("LP 페이지를 30초 넘게 안 씀"); how = VinylTone.OFF; }
 
     /** Where the effect should be now (core/VinylTone.target), put there or let go; on the media thread. */
     static void apply() {
@@ -200,7 +200,7 @@ final class YtMusicTone {
         VinylTone.Want w = new VinylTone.Want(mode, bass, chosen, t0 - askedAt < YtMusicLink.IDLE_MS, YtMusicLink.session().playing());
         int t = VinylTone.target(w, known, globalRefused);
         if (t != on) {
-            let(t == VinylTone.NONE ? "끔" : "옮김");
+            let(t == VinylTone.NONE ? VinylTone.offWhy(w, globalRefused) : "다른 소리로 옮김");
             if (t != VinylTone.NONE) attach(t);
         }
         Handler hh = handler();
@@ -234,7 +234,7 @@ final class YtMusicTone {
     private static void attach(int session) {
         try {
             fx = parts.open(session, !DP_REFUSED.contains(session)); on = session; setTo = "";
-            log("LP · 유튜브 뮤직 음색 · " + (session > 0 ? "세션 " + session : "소리 번호 모름 · 폰 전체 소리(세션 0)"));
+            log("LP · 유튜브 뮤직 소리에 판 음색을 입힘 · " + (session > 0 ? "세션 " + session : "소리 번호 모름 · 폰 전체 소리(세션 0)"));
         } catch (RuntimeException | UnsatisfiedLinkError refused) {
             fx = null; on = VinylTone.NONE;
             log("LP · 유튜브 뮤직 음색 거절 · " + (session > 0 ? "세션 " + session : "세션 0") + " · " + refused.getClass().getSimpleName());
@@ -246,7 +246,7 @@ final class YtMusicTone {
     private static void let(String why) {
         if (fx == null) { on = VinylTone.NONE; return; }
         try { fx.release(); } catch (RuntimeException gone) { /* gone */ }
-        log("LP · 유튜브 뮤직 음색 놓음 · " + why);
+        log("LP · 유튜브 뮤직 소리에 입힌 판 음색을 뗌 · " + why + " · 재생은 그대로");
         fx = null; on = VinylTone.NONE;
     }
     private static void status(String h) { how = h; }

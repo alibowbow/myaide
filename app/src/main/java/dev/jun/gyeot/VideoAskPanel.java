@@ -1,5 +1,7 @@
 package dev.jun.gyeot;
 
+import dev.jun.gyeot.core.GeminiProtocol;
+
 import android.app.Activity;
 import android.text.TextUtils;
 import android.view.Gravity;
@@ -178,6 +180,7 @@ final class VideoAskPanel {
         bar.addView(model, new LinearLayout.LayoutParams(0, -2, 1));
         bar.addView(ui.bareIcon(R.drawable.ic_mic, TEXT, "음성 입력 · 입력창에만 넣기", this::dictate), new LinearLayout.LayoutParams(ui.dp(44), ui.dp(44)));
         send = ui.sendButton("보내기", () -> { if (busy()) halt(); else submit(); });
+        FrontAgent.put(activity, "영상 대화", input, this::submit, this::busy, this::halt);
         bar.addView(send, new LinearLayout.LayoutParams(ui.dp(44), ui.dp(44)));
         box.addView(bar, new LinearLayout.LayoutParams(-1, -2));
         view.addView(composer, new LinearLayout.LayoutParams(-1, -2));
@@ -746,6 +749,6 @@ final class VideoAskPanel {
         if (!store.secrets.hasWorkKey()) { Toast.makeText(activity, "음성 입력에 쓸 Gemini API 키가 없어요. 설정에서 Gemini를 연결해 주세요.", Toast.LENGTH_LONG).show(); return; }
         store.stopReading(null);
         if (dictation == null) dictation = new ComposerDictation(activity, input, () -> "mytube", message -> Toast.makeText(activity, message, Toast.LENGTH_LONG).show());
-        dictation.begin(() -> new GeminiComposerSession(store.secrets.workKey()), "Gemini 3.5 Transcribe Live");
+        dictation.begin(() -> new GeminiComposerSession(store.secrets.workKey()), GeminiProtocol.transcribeLabel());
     }
 }

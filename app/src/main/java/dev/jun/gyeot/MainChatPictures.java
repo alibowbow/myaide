@@ -36,9 +36,27 @@ final class MainChatPictures {
     }
     static boolean enabled(AppStore app) { return app.settings.getBoolean(SETTING, true); }
     /** "codex", "api", "" (not connected) or "off" (the main switch). */
-    static String route(AppStore app) { return enabled(app) ? AssistantProfileUi.route(app) : "off"; }
+    static String route(AppStore app) { return enabled(app) ? imageRoute(app) : "off"; }
+    static JSONObject attachedEdit(String engine, String words, JSONArray files) {
+        if (!dev.jun.gyeot.core.WorkBook.ANTIGRAVITY.equals(engine) || files == null || files.length() == 0) return null;
+        for (int i = 0; i < files.length(); i++) {
+            JSONObject file = files.optJSONObject(i);
+            if (file == null || !"image".equals(file.optString("kind"))) return null;
+        }
+        JSONObject request = Drawing.chatArguments(words, null, files, false);
+        if (request == null || !request.optBoolean("edit")) return null;
+        return obj("prompt", request.optString("prompt"), "aspect", request.optString("aspect"), "renderer", engine, "attachedPhotos", true);
+    }
+    static String imageRoute(AppStore app) {
+        return imageRoute(app, ScopedModels.main(app).engine());
+    }
+    static String imageRoute(AppStore app, String engine) {
+        if (PictureMaker.prefersAntigravity(app, engine)) return app.antigravity.connected() ? "antigravity" : "";
+        return AssistantProfileUi.route(app);
+    }
     static String unavailable(AppStore app, String route) {
         if ("off".equals(route)) return "메인 대화의 이미지 만들기가 꺼져 있어요. ⋯ → 대화 설정에서 켤 수 있어요.";
+        if (dev.jun.gyeot.core.WorkBook.ANTIGRAVITY.equals(ScopedModels.main(app).engine())) return AgyPictures.LOGIN;
         return app.openai.usesPlan() ? "그림을 그리려면 설정 → ChatGPT에서 ‘이미지용 Codex로 로그인’을 눌러 연결해 주세요."
             : "그림을 그리려면 설정 → ChatGPT에서 이미지용 Codex 계정이나 이미지 권한이 있는 API 키를 연결해 주세요.";
     }
@@ -48,7 +66,7 @@ final class MainChatPictures {
         String route = route(app);
         if (route.isEmpty() || "off".equals(route))
             return "\n\nImages: picture creation is unavailable right now (" + ("off".equals(route) ? "turned off in this chat's settings" : "no image connection") + "). When asked for an image, say so in one sentence (" + unavailable(app, route) + ") and offer to write the prompt; do not suggest 작업으로 맡기기 for images.";
-        return "\n\nImages: you can make pictures in this chat with GPT image. When the user asks for an image (a picture, photo, illustration, poster, wallpaper, logo, character, or gives an image prompt to run), answer with one short sentence in the user's language and one fenced block:\n"
+        return "\n\nImages: you can make pictures in this chat with " + ("antigravity".equals(route) ? "Antigravity" : "GPT image") + ". When the user asks for an image (a picture, photo, illustration, poster, wallpaper, logo, character, or gives an image prompt to run), answer with one short sentence in the user's language and one fenced block:\n"
             + "```image\n{\"prompt\": \"...\", \"aspect\": \"square\"}\n```\n"
             + "prompt is the complete picture description in English: subject, setting, style, composition, lighting, colors, and any text to show word for word; when the user gives their own prompt, keep it intact. aspect is one of square, portrait, landscape, 9:16, 16:9, 4:3, 3:4. "
             + "To change a picture shown earlier, add \"edit\": \"<the id from its picture block>\" and describe the change. At most " + ChatImages.MAX + " blocks per answer. "
@@ -60,11 +78,14 @@ final class MainChatPictures {
      * fills in after the answer is shown, or the reason when drawing is off or not connected; picture blocks the model wrote
      * become code. Nothing is drawn here.
      */
-    String pending(String text) {
+    String pending(String text, String engine) {
         List<JSONObject> asks = ChatImages.requests(text);
         if (asks.isEmpty()) return ChatImages.apply(text, List.of());
-        String route = route(app); List<JSONObject> cards = new ArrayList<>();
-        for (JSONObject ask : asks) cards.add(route.isEmpty() || "off".equals(route) ? ChatImages.failure(ask, unavailable(app, route)) : ChatImages.pending(ask, token()));
+        String route = enabled(app) ? imageRoute(app, engine) : "off"; List<JSONObject> cards = new ArrayList<>();
+        for (JSONObject ask : asks) {
+            dev.jun.gyeot.core.Jsons.put(ask, "renderer", route);
+            cards.add(route.isEmpty() || "off".equals(route) ? ChatImages.failure(ask, unavailable(app, route)) : ChatImages.pending(ask, token()));
+        }
         return ChatImages.apply(text, cards);
     }
     /** A fresh drawing token for one card. */
@@ -74,23 +95,28 @@ final class MainChatPictures {
      * Draws one card's request on the route as it is now and keeps the picture the way Work keeps its drawings; key names
      * the export so a drawing asked for again is a new file, never the old one's. A route that is off or gone is refused.
      */
-    JSONObject draw(JSONObject ask, String request, String key, int index, int count, Runnable guard, AtomicReference<Runnable> cancel) throws Exception {
-        return drawFor("메인 대화", "메인", ask, request, key, index, count, guard, cancel);
+    JSONObject drawMain(JSONObject ask, JSONArray sources, String request, String key, int index, int count, Runnable guard, AtomicReference<Runnable> cancel) throws Exception {
+        String route = ask.optString("renderer", route(app));
+        if (!enabled(app)) throw new IllegalStateException(unavailable(app, "off"));
+        if (route.isEmpty()) throw new IllegalStateException(unavailable(app, route));
+        return draw("메인 대화", "메인", ask, request, key, index, count, route, sources, guard, cancel);
     }
     /** The same for another screen (마이튜브's 요약 대화): place goes in the gallery, tag in the file name. Drawing is not tied to the main chat's switch there. */
     JSONObject drawFor(String place, String tag, JSONObject ask, String request, String key, int index, int count, Runnable guard, AtomicReference<Runnable> cancel) throws Exception {
         String route = "메인 대화".equals(place) ? route(app) : AssistantProfileUi.route(app);
         if (route.isEmpty() || "off".equals(route)) throw new IllegalStateException(unavailable(app, route));
-        return draw(place, tag, ask, request, key, index, count, "codex".equals(route), guard, cancel);
+        return draw(place, tag, ask, request, key, index, count, route, new JSONArray(), guard, cancel);
     }
-    private JSONObject draw(String place, String tag, JSONObject ask, String request, String key, int index, int count, boolean codex, Runnable guard, AtomicReference<Runnable> cancel) throws Exception {
-        String edit = ask.optString("edit"); JSONArray sources = new JSONArray();
+    private JSONObject draw(String place, String tag, JSONObject ask, String request, String key, int index, int count, String route, JSONArray sources, Runnable guard, AtomicReference<Runnable> cancel) throws Exception {
+        boolean codex = "codex".equals(route);
+        String edit = ask.optString("edit");
         if (!edit.isEmpty()) {
             // Only a picture in the gallery can be edited; its small private copy is what goes to the image model.
             if (Gallery.find(app.gallery(), edit) == null || !app.attachmentFile(edit).isFile()) throw new IllegalStateException("고칠 그림이 갤러리에 없어 그리지 않았어요. 새로 그려 달라고 해 주세요.");
             sources.put(obj("data", Base64.getEncoder().encodeToString(java.nio.file.Files.readAllBytes(app.attachmentFile(edit).toPath())), "mime", "image/png"));
         }
-        JSONObject args = Drawing.directArguments(obj("prompt", ask.optString("prompt"), "aspect", ask.optString("aspect"), "edit", !edit.isEmpty(), "codex", codex).toString());
+        JSONObject args = Drawing.directArguments(obj("prompt", ask.optString("prompt"), "aspect", ask.optString("aspect"), "edit", !edit.isEmpty() || ask.optBoolean("attachedPhotos"), "codex", codex).toString());
+        if ("antigravity".equals(route)) args.put("renderer", route);
         guard.run();
         JSONObject picture = drawer.draw(args, sources, cancel, guard, codex);
         guard.run();
@@ -104,11 +130,12 @@ final class MainChatPictures {
         String model = picture.optString("model", Drawing.OPENAI_MODEL);
         JSONObject record = obj("id", kept.optString("id"), "name", name, "prompt", args.optString("prompt"), "aspect", args.optString("aspect"),
             "w", kept.optInt("w"), "h", kept.optInt("h"), "model", model);
+        ChatImages.carryRoute(ask, record);
         if (!edit.isEmpty()) record.put("from", edit);
         try {
             String uri = saver.save(key, name, mime, bytes, guard).toString();
             JSONObject entry = Gallery.entry(kept.optString("id"), uri, name, request, picture.optString("revised"), "", place, model,
-                System.currentTimeMillis(), bytes.length, kept.optInt("w"), kept.optInt("h"), edit, false);
+                System.currentTimeMillis(), bytes.length, kept.optInt("w"), kept.optInt("h"), edit, ask.optBoolean("attachedPhotos"));
             entry.put("generationPrompt", args.optString("prompt"));
             // The export checks the guard all along; a conversation that changed meanwhile gets no gallery entry either.
             guard.run();

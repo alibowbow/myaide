@@ -79,7 +79,8 @@ final class OpenAiClient {
     }
     private static PhoneAgent.Reply phone(OpenAiAccount account, String model, String clock, JSONArray input, String effort,
             Runnable onActivity, AtomicReference<Runnable> cancel, Runnable guard, String forcedChoice, boolean plans, PhoneSession session, String speed) throws Exception {
-        boolean refreshed = false;
+        boolean refreshed = false, correctingPlan = false;
+        JSONArray requestInput = input;
         // The level and speed this reply goes at: a level or Fast the connection refuses goes once more without it (the model's
         // default, standard speed), with a notice, rather than failing the step; the saved choice stays.
         // (Fast this connection and model are not known to take goes at standard speed on every step, quietly: GptSpeed.usable.)
@@ -95,7 +96,7 @@ final class OpenAiClient {
         while (true) {
             guard.run();
             OpenAiProtocol.Stream stream;
-            try { stream = session.read(payloadFor, input, plans + ":" + model + ":" + level[0] + ":" + pace[0]); }
+            try { stream = session.read(payloadFor, requestInput, plans + ":" + model + ":" + level[0] + ":" + pace[0]); }
             catch (ResponseSocket.ApiFailure refused) {
                 if (refused.status == 401 && !refreshed && account.usesPlan()) { refreshed = true; session.resetSocket(); account.expire(); continue; }
                 if (!"standard".equals(pace[0]) && GptSpeed.rejected(refused.status, refused.body)) { pace[0] = "standard"; session.notice.accept("→ GPT · " + GptSpeed.STANDARD); continue; }
@@ -103,7 +104,7 @@ final class OpenAiClient {
                 throw new dev.jun.gyeot.core.ProviderError(refused.status, OpenAiProtocol.explain(refused.status, OpenAiProtocol.message(refused.body, "")));
             }
             if (stream == null) {
-                byte[] body = payloadFor.apply(input).toString().getBytes(StandardCharsets.UTF_8);
+                byte[] body = payloadFor.apply(requestInput).toString().getBytes(StandardCharsets.UTF_8);
                 Map<String, String> headers = new LinkedHashMap<>();
                 headers.put("Authorization", "Bearer " + account.bearer());
                 headers.put("Content-Type", "application/json"); headers.put("Accept", "text/event-stream"); guard.run();
@@ -124,7 +125,20 @@ final class OpenAiClient {
             // A phone step cut at its length is no step: nothing of it runs (OpenAiProtocol.Stream.cut).
             if (stream.cut()) throw new IllegalStateException("ChatGPT 응답이 출력 한도에서 중간에 멈췄어요.");
             PhoneAgent.Reply reply;
-            if (plans) reply = PhonePlans.reply(stream.text(), required);
+            if (plans) {
+                try { reply = PhonePlans.reply(stream.text(), required); }
+                catch (IllegalStateException invalid) {
+                    if (correctingPlan) throw invalid;
+                    correctingPlan = true;
+                    guard.run();
+                    session.resetSocket();
+                    requestInput = new JSONArray(input.toString());
+                    requestInput.put(new JSONObject().put("role", "developer").put("content",
+                        "Your last command failed local schema validation. No action from it ran. Use the original goal and latest real screen. Return one JSON command with tool, args and message, following its declared fields."));
+                    session.notice.accept("→ GPT · 폰 명령 형식을 바로잡는 중");
+                    continue;
+                }
+            }
             else {
                 reply = new PhoneAgent.Reply(stream.output(), stream.text());
                 PhoneAgent.validateNativeReply(reply, input);
@@ -133,7 +147,8 @@ final class OpenAiClient {
             }
             String speedNotice = GptSpeed.receivedTier(pace[0], new JSONObject().put("service_tier", stream.serviceTier()));
             if (!speedNotice.isBlank()) session.notice.accept(speedNotice);
-            session.accept(stream, input, reply, plans + ":" + model + ":" + level[0] + ":" + pace[0]);
+            if (correctingPlan) session.resetSocket();
+            else session.accept(stream, input, reply, plans + ":" + model + ":" + level[0] + ":" + pace[0]);
             return reply;
         }
     }

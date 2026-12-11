@@ -1,0 +1,1595 @@
+{
+ "data": [
+  {
+   "id": "liquid/d1.3-ultra",
+   "canonical_slug": "liquid/d1.3-ultra-20261130",
+   "name": "LiquidAI: d1.3-ultra",
+   "created": 1796082265,
+   "context_length": 65536,
+   "architecture": {
+    "modality": "text+image->decisions",
+    "input_modalities": [
+     "text",
+     "image"
+    ],
+    "output_modalities": [
+     "decisions"
+    ],
+    "tokenizer": "Other",
+    "instruct_type": null
+   },
+   "pricing": {
+    "prompt": "0.000000042",
+    "completion": "0"
+   },
+   "endpoints": [
+    "/api/alpha/decisions"
+   ],
+   "benchmarks": {
+    "design_arena": [],
+    "artificial_analysis": {
+     "intelligence_index": null,
+     "coding_index": null,
+     "agentic_index": null,
+     "finance_and_accounting_index": null,
+     "strategy_and_ops_index": null,
+     "legal_index": null,
+     "healthcare_and_medical_index": null,
+     "engineering_index": null,
+     "economics_index": null,
+     "cyber_index": null,
+     "openness_index": null,
+     "multilingual_index": null,
+     "decision_index": 76
+    }
+   }
+  },
+  {
+   "id": "antdigital/lingdt-decision-fast-1.0:free",
+   "canonical_slug": "antdigital/lingdt-decision-fast-1.0-20261126",
+   "name": "Ant Digital: LingDT Decision Fast 1.0 (free)",
+   "created": 1795713319,
+   "context_length": 32768,
+   "architecture": {
+    "modality": "text->decisions",
+    "input_modalities": [
+     "text"
+    ],
+    "output_modalities": [
+     "decisions"
+    ],
+    "tokenizer": "Other",
+    "instruct_type": null
+   },
+   "pricing": {
+    "prompt": "0",
+    "completion": "0"
+   },
+   "endpoints": [
+    "/api/alpha/decisions",
+    "/api/alpha/extractions"
+   ]
+  },
+  {
+   "id": "baseten/groundhog-1",
+   "canonical_slug": "baseten/groundhog-1-20261120",
+   "name": "Baseten: Groundhog 1",
+   "created": 1795210420,
+   "context_length": 16384,
+   "architecture": {
+    "modality": "text+image->decisions",
+    "input_modalities": [
+     "text",
+     "image"
+    ],
+    "output_modalities": [
+     "decisions"
+    ],
+    "tokenizer": "Other",
+    "instruct_type": null
+   },
+   "pricing": {
+    "prompt": "0.000000035",
+    "completion": "0"
+   },
+   "endpoints": [
+    "/api/alpha/decisions"
+   ]
+  },
+  {
+   "id": "baseten/bison-1",
+   "canonical_slug": "baseten/bison-1-20261120",
+   "name": "Baseten: Bison 1",
+   "created": 1795210416,
+   "context_length": 135168,
+   "architecture": {
+    "modality": "text+image->decisions",
+    "input_modalities": [
+     "text",
+     "image"
+    ],
+    "output_modalities": [
+     "decisions"
+    ],
+    "tokenizer": "Other",
+    "instruct_type": null
+   },
+   "pricing": {
+    "prompt": "0.0000001",
+    "completion": "0"
+   },
+   "endpoints": [
+    "/api/alpha/decisions"
+   ]
+  },
+  {
+   "id": "microsoft/microsoft-decision-1.1",
+   "canonical_slug": "microsoft/microsoft-decision-1.1-20261117",
+   "name": "Microsoft: Microsoft-Decision-1.1",
+   "created": 1794938255,
+   "context_length": 32768,
+   "architecture": {
+    "modality": "text+image->decisions",
+    "input_modalities": [
+     "text",
+     "image"
+    ],
+    "output_modalities": [
+     "decisions"
+    ],
+    "tokenizer": "Other",
+    "instruct_type": null
+   },
+   "pricing": {
+    "prompt": "0.000000042",
+    "completion": "0"
+   },
+   "endpoints": [
+    "/api/alpha/decisions"
+   ],
+   "benchmarks": {
+    "design_arena": [],
+    "artificial_analysis": {
+     "intelligence_index": null,
+     "coding_index": null,
+     "agentic_index": null,
+     "finance_and_accounting_index": null,
+     "strategy_and_ops_index": null,
+     "legal_index": null,
+     "healthcare_and_medical_index": null,
+     "engineering_index": null,
+     "economics_index": null,
+     "cyber_index": null,
+     "openness_index": null,
+     "multilingual_index": null,
+     "decision_index": 68
+    }
+   }
+  },
+  {
+   "id": "liquid/d1.2-ultra",
+   "canonical_slug": "liquid/d1.2-ultra-20261116",
+   "name": "LiquidAI: d1.2-ultra",
+   "created": 1794861918,
+   "context_length": 65536,
+   "architecture": {
+    "modality": "text+image->decisions",
+    "input_modalities": [
+     "text",
+     "image"
+    ],
+    "output_modalities": [
+     "decisions"
+    ],
+    "tokenizer": "Other",
+    "instruct_type": null
+   },
+   "pricing": {
+    "prompt": "0.000000042",
+    "completion": "0"
+   },
+   "endpoints": [
+    "/api/alpha/decisions",
+    "/api/alpha/extractions"
+   ],
+   "benchmarks": {
+    "design_arena": [],
+    "artificial_analysis": {
+     "intelligence_index": null,
+     "coding_index": null,
+     "agentic_index": null,
+     "finance_and_accounting_index": null,
+     "strategy_and_ops_index": null,
+     "legal_index": null,
+     "healthcare_and_medical_index": null,
+     "engineering_index": null,
+     "economics_index": null,
+     "cyber_index": null,
+     "openness_index": null,
+     "multilingual_index": null,
+     "decision_index": 75
+    }
+   }
+  },
+  {
+   "id": "liquid/d1.2",
+   "canonical_slug": "liquid/d1.2-20261116",
+   "name": "LiquidAI: d1.2",
+   "created": 1794861505,
+   "context_length": 65536,
+   "architecture": {
+    "modality": "text+image->decisions",
+    "input_modalities": [
+     "text",
+     "image"
+    ],
+    "output_modalities": [
+     "decisions"
+    ],
+    "tokenizer": "Other",
+    "instruct_type": null
+   },
+   "pricing": {
+    "prompt": "0.00000002",
+    "completion": "0"
+   },
+   "endpoints": [
+    "/api/alpha/decisions",
+    "/api/alpha/extractions"
+   ],
+   "benchmarks": {
+    "design_arena": [],
+    "artificial_analysis": {
+     "intelligence_index": null,
+     "coding_index": null,
+     "agentic_index": null,
+     "finance_and_accounting_index": null,
+     "strategy_and_ops_index": null,
+     "legal_index": null,
+     "healthcare_and_medical_index": null,
+     "engineering_index": null,
+     "economics_index": null,
+     "cyber_index": null,
+     "openness_index": null,
+     "multilingual_index": null,
+     "decision_index": 69
+    }
+   }
+  },
+  {
+   "id": "heygen/heygen-decision-1-turbo",
+   "canonical_slug": "heygen/heygen-decision-1-turbo-20261112",
+   "name": "HeyGen: HeyGen Decision 1 Turbo",
+   "created": 1794530513,
+   "context_length": 262144,
+   "architecture": {
+    "modality": "text+image+audio+video->decisions",
+    "input_modalities": [
+     "text",
+     "image",
+     "video",
+     "audio"
+    ],
+    "output_modalities": [
+     "decisions"
+    ],
+    "tokenizer": "Other",
+    "instruct_type": null
+   },
+   "pricing": {
+    "prompt": "0.00000009",
+    "completion": "0"
+   },
+   "endpoints": [
+    "/api/alpha/decisions"
+   ]
+  },
+  {
+   "id": "heygen/heygen-decision-1",
+   "canonical_slug": "heygen/heygen-decision-1-20261112",
+   "name": "HeyGen: HeyGen Decision 1",
+   "created": 1794530508,
+   "context_length": 262144,
+   "architecture": {
+    "modality": "text+image+audio+video->decisions",
+    "input_modalities": [
+     "text",
+     "image",
+     "video",
+     "audio"
+    ],
+    "output_modalities": [
+     "decisions"
+    ],
+    "tokenizer": "Other",
+    "instruct_type": null
+   },
+   "pricing": {
+    "prompt": "0.00000014",
+    "completion": "0"
+   },
+   "endpoints": [
+    "/api/alpha/decisions"
+   ]
+  },
+  {
+   "id": "perplexity/pplx-decider-flash-v1.3:free",
+   "canonical_slug": "perplexity/pplx-decider-flash-v1.3-20261112",
+   "name": "Perplexity: Decider Flash V1.3 (free)",
+   "created": 1794507466,
+   "context_length": 262144,
+   "architecture": {
+    "modality": "text+image->decisions",
+    "input_modalities": [
+     "text",
+     "image"
+    ],
+    "output_modalities": [
+     "decisions"
+    ],
+    "tokenizer": "Other",
+    "instruct_type": null
+   },
+   "pricing": {
+    "prompt": "0",
+    "completion": "0"
+   },
+   "endpoints": [
+    "/api/alpha/decisions",
+    "/api/alpha/extractions"
+   ],
+   "benchmarks": {
+    "design_arena": [],
+    "artificial_analysis": {
+     "intelligence_index": null,
+     "coding_index": null,
+     "agentic_index": null,
+     "finance_and_accounting_index": null,
+     "strategy_and_ops_index": null,
+     "legal_index": null,
+     "healthcare_and_medical_index": null,
+     "engineering_index": null,
+     "economics_index": null,
+     "cyber_index": null,
+     "openness_index": null,
+     "multilingual_index": null,
+     "decision_index": 64
+    }
+   }
+  },
+  {
+   "id": "perplexity/pplx-decider-v1.3:free",
+   "canonical_slug": "perplexity/pplx-decider-v1.3-20261112",
+   "name": "Perplexity: Decider V1.3 (free)",
+   "created": 1794507462,
+   "context_length": 262144,
+   "architecture": {
+    "modality": "text+image->decisions",
+    "input_modalities": [
+     "text",
+     "image"
+    ],
+    "output_modalities": [
+     "decisions"
+    ],
+    "tokenizer": "Other",
+    "instruct_type": null
+   },
+   "pricing": {
+    "prompt": "0",
+    "completion": "0"
+   },
+   "endpoints": [
+    "/api/alpha/decisions",
+    "/api/alpha/extractions"
+   ],
+   "benchmarks": {
+    "design_arena": [],
+    "artificial_analysis": {
+     "intelligence_index": null,
+     "coding_index": null,
+     "agentic_index": null,
+     "finance_and_accounting_index": null,
+     "strategy_and_ops_index": null,
+     "legal_index": null,
+     "healthcare_and_medical_index": null,
+     "engineering_index": null,
+     "economics_index": null,
+     "cyber_index": null,
+     "openness_index": null,
+     "multilingual_index": null,
+     "decision_index": 70
+    }
+   }
+  },
+  {
+   "id": "google/gemini-decision-1",
+   "canonical_slug": "google/gemini-decision-1-20261111",
+   "name": "Google: Gemini Decision 1",
+   "created": 1794402686,
+   "context_length": 262144,
+   "architecture": {
+    "modality": "text+image+file+audio+video->decisions",
+    "input_modalities": [
+     "text",
+     "image",
+     "audio",
+     "video",
+     "file"
+    ],
+    "output_modalities": [
+     "decisions"
+    ],
+    "tokenizer": "Gemini",
+    "instruct_type": null
+   },
+   "pricing": {
+    "prompt": "0.0000001",
+    "completion": "0",
+    "web_search": "0.014"
+   },
+   "endpoints": [
+    "/api/alpha/decisions"
+   ],
+   "benchmarks": {
+    "design_arena": [],
+    "artificial_analysis": {
+     "intelligence_index": null,
+     "coding_index": null,
+     "agentic_index": null,
+     "finance_and_accounting_index": null,
+     "strategy_and_ops_index": null,
+     "legal_index": null,
+     "healthcare_and_medical_index": null,
+     "engineering_index": null,
+     "economics_index": null,
+     "cyber_index": null,
+     "openness_index": null,
+     "multilingual_index": null,
+     "decision_index": 66
+    }
+   }
+  },
+  {
+   "id": "nace-ai/drex-max-finance",
+   "canonical_slug": "nace-ai/drex-max-finance-20261110",
+   "name": "Nace.AI: Drex Max Finance",
+   "created": 1794275820,
+   "context_length": 262144,
+   "architecture": {
+    "modality": "text+image->decisions",
+    "input_modalities": [
+     "text",
+     "image"
+    ],
+    "output_modalities": [
+     "decisions"
+    ],
+    "tokenizer": "Other",
+    "instruct_type": null
+   },
+   "pricing": {
+    "prompt": "0.00000006",
+    "completion": "0",
+    "input_cache_read": "0.00000006"
+   },
+   "endpoints": [
+    "/api/alpha/decisions"
+   ]
+  },
+  {
+   "id": "parallel/decisions-fast",
+   "canonical_slug": "parallel/decisions-fast-20261106",
+   "name": "Parallel: Decisions Fast",
+   "created": 1793940659,
+   "context_length": 32000,
+   "architecture": {
+    "modality": "text->decisions",
+    "input_modalities": [
+     "text"
+    ],
+    "output_modalities": [
+     "decisions"
+    ],
+    "tokenizer": "Other",
+    "instruct_type": null
+   },
+   "pricing": {
+    "prompt": "0",
+    "completion": "0",
+    "request": "0.001"
+   },
+   "endpoints": [
+    "/api/alpha/decisions"
+   ]
+  },
+  {
+   "id": "morph/reflex",
+   "canonical_slug": "morph/reflex-20261103",
+   "name": "Morph: Reflex",
+   "created": 1793741446,
+   "context_length": 65536,
+   "architecture": {
+    "modality": "text+image->decisions",
+    "input_modalities": [
+     "text",
+     "image"
+    ],
+    "output_modalities": [
+     "decisions"
+    ],
+    "tokenizer": "Other",
+    "instruct_type": null
+   },
+   "pricing": {
+    "prompt": "0.000000042",
+    "completion": "0",
+    "input_cache_read": "0.000000002"
+   },
+   "endpoints": [
+    "/api/alpha/decisions"
+   ]
+  },
+  {
+   "id": "baseten/joey-1",
+   "canonical_slug": "baseten/joey-1-20261029",
+   "name": "Baseten: Joey 1",
+   "created": 1793301887,
+   "context_length": 16384,
+   "architecture": {
+    "modality": "text+image->decisions",
+    "input_modalities": [
+     "text",
+     "image"
+    ],
+    "output_modalities": [
+     "decisions"
+    ],
+    "tokenizer": "Other",
+    "instruct_type": null
+   },
+   "pricing": {
+    "prompt": "0.00000001",
+    "completion": "0"
+   },
+   "endpoints": [
+    "/api/alpha/decisions"
+   ]
+  },
+  {
+   "id": "~liquid/d1-ultra-latest",
+   "canonical_slug": "~liquid/d1-ultra-latest",
+   "name": "LiquidAI: d1-ultra Latest",
+   "created": 1793127477,
+   "context_length": 65536,
+   "architecture": {
+    "modality": "text+image->decisions",
+    "input_modalities": [
+     "text",
+     "image"
+    ],
+    "output_modalities": [
+     "decisions"
+    ],
+    "tokenizer": "Router",
+    "instruct_type": null
+   },
+   "pricing": {
+    "prompt": "0.000000042",
+    "completion": "0"
+   },
+   "endpoints": [
+    "/api/alpha/decisions"
+   ],
+   "alias_target": {
+    "slug": "liquid/d1.3-ultra",
+    "name": "LiquidAI: d1.3-ultra"
+   }
+  },
+  {
+   "id": "~liquid/d1-latest",
+   "canonical_slug": "~liquid/d1-latest",
+   "name": "LiquidAI: d1 Latest",
+   "created": 1793127475,
+   "context_length": 65536,
+   "architecture": {
+    "modality": "text+image->decisions",
+    "input_modalities": [
+     "text",
+     "image"
+    ],
+    "output_modalities": [
+     "decisions"
+    ],
+    "tokenizer": "Router",
+    "instruct_type": null
+   },
+   "pricing": {
+    "prompt": "0.00000002",
+    "completion": "0"
+   },
+   "endpoints": [
+    "/api/alpha/decisions",
+    "/api/alpha/extractions"
+   ],
+   "alias_target": {
+    "slug": "liquid/d1.2",
+    "name": "LiquidAI: d1.2"
+   }
+  },
+  {
+   "id": "baseten/mammoth-1",
+   "canonical_slug": "baseten/mammoth-1-20261021",
+   "name": "Baseten: Mammoth 1",
+   "created": 1792622578,
+   "context_length": 16384,
+   "architecture": {
+    "modality": "text+image->decisions",
+    "input_modalities": [
+     "text",
+     "image"
+    ],
+    "output_modalities": [
+     "decisions"
+    ],
+    "tokenizer": "Other",
+    "instruct_type": null
+   },
+   "pricing": {
+    "prompt": "0.0000001",
+    "completion": "0"
+   },
+   "endpoints": [
+    "/api/alpha/decisions"
+   ],
+   "benchmarks": {
+    "design_arena": [],
+    "artificial_analysis": {
+     "intelligence_index": null,
+     "coding_index": null,
+     "agentic_index": null,
+     "finance_and_accounting_index": null,
+     "strategy_and_ops_index": null,
+     "legal_index": null,
+     "healthcare_and_medical_index": null,
+     "engineering_index": null,
+     "economics_index": null,
+     "cyber_index": null,
+     "openness_index": null,
+     "multilingual_index": null,
+     "decision_index": 71
+    }
+   }
+  },
+  {
+   "id": "baseten/elephant-1",
+   "canonical_slug": "baseten/elephant-1-20261021",
+   "name": "Baseten: Elephant 1",
+   "created": 1792622577,
+   "context_length": 16384,
+   "architecture": {
+    "modality": "text+image->decisions",
+    "input_modalities": [
+     "text",
+     "image"
+    ],
+    "output_modalities": [
+     "decisions"
+    ],
+    "tokenizer": "Other",
+    "instruct_type": null
+   },
+   "pricing": {
+    "prompt": "0.000000035",
+    "completion": "0"
+   },
+   "endpoints": [
+    "/api/alpha/decisions"
+   ],
+   "benchmarks": {
+    "design_arena": [],
+    "artificial_analysis": {
+     "intelligence_index": null,
+     "coding_index": null,
+     "agentic_index": null,
+     "finance_and_accounting_index": null,
+     "strategy_and_ops_index": null,
+     "legal_index": null,
+     "healthcare_and_medical_index": null,
+     "engineering_index": null,
+     "economics_index": null,
+     "cyber_index": null,
+     "openness_index": null,
+     "multilingual_index": null,
+     "decision_index": 66
+    }
+   }
+  },
+  {
+   "id": "nace-ai/drex-max",
+   "canonical_slug": "nace-ai/drex-max-20261016",
+   "name": "Nace.AI: Drex Max",
+   "created": 1792607412,
+   "context_length": 262144,
+   "architecture": {
+    "modality": "text+image->decisions",
+    "input_modalities": [
+     "text",
+     "image"
+    ],
+    "output_modalities": [
+     "decisions"
+    ],
+    "tokenizer": "Other",
+    "instruct_type": null
+   },
+   "pricing": {
+    "prompt": "0.00000006",
+    "completion": "0",
+    "input_cache_read": "0.00000006"
+   },
+   "endpoints": [
+    "/api/alpha/decisions"
+   ]
+  },
+  {
+   "id": "perplexity/pplx-decider-flash-v1.2",
+   "canonical_slug": "perplexity/pplx-decider-flash-v1.2-20261016",
+   "name": "Perplexity: Decider Flash V1.2",
+   "created": 1792183496,
+   "context_length": 262144,
+   "architecture": {
+    "modality": "text+image->decisions",
+    "input_modalities": [
+     "text",
+     "image"
+    ],
+    "output_modalities": [
+     "decisions"
+    ],
+    "tokenizer": "Other",
+    "instruct_type": null
+   },
+   "pricing": {
+    "prompt": "0.00000001",
+    "completion": "0"
+   },
+   "endpoints": [
+    "/api/alpha/decisions"
+   ],
+   "benchmarks": {
+    "design_arena": [],
+    "artificial_analysis": {
+     "intelligence_index": null,
+     "coding_index": null,
+     "agentic_index": null,
+     "finance_and_accounting_index": null,
+     "strategy_and_ops_index": null,
+     "legal_index": null,
+     "healthcare_and_medical_index": null,
+     "engineering_index": null,
+     "economics_index": null,
+     "cyber_index": null,
+     "openness_index": null,
+     "multilingual_index": null,
+     "decision_index": 60
+    }
+   }
+  },
+  {
+   "id": "perplexity/pplx-decider-v1.2",
+   "canonical_slug": "perplexity/pplx-decider-v1.2-20261016",
+   "name": "Perplexity: Decider V1.2",
+   "created": 1792183495,
+   "context_length": 262144,
+   "architecture": {
+    "modality": "text+image->decisions",
+    "input_modalities": [
+     "text",
+     "image"
+    ],
+    "output_modalities": [
+     "decisions"
+    ],
+    "tokenizer": "Other",
+    "instruct_type": null
+   },
+   "pricing": {
+    "prompt": "0.00000002",
+    "completion": "0"
+   },
+   "endpoints": [
+    "/api/alpha/decisions"
+   ],
+   "benchmarks": {
+    "design_arena": [],
+    "artificial_analysis": {
+     "intelligence_index": null,
+     "coding_index": null,
+     "agentic_index": null,
+     "finance_and_accounting_index": null,
+     "strategy_and_ops_index": null,
+     "legal_index": null,
+     "healthcare_and_medical_index": null,
+     "engineering_index": null,
+     "economics_index": null,
+     "cyber_index": null,
+     "openness_index": null,
+     "multilingual_index": null,
+     "decision_index": 70
+    }
+   }
+  },
+  {
+   "id": "~perplexity/pplx-decider-flash-latest",
+   "canonical_slug": "~perplexity/pplx-decider-flash-latest",
+   "name": "Perplexity: Decider Flash Latest",
+   "created": 1792173791,
+   "context_length": 262144,
+   "architecture": {
+    "modality": "text+image->decisions",
+    "input_modalities": [
+     "text",
+     "image"
+    ],
+    "output_modalities": [
+     "decisions"
+    ],
+    "tokenizer": "Router",
+    "instruct_type": null
+   },
+   "pricing": {
+    "prompt": "0.00000001",
+    "completion": "0"
+   },
+   "endpoints": [
+    "/api/alpha/decisions"
+   ],
+   "alias_target": {
+    "slug": "perplexity/pplx-decider-flash-v1.2",
+    "name": "Perplexity: Decider Flash V1.2"
+   }
+  },
+  {
+   "id": "~perplexity/pplx-decider-flash-latest:free",
+   "canonical_slug": "~perplexity/pplx-decider-flash-latest",
+   "name": "Perplexity: Decider Flash Latest (free)",
+   "created": 1792173791,
+   "context_length": 262144,
+   "architecture": {
+    "modality": "text+image->decisions",
+    "input_modalities": [
+     "text",
+     "image"
+    ],
+    "output_modalities": [
+     "decisions"
+    ],
+    "tokenizer": "Router",
+    "instruct_type": null
+   },
+   "pricing": {
+    "prompt": "0",
+    "completion": "0"
+   },
+   "endpoints": [
+    "/api/alpha/decisions",
+    "/api/alpha/extractions"
+   ],
+   "alias_target": {
+    "slug": "perplexity/pplx-decider-flash-v1.3",
+    "name": "Perplexity: Decider Flash V1.3"
+   }
+  },
+  {
+   "id": "respan/span-02",
+   "canonical_slug": "respan/span-02-20261015",
+   "name": "Respan: Span-02",
+   "created": 1792108973,
+   "context_length": 131072,
+   "architecture": {
+    "modality": "text+image->decisions",
+    "input_modalities": [
+     "text",
+     "image"
+    ],
+    "output_modalities": [
+     "decisions"
+    ],
+    "tokenizer": "Other",
+    "instruct_type": null
+   },
+   "pricing": {
+    "prompt": "0.00000001",
+    "completion": "0"
+   },
+   "endpoints": [
+    "/api/alpha/decisions"
+   ]
+  },
+  {
+   "id": "liquid/d1-ultra",
+   "canonical_slug": "liquid/d1-ultra-20261015",
+   "name": "LiquidAI: d1-ultra",
+   "created": 1792108354,
+   "context_length": 32768,
+   "architecture": {
+    "modality": "text+image->decisions",
+    "input_modalities": [
+     "text",
+     "image"
+    ],
+    "output_modalities": [
+     "decisions"
+    ],
+    "tokenizer": "Other",
+    "instruct_type": null
+   },
+   "pricing": {
+    "prompt": "0.000000042",
+    "completion": "0",
+    "input_cache_read": "0.000000042"
+   },
+   "endpoints": [
+    "/api/alpha/decisions"
+   ],
+   "benchmarks": {
+    "design_arena": [],
+    "artificial_analysis": {
+     "intelligence_index": null,
+     "coding_index": null,
+     "agentic_index": null,
+     "finance_and_accounting_index": null,
+     "strategy_and_ops_index": null,
+     "legal_index": null,
+     "healthcare_and_medical_index": null,
+     "engineering_index": null,
+     "economics_index": null,
+     "cyber_index": null,
+     "openness_index": null,
+     "multilingual_index": null,
+     "decision_index": 71
+    }
+   }
+  },
+  {
+   "id": "typesafe/jev-1.14",
+   "canonical_slug": "typesafe/jev-1.14-20261014",
+   "name": "TypeSafe: Jev 1.14",
+   "created": 1792021417,
+   "context_length": 262144,
+   "architecture": {
+    "modality": "text+image->decisions",
+    "input_modalities": [
+     "text",
+     "image"
+    ],
+    "output_modalities": [
+     "decisions"
+    ],
+    "tokenizer": "Other",
+    "instruct_type": null
+   },
+   "pricing": {
+    "prompt": "0.000000042",
+    "completion": "0"
+   },
+   "endpoints": [
+    "/api/alpha/decisions"
+   ],
+   "benchmarks": {
+    "design_arena": [],
+    "artificial_analysis": {
+     "intelligence_index": null,
+     "coding_index": null,
+     "agentic_index": null,
+     "finance_and_accounting_index": null,
+     "strategy_and_ops_index": null,
+     "legal_index": null,
+     "healthcare_and_medical_index": null,
+     "engineering_index": null,
+     "economics_index": null,
+     "cyber_index": null,
+     "openness_index": null,
+     "multilingual_index": null,
+     "decision_index": 66
+    }
+   }
+  },
+  {
+   "id": "~perplexity/pplx-decider-latest",
+   "canonical_slug": "~perplexity/pplx-decider-latest",
+   "name": "Perplexity: Decider Latest",
+   "created": 1792003377,
+   "context_length": 262144,
+   "architecture": {
+    "modality": "text+image->decisions",
+    "input_modalities": [
+     "text",
+     "image"
+    ],
+    "output_modalities": [
+     "decisions"
+    ],
+    "tokenizer": "Router",
+    "instruct_type": null
+   },
+   "pricing": {
+    "prompt": "0.00000002",
+    "completion": "0"
+   },
+   "endpoints": [
+    "/api/alpha/decisions"
+   ],
+   "alias_target": {
+    "slug": "perplexity/pplx-decider-v1.2",
+    "name": "Perplexity: Decider V1.2"
+   }
+  },
+  {
+   "id": "~perplexity/pplx-decider-latest:free",
+   "canonical_slug": "~perplexity/pplx-decider-latest",
+   "name": "Perplexity: Decider Latest (free)",
+   "created": 1792003377,
+   "context_length": 262144,
+   "architecture": {
+    "modality": "text+image->decisions",
+    "input_modalities": [
+     "text",
+     "image"
+    ],
+    "output_modalities": [
+     "decisions"
+    ],
+    "tokenizer": "Router",
+    "instruct_type": null
+   },
+   "pricing": {
+    "prompt": "0",
+    "completion": "0"
+   },
+   "endpoints": [
+    "/api/alpha/decisions",
+    "/api/alpha/extractions"
+   ],
+   "alias_target": {
+    "slug": "perplexity/pplx-decider-v1.3",
+    "name": "Perplexity: Decider V1.3"
+   }
+  },
+  {
+   "id": "scaledown/classify-1",
+   "canonical_slug": "scaledown/classify-1-20260928",
+   "name": "ScaleDown: Classify-1",
+   "created": 1791893334,
+   "context_length": 1000000,
+   "architecture": {
+    "modality": "text+image+file->decisions",
+    "input_modalities": [
+     "text",
+     "image",
+     "file"
+    ],
+    "output_modalities": [
+     "decisions"
+    ],
+    "tokenizer": "Other",
+    "instruct_type": null
+   },
+   "pricing": {
+    "prompt": "0.00000004",
+    "completion": "0"
+   },
+   "endpoints": [
+    "/api/alpha/decisions"
+   ]
+  },
+  {
+   "id": "nace-ai/drex-v2.0",
+   "canonical_slug": "nace-ai/drex-v2.0-20261009",
+   "name": "Nace.AI: Drex v2.0",
+   "created": 1791827066,
+   "context_length": 131072,
+   "architecture": {
+    "modality": "text->decisions",
+    "input_modalities": [
+     "text"
+    ],
+    "output_modalities": [
+     "decisions"
+    ],
+    "tokenizer": "Other",
+    "instruct_type": null
+   },
+   "pricing": {
+    "prompt": "0.00000006",
+    "completion": "0"
+   },
+   "endpoints": [
+    "/api/alpha/decisions"
+   ],
+   "benchmarks": {
+    "design_arena": [],
+    "artificial_analysis": {
+     "intelligence_index": null,
+     "coding_index": null,
+     "agentic_index": null,
+     "finance_and_accounting_index": null,
+     "strategy_and_ops_index": null,
+     "legal_index": null,
+     "healthcare_and_medical_index": null,
+     "engineering_index": null,
+     "economics_index": null,
+     "cyber_index": null,
+     "openness_index": null,
+     "multilingual_index": null,
+     "decision_index": 62
+    }
+   }
+  },
+  {
+   "id": "microsoft/microsoft-decision-1",
+   "canonical_slug": "microsoft/microsoft-decision-1-20261009",
+   "name": "Microsoft: Microsoft-Decision-1",
+   "created": 1791584978,
+   "context_length": 32768,
+   "architecture": {
+    "modality": "text->decisions",
+    "input_modalities": [
+     "text"
+    ],
+    "output_modalities": [
+     "decisions"
+    ],
+    "tokenizer": "Other",
+    "instruct_type": null
+   },
+   "pricing": {
+    "prompt": "0.000000042",
+    "completion": "0"
+   },
+   "endpoints": [
+    "/api/alpha/decisions"
+   ],
+   "benchmarks": {
+    "design_arena": [],
+    "artificial_analysis": {
+     "intelligence_index": null,
+     "coding_index": null,
+     "agentic_index": null,
+     "finance_and_accounting_index": null,
+     "strategy_and_ops_index": null,
+     "legal_index": null,
+     "healthcare_and_medical_index": null,
+     "engineering_index": null,
+     "economics_index": null,
+     "cyber_index": null,
+     "openness_index": null,
+     "multilingual_index": null,
+     "decision_index": 62
+    }
+   }
+  },
+  {
+   "id": "nace-ai/drex-v1.5",
+   "canonical_slug": "nace-ai/drex-v1.5-20261009",
+   "name": "Nace.AI: Drex v1.5",
+   "created": 1791583576,
+   "context_length": 131072,
+   "architecture": {
+    "modality": "text->decisions",
+    "input_modalities": [
+     "text"
+    ],
+    "output_modalities": [
+     "decisions"
+    ],
+    "tokenizer": "Other",
+    "instruct_type": null
+   },
+   "pricing": {
+    "prompt": "0.00000004",
+    "completion": "0"
+   },
+   "endpoints": [
+    "/api/alpha/decisions"
+   ]
+  },
+  {
+   "id": "cloudflare/clef-omni",
+   "canonical_slug": "cloudflare/clef-omni-20261009",
+   "name": "Cloudflare: Clef Omni",
+   "created": 1791577078,
+   "context_length": 65536,
+   "architecture": {
+    "modality": "text+image+audio+video->decisions",
+    "input_modalities": [
+     "text",
+     "image",
+     "audio",
+     "video"
+    ],
+    "output_modalities": [
+     "decisions"
+    ],
+    "tokenizer": "Qwen",
+    "instruct_type": null
+   },
+   "pricing": {
+    "prompt": "0.00000015",
+    "completion": "0"
+   },
+   "endpoints": [
+    "/api/alpha/decisions"
+   ],
+   "benchmarks": {
+    "design_arena": [],
+    "artificial_analysis": {
+     "intelligence_index": null,
+     "coding_index": null,
+     "agentic_index": null,
+     "finance_and_accounting_index": null,
+     "strategy_and_ops_index": null,
+     "legal_index": null,
+     "healthcare_and_medical_index": null,
+     "engineering_index": null,
+     "economics_index": null,
+     "cyber_index": null,
+     "openness_index": null,
+     "multilingual_index": null,
+     "decision_index": 58
+    }
+   }
+  },
+  {
+   "id": "upstage/solar-decide-flash",
+   "canonical_slug": "upstage/solar-decide-flash-20261008",
+   "name": "Upstage: Solar Decide Flash",
+   "created": 1791419983,
+   "context_length": 524288,
+   "architecture": {
+    "modality": "text->decisions",
+    "input_modalities": [
+     "text"
+    ],
+    "output_modalities": [
+     "decisions"
+    ],
+    "tokenizer": "Other",
+    "instruct_type": null
+   },
+   "pricing": {
+    "prompt": "0.00000005",
+    "completion": "0",
+    "input_cache_read": "0.00000005"
+   },
+   "endpoints": [
+    "/api/alpha/decisions"
+   ]
+  },
+  {
+   "id": "openai/gpt-6-luna-decisions",
+   "canonical_slug": "openai/gpt-6-luna-decisions-20261006",
+   "name": "OpenAI: GPT-6 Luna Decisions",
+   "created": 1791321558,
+   "context_length": 1050000,
+   "architecture": {
+    "modality": "text+image->decisions",
+    "input_modalities": [
+     "text",
+     "image"
+    ],
+    "output_modalities": [
+     "decisions"
+    ],
+    "tokenizer": "GPT",
+    "instruct_type": null
+   },
+   "pricing": {
+    "prompt": "0.0000001",
+    "completion": "0",
+    "input_cache_read": "0",
+    "input_cache_write": "0"
+   },
+   "endpoints": [
+    "/api/alpha/decisions"
+   ],
+   "benchmarks": {
+    "design_arena": [],
+    "artificial_analysis": {
+     "intelligence_index": null,
+     "coding_index": null,
+     "agentic_index": null,
+     "finance_and_accounting_index": null,
+     "strategy_and_ops_index": null,
+     "legal_index": null,
+     "healthcare_and_medical_index": null,
+     "engineering_index": null,
+     "economics_index": null,
+     "cyber_index": null,
+     "openness_index": null,
+     "multilingual_index": null,
+     "decision_index": 60
+    }
+   }
+  },
+  {
+   "id": "cloudflare/clef-flash",
+   "canonical_slug": "cloudflare/clef-flash",
+   "name": "Cloudflare: Clef Flash",
+   "created": 1790870973,
+   "context_length": 24576,
+   "architecture": {
+    "modality": "text+image->decisions",
+    "input_modalities": [
+     "text",
+     "image"
+    ],
+    "output_modalities": [
+     "decisions"
+    ],
+    "tokenizer": "Qwen",
+    "instruct_type": null
+   },
+   "pricing": {
+    "prompt": "0.000000038",
+    "completion": "0"
+   },
+   "endpoints": [
+    "/api/alpha/decisions"
+   ]
+  },
+  {
+   "id": "cloudflare/clef",
+   "canonical_slug": "cloudflare/clef",
+   "name": "Cloudflare: Clef",
+   "created": 1790870972,
+   "context_length": 65537,
+   "architecture": {
+    "modality": "text+image->decisions",
+    "input_modalities": [
+     "text",
+     "image"
+    ],
+    "output_modalities": [
+     "decisions"
+    ],
+    "tokenizer": "Qwen",
+    "instruct_type": null
+   },
+   "pricing": {
+    "prompt": "0.00000024",
+    "completion": "0"
+   },
+   "endpoints": [
+    "/api/alpha/decisions"
+   ],
+   "benchmarks": {
+    "design_arena": [],
+    "artificial_analysis": {
+     "intelligence_index": null,
+     "coding_index": null,
+     "agentic_index": null,
+     "finance_and_accounting_index": null,
+     "strategy_and_ops_index": null,
+     "legal_index": null,
+     "healthcare_and_medical_index": null,
+     "engineering_index": null,
+     "economics_index": null,
+     "cyber_index": null,
+     "openness_index": null,
+     "multilingual_index": null,
+     "decision_index": 60
+    }
+   }
+  },
+  {
+   "id": "togethercomputer/tev1-4b-experimental",
+   "canonical_slug": "togethercomputer/tev1-4b-experimental-20260923",
+   "name": "Together: Tev1 4B Experimental",
+   "created": 1790795429,
+   "context_length": 32768,
+   "architecture": {
+    "modality": "text->decisions",
+    "input_modalities": [
+     "text"
+    ],
+    "output_modalities": [
+     "decisions"
+    ],
+    "tokenizer": "Qwen3",
+    "instruct_type": null
+   },
+   "pricing": {
+    "prompt": "0.000000042",
+    "completion": "0"
+   },
+   "endpoints": [
+    "/api/alpha/decisions"
+   ]
+  },
+  {
+   "id": "upstage/solar-decide",
+   "canonical_slug": "upstage/solar-decide-20260928",
+   "name": "Upstage: Solar Decide",
+   "created": 1790592657,
+   "context_length": 524288,
+   "architecture": {
+    "modality": "text->decisions",
+    "input_modalities": [
+     "text"
+    ],
+    "output_modalities": [
+     "decisions"
+    ],
+    "tokenizer": "Other",
+    "instruct_type": null
+   },
+   "pricing": {
+    "prompt": "0.00000005",
+    "completion": "0",
+    "input_cache_read": "0.00000005"
+   },
+   "endpoints": [
+    "/api/alpha/decisions"
+   ]
+  },
+  {
+   "id": "respan/span-01",
+   "canonical_slug": "respan/span-01-20260925",
+   "name": "Respan: Span-01",
+   "created": 1790387550,
+   "context_length": 0,
+   "architecture": {
+    "modality": "text->decisions",
+    "input_modalities": [
+     "text"
+    ],
+    "output_modalities": [
+     "decisions"
+    ],
+    "tokenizer": "Other",
+    "instruct_type": null
+   },
+   "pricing": {
+    "prompt": "0.00000002",
+    "completion": "0"
+   },
+   "endpoints": [
+    "/api/alpha/decisions"
+   ]
+  },
+  {
+   "id": "respan/span-01-lite",
+   "canonical_slug": "respan/span-01-lite-20260925",
+   "name": "Respan: Span-01 Lite",
+   "created": 1790387542,
+   "context_length": 0,
+   "architecture": {
+    "modality": "text->decisions",
+    "input_modalities": [
+     "text"
+    ],
+    "output_modalities": [
+     "decisions"
+    ],
+    "tokenizer": "Other",
+    "instruct_type": null
+   },
+   "pricing": {
+    "prompt": "0",
+    "completion": "0"
+   },
+   "endpoints": [
+    "/api/alpha/decisions"
+   ]
+  },
+  {
+   "id": "respan/span-01-lite:free",
+   "canonical_slug": "respan/span-01-lite-20260925",
+   "name": "Respan: Span-01 Lite (free)",
+   "created": 1790387542,
+   "context_length": 0,
+   "architecture": {
+    "modality": "text->decisions",
+    "input_modalities": [
+     "text"
+    ],
+    "output_modalities": [
+     "decisions"
+    ],
+    "tokenizer": "Other",
+    "instruct_type": null
+   },
+   "pricing": {
+    "prompt": "0",
+    "completion": "0"
+   },
+   "endpoints": [
+    "/api/alpha/decisions"
+   ]
+  },
+  {
+   "id": "jaredpalmer/kev-4b",
+   "canonical_slug": "jaredpalmer/kev-4b-20260924",
+   "name": "Jared Palmer: Kev 4B",
+   "created": 1790354233,
+   "context_length": 8192,
+   "architecture": {
+    "modality": "text->decisions",
+    "input_modalities": [
+     "text"
+    ],
+    "output_modalities": [
+     "decisions"
+    ],
+    "tokenizer": "Other",
+    "instruct_type": null
+   },
+   "pricing": {
+    "prompt": "0.000000042",
+    "completion": "0"
+   },
+   "endpoints": [
+    "/api/alpha/decisions"
+   ]
+  },
+  {
+   "id": "~typesafe/jev-latest",
+   "canonical_slug": "~typesafe/jev-latest",
+   "name": "TypeSafe: Jev Latest",
+   "created": 1789689685,
+   "context_length": 262144,
+   "architecture": {
+    "modality": "text+image->decisions",
+    "input_modalities": [
+     "text",
+     "image"
+    ],
+    "output_modalities": [
+     "decisions"
+    ],
+    "tokenizer": "Router",
+    "instruct_type": null
+   },
+   "pricing": {
+    "prompt": "0.000000042",
+    "completion": "0"
+   },
+   "endpoints": [
+    "/api/alpha/decisions"
+   ],
+   "alias_target": {
+    "slug": "typesafe/jev-1.14",
+    "name": "TypeSafe: Jev 1.14"
+   }
+  },
+  {
+   "id": "typesafe/jev-1.13",
+   "canonical_slug": "typesafe/jev-1.13-20260917",
+   "name": "TypeSafe: Jev 1.13",
+   "created": 1789689684,
+   "context_length": 262144,
+   "architecture": {
+    "modality": "text+image->decisions",
+    "input_modalities": [
+     "text",
+     "image"
+    ],
+    "output_modalities": [
+     "decisions"
+    ],
+    "tokenizer": "Other",
+    "instruct_type": null
+   },
+   "pricing": {
+    "prompt": "0.000000042",
+    "completion": "0"
+   },
+   "endpoints": [
+    "/api/alpha/decisions"
+   ]
+  }
+ ],
+ "note": "OpenRouter GET /api/v1/models?output_modalities=all, read 2026-12-10 from the build cloud without a key: the models whose endpoints list /api/alpha/decisions, fields the app reads (OpenRouterCatalog). For DecisionAcceptanceTests.theRealListRoutesOnTheEvidence."
+}

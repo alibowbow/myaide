@@ -13,7 +13,7 @@ public final class BrowserReadNavigation {
     private BrowserReadNavigation() {}
     private static final Set<String> QUERY = Set.of("id", "no", "page", "p", "pg", "article", "article_id", "articleid", "board", "board_id", "bid", "bo_table", "wr_id", "news_id", "nid", "idx", "index", "category", "cat", "section", "type", "recommend", "exception_mode", "q", "query", "search", "keyword", "s", "s_type", "s_keyword", "sort", "order", "list_num", "offset", "limit", "date", "from", "to", "lang", "hl", "gl", "utm_source", "utm_medium", "utm_campaign", "utm_content", "utm_term",
         // Korean public sites' board, menu, search and paging keys (boardID, nttId, m, searchStr, pageIndex …); content.js lists the same.
-        "boardid", "boardseq", "bbsid", "bbs_id", "bbsno", "nttid", "ntt_id", "nttsn", "articleseq", "seq", "menuid", "menu_id", "menuno", "menu_no", "mid", "m", "searchstr", "searchtype", "searchcnd", "searchwrd", "searchkeyword", "searchcondition", "pageindex", "pageunit", "currpage", "cpage", "curpage", "pageno", "page_no", "lev", "year", "statusyn");
+        "headid", "idxno", "view_type", "boardid", "boardseq", "bbsid", "bbs_id", "bbsno", "nttid", "ntt_id", "nttsn", "articleseq", "seq", "menuid", "menu_id", "menuno", "menu_no", "mid", "m", "searchstr", "searchtype", "searchcnd", "searchwrd", "searchkeyword", "searchcondition", "pageindex", "pageunit", "currpage", "cpage", "curpage", "pageno", "page_no", "lev", "year", "statusyn");
     private static final Set<String> READ_TYPES = Set.of("best", "all", "list", "view", "read", "article", "news", "search", "title", "subject", "content", "latest", "new", "recommend", "recommendation", "popular", "gallery", "1", "0");
     private static final String ACTION = "(?i)(^|[/_.\\-])(login|signin|signout|logout|oauth|auth|authorize|callback|password|passwd|reset|verify|confirm|captcha|delete|remove|destroy|erase|purge|withdraw|unsubscribe|purchase|buy|checkout|pay|payment|order|submit|send|write|post|edit|update|upload|save|create|execute|trigger|action|redirect|revoke|approve|accept|cancel|vote|like|dislike|react|reaction|follow|unfollow|join|leave|subscribe|register|enroll|invite|share|report|block|unblock|connect|disconnect|install|run|redeem|claim|transfer|donate)([/_.\\-]|$)";
 
@@ -57,6 +57,8 @@ public final class BrowserReadNavigation {
                 String[] bits = pair.split("=", 2);
                 String key = decode(bits[0]).toLowerCase(Locale.ROOT);
                 String value = bits.length == 2 ? decode(bits[1]) : "";
+                if ((key.equals("headid") || key.equals("idxno")) && !value.matches("[0-9]{1,12}")) return false;
+                if (key.equals("view_type") && !Set.of("sm", "tm", "list").contains(value)) return false;
                 if (!QUERY.contains(key) || value.indexOf('%') >= 0 || value.length() > 400) return false;
                 if (Set.of("type", "s_type").contains(key) && !READ_TYPES.contains(value.toLowerCase(Locale.ROOT))) return false;
                 if (key.equals("recommend") && !Set.of("0", "1").contains(value)) return false;

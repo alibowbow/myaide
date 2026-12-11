@@ -108,6 +108,9 @@ const BUDDY = '<svg class="bot" viewBox="0 0 100 100" aria-hidden="true"><defs><
   // more mouths (준: "입모양 … 아직 부족"): small, each its own
   +       '<g class="m-haha"><path d="M44 59 H56 Q55.6 66.4 50 66.4 Q44.4 66.4 44 59Z" fill="#5a2134" stroke="#5a2134" stroke-width="1"/><path d="M44.5 58.9 H55.5 Q55.5 60.7 54.4 60.7 H45.6 Q44.5 60.7 44.5 58.9Z" fill="#fff" stroke="none"/><ellipse cx="50" cy="64.6" rx="2.9" ry="1.4" fill="#ff8597" stroke="none"/></g><g class="m-yay"><path d="M44.4 58.8 Q50 58.2 55.6 58.8 Q56.6 59 56 60.2 L51.5 66.1 Q50 67.6 48.5 66.1 L44 60.2 Q43.4 59 44.4 58.8Z" fill="#5a2134" stroke="none"/><path d="M47.9 64.4 Q50 62.9 52.1 64.4 L51.3 65.5 Q50 66.8 48.7 65.5Z" fill="#ff8597" stroke="none"/></g><g class="m-nya"><path d="M47.3 61 H52.7 Q52.5 65.6 50 65.6 Q47.5 65.6 47.3 61Z" fill="#5a2134" stroke="none"/><ellipse cx="50" cy="64.3" rx="1.5" ry=".8" fill="#ff8597" stroke="none"/><path d="M44.4 60 q2.8 3 5.6 0 q2.8 3 5.6 0"/></g><g class="m-gasp"><ellipse cx="50" cy="62.2" rx="2.8" ry="4.1" fill="#5a2134" stroke="none"/><ellipse cx="50" cy="64.8" rx="1.6" ry=".95" fill="#ff8597" stroke="none"/></g><g class="m-ooh"><circle cx="50" cy="61.8" r="1.9" stroke-width="1.7"/></g><g class="m-blep"><path d="M48.5 61 q0 3.2 1.5 3.2 q1.5 0 1.5 -3.2z" fill="#ff8597" stroke="none"/><path d="M50 61.6 V63" stroke="#ec6079" stroke-width=".6"/><path d="M46.2 61 H53.8"/></g><g class="m-pant"><path d="M44.5 58.8 H55.5 Q55 64.8 50 64.8 Q45 64.8 44.5 58.8Z" fill="#5a2134" stroke="none"/><path d="M47.6 62.2 Q50 61.2 52.4 62.2 V65.6 Q52.4 68 50 68 Q47.6 68 47.6 65.6Z" fill="#ff8597" stroke="none"/><path d="M50 63.2 V65.8" stroke="#ec6079" stroke-width=".8"/></g><g class="m-sob"><path d="M44.2 65.4 Q44.4 59.4 50 59.3 Q55.6 59.4 55.8 65.4 Q55 66.1 53.9 65.2 Q50 62.9 46.1 65.2 Q45 66.1 44.2 65.4Z" fill="#5a2134" stroke="none"/><path d="M47.2 64.2 Q50 61.9 52.8 64.2 Q50 63.5 47.2 64.2Z" fill="#ff8597" stroke="none"/></g><g class="m-eep"><path d="M46.2 64 Q46.4 59.4 50 59.4 Q53.6 59.4 53.8 64 Q50 63.1 46.2 64Z" fill="#5a2134" stroke="none"/><ellipse cx="50" cy="62.8" rx="1.6" ry=".6" fill="#ff8597" stroke="none"/></g><g class="m-smooch"><path d="M50 65.2 C46.6 63.2 46 60 48.1 59.5 C49 59.3 49.7 59.9 50 60.6 C50.3 59.9 51 59.3 51.9 59.5 C54 60 53.4 63.2 50 65.2Z" fill="#ff6f91" stroke="none"/></g><g class="m-hmm"><path d="M48.4 60.2 Q48.6 61.5 49.8 61.5 H54.4"/></g><g class="m-squig"><path d="M46.4 61.6 Q48.2 59.6 50 61.2 Q51.8 62.8 53.6 60.8"/></g><g class="m-bunny"><rect x="48.1" y="61.5" width="1.9" height="2.9" rx=".6" fill="#fff" stroke-width=".8"/><rect x="50" y="61.5" width="1.9" height="2.9" rx=".6" fill="#fff" stroke-width=".8"/><path d="M45 60.2 Q50 64.6 55 60.2"/></g><g class="m-nom"><g class="nm-o"><ellipse cx="50" cy="62" rx="2.6" ry="2.4" fill="#5a2134" stroke="none"/><ellipse cx="50" cy="63.5" rx="1.5" ry=".75" fill="#ff8597" stroke="none"/></g><path class="nm-c" d="M47 61.4 Q50 63.4 53 61.4"/></g><g class="m-wee"><path d="M47.3 60.2 H52.7 Q52.4 64 50 64 Q47.6 64 47.3 60.2Z" fill="#5a2134" stroke="none"/><ellipse cx="50" cy="63" rx="1.4" ry=".7" fill="#ff8597" stroke="none"/></g><g class="m-fang"><path d="M51.3 62.3 L54.7 61.1 L53.5 65Z" fill="#fff" stroke-width=".8"/><path d="M45 60.2 Q50 64.6 55 60.2"/></g><g class="m-square"><rect x="46.6" y="59.2" width="6.8" height="5.4" rx="1.7" fill="#5a2134" stroke="none"/><ellipse cx="50" cy="63.5" rx="2.2" ry=".85" fill="#ff8597" stroke="none"/></g><g class="m-lopsy"><path d="M45.4 60.2 Q50 61 55.6 58.6 Q55.4 64.8 50.6 64.6 Q46.6 64.4 45.4 60.2Z" fill="#5a2134" stroke="none"/><ellipse cx="51.6" cy="63.4" rx="2" ry=".9" fill="#ff8597" stroke="none" transform="rotate(-12 51.6 63.4)"/></g><circle class="m-whistle" cx="53" cy="61" r="1.6"/>'
   +       '<path class="m-hat" d="M46.5 62.4 L50 59 L53.5 62.4"/><path class="m-tiny" d="M47.6 60.6 Q50 62.4 52.4 60.6"/>'
+  // the mouth as it talks (준: "퍼레 말할 때 입이 어색하게 움직여", "입모양 귀엽게"): one small outline that opens to the vowel being
+  // said and closes to the smile (board.css .m-talk, the shape by data-say; lipsOn below), a tongue low in it
+  +       '<g class="m-talk"><path class="tk-in" d="M45.4 61.7 C45.4 61.48 45.85 61.3 46.4 61.3 C48.8 62 51.2 62 53.6 61.3 C54.15 61.3 54.6 61.48 54.6 61.7 C54.6 62.14 52.54 62.5 50 62.5 C47.46 62.5 45.4 62.14 45.4 61.7Z"/><ellipse class="tk-tg" cx="50" cy="62.2" rx=".1" ry=".1"/></g>'
   +       '<g class="acc shades"><rect x="29" y="41" width="20" height="13" rx="5.5" fill="#23232e"/><rect x="51" y="41" width="20" height="13" rx="5.5" fill="#23232e"/><path d="M49 45 h2" stroke="#23232e" stroke-width="2"/><path d="M32 44 l5 -1.5" stroke="#fff" stroke-opacity=".5" stroke-width="1.6" stroke-linecap="round"/></g>'
   +       '<g class="acc mask"><rect x="23" y="39" width="54" height="16" rx="8" fill="#5b6bbf"/><path d="M31 47 q4 3 8 0 M61 47 q4 3 8 0" stroke="#fff" stroke-width="1.8" fill="none" stroke-linecap="round"/></g>'
   +       '<g class="acc goggles"><path d="M20 34 H80" stroke="#7a5236" stroke-width="3.5"/><circle cx="38" cy="34" r="7.5" fill="#9fd7ff" stroke="#7a5236" stroke-width="2.4"/><circle cx="62" cy="34" r="7.5" fill="#9fd7ff" stroke="#7a5236" stroke-width="2.4"/><path d="M35 31 l3 -2 M59 31 l3 -2" stroke="#fff" stroke-width="1.6" stroke-linecap="round"/></g></g>'
@@ -237,6 +240,16 @@ const BUDDY = '<svg class="bot" viewBox="0 0 100 100" aria-hidden="true"><defs><
   +   '<g class="acc flag"><path d="M88 70 V30" stroke="#8a93a3" stroke-width="1.8"/><path class="cloth" d="M88 31 H104 L100 37 L104 43 H88Z" fill="#5bc0eb"/></g>'
   +   '<g class="acc camera"><rect x="-3" y="56" width="22" height="15" rx="3" fill="#3b3f52"/><rect x="2" y="53" width="7" height="4" rx="1" fill="#3b3f52"/><circle cx="8" cy="63.5" r="5" fill="#9fd7ff" stroke="#c9ced9" stroke-width="1.6"/><circle cx="15.5" cy="59" r="1.2" fill="#ff6f6f"/></g>'
   +   '<g class="acc bubblewand"><path d="M90 70 L92 44" stroke="#c4b5fd" stroke-width="2" stroke-linecap="round"/><circle cx="92.5" cy="38" r="5.5" fill="none" stroke="#c4b5fd" stroke-width="1.8"/><circle class="pop1" cx="84" cy="26" r="3.4" fill="#dff3ff" fill-opacity=".45" stroke="#fff" stroke-width=".8"/><circle class="pop2" cx="96" cy="20" r="2.4" fill="#dff3ff" fill-opacity=".45" stroke="#fff" stroke-width=".8"/></g>'
+  // for the new plays (준: "다양한 소품들도 갖춰주고"): held at the arm's end like the wand, never an arm of their own
+  +   '<g class="acc brush"><path d="M87.6 69 L96.4 43.4" stroke="#c98a3c" stroke-width="2.6" stroke-linecap="round"/><path d="M96.2 44 L97.4 40.4" stroke="#b9bccb" stroke-width="3" stroke-linecap="round"/><path d="M95.6 41.4 Q95.4 35.4 99.4 31.6 Q101 36 98.8 41.6 Q97.2 42.6 95.6 41.4Z" fill="#ff6f91"/></g>'
+  +   '<g class="acc palette"><path d="M-7 61 C-7 52.6 5 50 13.4 54 C19.6 57 19.4 63.6 14.2 65.4 C10.6 66.6 11.4 70.4 6.6 71.6 C-1.6 73.6 -7 68 -7 61Z" fill="#ecc890" stroke="#c99b5c" stroke-width="1"/><circle cx="10.6" cy="61.2" r="1.9" fill="#c99b5c"/><circle cx="-2" cy="58.6" r="2.4" fill="#ff6f91"/><circle cx="3.6" cy="55.4" r="2.2" fill="#ffd36e"/><circle cx="9.8" cy="55.8" r="2" fill="#5bc0eb"/><circle cx="-1.4" cy="65.2" r="2.2" fill="#7cc576"/><circle cx="4.6" cy="67.4" r="2" fill="#c4b5fd"/></g>'
+  +   '<g class="acc telescope" transform="rotate(52 10 64)"><rect x="8" y="61.8" width="7" height="4.4" rx="1" fill="#3b3f52"/><rect x="-6" y="60.4" width="14.4" height="7.2" rx="1" fill="#5b8def"/><rect x="-1" y="60.4" width="2" height="7.2" fill="#ffd36e"/><rect x="-16.6" y="59.4" width="11" height="9.2" rx="1.4" fill="#3a6fd6"/><ellipse cx="-16.6" cy="64" rx="1.3" ry="4.2" fill="#9fd7ff"/></g>'
+  +   '<g class="acc ukulele" transform="rotate(22 92 64)"><rect x="90.8" y="30" width="2.6" height="26" rx="1" fill="#8a5531"/><rect x="90" y="26.4" width="4.2" height="5.4" rx="1.2" fill="#6b4226"/><circle cx="92.1" cy="58.6" r="5.4" fill="#e9a95a"/><circle cx="92.1" cy="66.6" r="7.2" fill="#e9a95a"/><circle cx="92.1" cy="62.4" r="2.1" fill="#6b4226"/><rect x="88.6" y="67.6" width="7" height="1.8" rx=".8" fill="#6b4226"/><path d="M91.4 30 V68 M92.8 30 V68" stroke="#fff" stroke-opacity=".7" stroke-width=".35"/></g>'
+  +   '<g class="acc racket" transform="rotate(16 90 68)"><path d="M90 71 V50" stroke="#3b3f52" stroke-width="2.4" stroke-linecap="round"/><rect x="88.5" y="62" width="3" height="9" rx="1.3" fill="#ff6f91"/><ellipse cx="90" cy="40" rx="7" ry="9.5" fill="#fff" fill-opacity=".35" stroke="#5b8def" stroke-width="2"/><path d="M85 36 H95 M84 40 H96 M85 44 H95 M87 32 V48 M90 31 V49 M93 32 V48" stroke="#d8dbe8" stroke-width=".5"/></g>'
+  +   '<g class="acc bugnet"><path d="M88 70 L95.4 35" stroke="#c98a3c" stroke-width="2" stroke-linecap="round"/><path d="M90.6 29 Q92 44 98.4 42.6 Q104.6 40 103.4 29" fill="#fff" fill-opacity=".55" stroke="#dfe3ee" stroke-width=".8"/><ellipse cx="97" cy="29" rx="6.6" ry="3" fill="none" stroke="#7cc576" stroke-width="1.6"/></g>'
+  +   '<g class="acc fishingrod"><path d="M12 69 L-16 16" stroke="#8a5531" stroke-width="1.8" stroke-linecap="round"/><circle cx="9.2" cy="63.4" r="2.6" fill="#5b6470"/><path d="M-16 16 V94" stroke="#fff" stroke-opacity=".85" stroke-width=".5"/><g class="bob"><circle cx="-16" cy="96" r="2.4" fill="#fff"/><path d="M-18.4 96 A2.4 2.4 0 0 1 -13.6 96Z" fill="#e5484d"/></g></g>'
+  +   '<g class="acc recorder" transform="rotate(-12 90 68)"><rect x="88.4" y="34" width="3.6" height="34" rx="1.8" fill="#f3e3b5" stroke="#d6c28e" stroke-width=".8"/><rect x="88.6" y="30.6" width="3.2" height="5.4" rx="1.2" fill="#e9d5a0"/><g fill="#8a6b4a"><circle cx="90.2" cy="42" r=".8"/><circle cx="90.2" cy="46.4" r=".8"/><circle cx="90.2" cy="50.8" r=".8"/><circle cx="90.2" cy="55.2" r=".8"/><circle cx="90.2" cy="59.6" r=".8"/></g><path d="M87.8 66 H92.6 L93.6 70 H86.8Z" fill="#e9d5a0"/></g>'
+  +   '<g class="acc wateringcan"><path d="M-1 58 H13 V70 Q13 72 11 72 H1 Q-1 72 -1 70Z" fill="#5bc0eb"/><path d="M1 58 Q6 49.6 11 58" fill="none" stroke="#3f9fd0" stroke-width="1.8"/><path d="M-1 63 L-11.4 54.4" stroke="#5bc0eb" stroke-width="2.6" stroke-linecap="round"/><ellipse cx="-12.6" cy="53.4" rx="2.4" ry="1.6" transform="rotate(-40 -12.6 53.4)" fill="#3f9fd0"/><g class="drops" fill="#8fd3ff"><circle cx="-15" cy="57" r="1"/><circle cx="-17.4" cy="60" r=".9"/><circle cx="-13.6" cy="61.6" r=".9"/></g></g>'
   +   '<path class="acc bolt" d="M90 12 l-7 11 h5.5 l-3 10 l9 -13 h-5.5 l3.5 -8z" fill="#ffd34d" stroke="#e0a800" stroke-width=".8" stroke-linejoin="round"/>'
   +   '<path class="acc sweat" d="M84 26 q5 7 0 10.5 q-5 -3.5 0 -10.5z" fill="#8fd3ff"/>'
   +   '<g class="acc notes"><text class="note n1" x="88" y="22">♪</text><text class="note n2" x="2" y="30">♫</text></g>'
@@ -481,6 +494,7 @@ function move(b, kind, ms) {
 let thinkAt = 0;
 function askThink(b, why, fallback, asked) {
   const now = Date.now();
+  if (voiceOn) return;
   // Do not disturb: 퍼레 keeps its words for when it is asked.
   if (!asked && b._env && b._env.dnd) return;
   // Words only now and then (준: "터치할때 프리셋 문구를 너무 많이 뱉어", "상황에 맞게 적절히 꼭 필요할때 써야지"): after words
@@ -493,6 +507,19 @@ function askThink(b, why, fallback, asked) {
   if (way === "preset") { const own = fallback || (why === "tap" ? say(b) : preset(why)); if (own) speak(b, {text: own}, 3600); return; }
   thinkAt = now; b._spoke = now;
   boards.forEach(thinking); window.boardThink(why);
+}
+
+/**
+ * Launcher controls are not pet input. Use the actual App Library boundary so
+ * the blank lower area is quiet on both folded and unfolded screens.
+ */
+function quietHomeTouch(e) {
+  const target = e.target;
+  if (!document.body.classList.contains("launcher") || !target?.closest) return false;
+  if (target.closest(".dock,.pager,.sat,#shorts,#stacks")) return true;
+  const home = target.closest("#home");
+  const library = home?.querySelector(".lib-head");
+  return !!(library && library.getClientRects().length && e.clientY >= library.getBoundingClientRect().top);
 }
 
 /*
@@ -508,6 +535,7 @@ function touchBuddy(b) {
   // Circled round twice with the finger that touched it: dizzy (the finger may leave it, the touch stays its own).
   const spin = circler(() => { const r = buddy.getBoundingClientRect(); return {x: r.left + r.width / 2, y: r.top + r.height / 2}; }, () => { if (down) { down.petted = true; quiet = Date.now(); clearTimeout(b._longT); } dizzy(b); });
   buddy.addEventListener("pointerdown", e => {
+    if (quietHomeTouch(e)) return;
     if (typeof LIFE !== "undefined") LIFE.touched();
     try { buddy.setPointerCapture(e.pointerId); } catch (x) {}
     spin.down(e);
@@ -516,7 +544,8 @@ function touchBuddy(b) {
     b._longT = setTimeout(() => {
       if (!down || down.path > 16 || lockedNow) return;
       quiet = Date.now(); buddy.classList.add("squish"); if (navigator.vibrate) try { navigator.vibrate(12); } catch (x) {}
-      if (window.boardVoice) { closeCare(b); if (b._home) b._home(); window.boardVoice(); } else openCare(b);
+      // The talk starts where 퍼레 is (준: "대화할때 평소처럼 자연스럽게 움직이면서"): no jump back to its corner.
+      if (window.boardVoice) { closeCare(b); window.boardVoice(); } else openCare(b);
     }, 520);
   });
   buddy.addEventListener("pointermove", e => {
@@ -533,19 +562,32 @@ function touchBuddy(b) {
   });
   const up = () => { clearTimeout(b._longT); buddy.classList.remove("squish"); if (down && down.petted) quiet = Date.now(); down = null; };
   buddy.addEventListener("pointerup", up); buddy.addEventListener("pointercancel", up); buddy.addEventListener("pointerleave", up);
-  buddy.addEventListener("click", () => {
-    if (Date.now() - quiet < 450) return;
+  // Taps (준: "더블클릭으로 대화 들어가는게 잘 안 먹혀"): two taps each within TAP_PAIR of the one before are the talk. Before, a
+  // single tap's hop or jelly moved 퍼레 from under the finger so the second often missed, and a tap a second earlier made a
+  // quick pair count as a third tap (a poke). Now a single tap's motion waits a moment (a second tap cancels it), a tap that
+  // just misses 퍼레 right after one on it counts, and only a run of quick taps counts.
+  const TAP_PAIR = 450;
+  const tapped = e => {
+    if (quietHomeTouch(e) || Date.now() - quiet < 450) return;
     if (voiceOn) { if (window.boardVoiceStop) window.boardVoiceStop(); return; }
-    const now = Date.now(); b._taps = (b._taps || []).filter(t => now - t < 1500).concat(now);
-    const n = b._taps.length;
+    const now = Date.now(); b._lastTap = {t: now, x: e && e.clientX || 0, y: e && e.clientY || 0};
+    b._taps = (b._taps || []).filter(t => now - t < 1500).concat(now);
+    let run = 1; for (let i = b._taps.length - 1; i > 0 && b._taps[i] - b._taps[i - 1] < TAP_PAIR; i--) run++;
+    clearTimeout(b._cheerT); b._cheerT = 0;
     // Two quick taps: the talk, unless a third comes at once (then it is being poked).
-    if (n === 2 && now - b._taps[0] < 400) {
-      chatTimer = setTimeout(() => { chatTimer = 0; b._taps = []; if (window.boardCare) window.boardCare("talk"); if (window.boardChat) window.boardChat(); else (window.boardGo || (w => { location.href = "/do/" + encodeURIComponent(w); }))("chat"); }, 260);
+    if (run === 2) {
+      chatTimer = setTimeout(() => { chatTimer = 0; b._taps = []; b._lastTap = null; if (window.boardCare) window.boardCare("talk"); if (window.boardChat) window.boardChat(); else (window.boardGo || (w => { location.href = "/do/" + encodeURIComponent(w); }))("chat"); }, 260);
       return;
     }
-    if (n >= 3) { clearTimeout(chatTimer); chatTimer = 0; if (n === 3) { move(b, "wobble", 900); if (b._feel) b._feel("surprised", 900); } else if (n === 4) dizzy(b); return; }
-    cheer(b);
-  });
+    if (run >= 3) { clearTimeout(chatTimer); chatTimer = 0; if (run === 3) { move(b, "wobble", 900); if (b._feel) b._feel("surprised", 900); } else if (run === 4) dizzy(b); return; }
+    b._cheerT = setTimeout(() => { b._cheerT = 0; cheer(b); }, TAP_PAIR - 120);
+  };
+  buddy.addEventListener("click", tapped);
+  document.addEventListener("click", e => {
+    const last = b._lastTap; if (!last || quietHomeTouch(e) || buddy.contains(e.target) || !e.clientX && !e.clientY) return;
+    if (Date.now() - last.t > TAP_PAIR || Math.hypot(e.clientX - last.x, e.clientY - last.y) > 64) return;
+    e.preventDefault(); e.stopPropagation(); tapped(e);
+  }, true);
 }
 /**
   A finger circling round 퍼레 (준: "터치로 주변을 빙글빙글 돌리면 어지러워 한다던가"): two whole turns within four seconds, said
@@ -600,6 +642,74 @@ function thinking(b) {
   giggle, and so on, with a motion that fits; a line that calls for none keeps the plain happy face. Not while it plays on
   its own, naps or sleeps: then the face only.
 */
+/*
+  퍼레's mouth as it talks (준: "퍼레 말할 때 입이 어색하게 움직여", "입모양 귀엽게 표정도 귀엽게"): it was its smile line squashed
+  and stretched at one beat, never open. Now a small mouth that opens and closes with the words (board.css .m-talk, its shape
+  by data-say on the svg): while the letters of what it says are typed over its sound (boardVoiceState), the vowel of each
+  gives the shape (아 open, 어 a little less, 에·애 wide, 이 a flat open smile, 으 nearly shut, 오 round, 우 small and round), a
+  space narrows it, a mark closes it (to its smile, or to the closed mouth of the face it wears: a frown stays a frown), each
+  shape held 80 ms at least and each syllable a small pop (data-beat); with no
+  letters to go by (the pad's pal while an answer streams, a line typed faster than anyone talks, the sound going on after
+  the last letter) it goes on at its own uneven pace, a breath every few syllables. And its face talks along (lipsGlee): at
+  an exclamation, a laugh or now and then as it takes a breath its eyes smile for a moment, only over its plain eyes.
+*/
+const SAY_JUNG = "a e a e eo e eo e o a e e o u eo e u u eu i i".split(" ");
+/** The mouth a letter is said with: "" closes it (a space, a mark, an emoji), null leaves it as it is (a consonant letter). */
+function sayOf(ch) {
+  const c = String(ch || "").codePointAt(0) || 0;
+  if (c >= 0xAC00 && c <= 0xD7A3) return SAY_JUNG[Math.floor((c - 0xAC00) % 588 / 28)];
+  if (c >= 0x314F && c <= 0x3163) return SAY_JUNG[c - 0x314F];
+  if (c >= 0x3131 && c <= 0x314E) return "e"; // ㅋㅋ, ㅎㅎ: a laugh
+  const l = String(ch).toLowerCase();
+  if (l >= "a" && l <= "z") return ({a: "a", e: "e", i: "i", o: "o", u: "u", y: "i", w: "u"})[l] || null;
+  if (l >= "0" && l <= "9") return "eo";
+  try { if (/\p{L}/u.test(ch)) return ["a", "eo", "o", "e", "i", "u"][c % 6]; } catch (e) {}
+  // Between two words the mouth only narrows (the words run on); a comma, a full stop or the end closes it to its smile.
+  return ch === " " ? "eu" : "";
+}
+function lipsOn(svg) {
+  if (!svg) return;
+  svg.classList.add("talking");
+  if (svg._lips) return;
+  const rnd = (a, z) => a + Math.random() * (z - a);
+  let at = 0, seen = 0, next = 0, run = 3, beat = 0;
+  const put = say => { at = Date.now(); if (say) { svg.dataset.say = say; svg.dataset.beat = String(beat ^= 1); } else delete svg.dataset.say; };
+  svg._lipsFed = null;
+  svg._lips = setInterval(() => {
+    const now = Date.now(), fed = svg._lipsFed;
+    if (fed && now - fed.at < 260) {
+      // The letters being typed over its sound: the mouth is theirs.
+      if (fed.n === seen || now - at < 80) return;
+      seen = fed.n; next = now + 180; run = 2;
+      if (fed.say != null) put(fed.say);
+      if (fed.glee) lipsGlee(svg, 520);
+      return;
+    }
+    if (now < next) return;
+    if (run <= 0) { put(""); run = 2 + Math.floor(Math.random() * 6); next = now + rnd(150, 300); if (Math.random() < .2) lipsGlee(svg, rnd(380, 560)); return; }
+    run--;
+    const bag = ["a", "a", "eo", "eo", "e", "e", "o", "i", "u", "eu"]; let say = bag[Math.floor(Math.random() * bag.length)];
+    if (say === svg.dataset.say) say = say === "a" ? "eo" : "a";
+    put(say); next = now + rnd(100, 185);
+  }, 40);
+}
+function lipsOff(svg) {
+  if (!svg) return;
+  svg.classList.remove("talking");
+  if (svg._lips) { clearInterval(svg._lips); svg._lips = 0; }
+  svg._lipsFed = null; delete svg.dataset.say; delete svg.dataset.beat;
+}
+let lipsFedN = 0;
+/** The letter being typed as it is said: its mouth, and a smile of the eyes at "!", "~", "♪" or a laugh (now and then at a comma or a full stop). */
+function lipsSay(svg, ch) { if (svg && svg._lips) svg._lipsFed = {say: sayOf(ch), at: Date.now(), n: ++lipsFedN, glee: /[!~♪♥♡ㅎㅋ]/.test(ch || "") || (/[,.?…]/.test(ch || "") && Math.random() < .3)}; }
+/** Its eyes smile for a moment as it talks: only its plain eyes (a face with eyes of its own keeps them), not twice in a row. */
+function lipsGlee(svg, ms) {
+  const now = Date.now();
+  if (!svg || svg.dataset.eye || now - (svg._gleeAt || 0) < 1400) return;
+  svg._gleeAt = now; svg.dataset.eye = "beam"; svg._gleeOn = true;
+  clearTimeout(svg._glee);
+  svg._glee = setTimeout(() => { if (svg._gleeOn && svg.dataset.eye === "beam") delete svg.dataset.eye; svg._gleeOn = false; }, ms || 480);
+}
 const FEEL_OF = [
   [/[\u{1F622}\u{1F972}\u{1F97A}\u{1F62D}]|[ㅠㅜ]{2,}|흐잉|훌쩍|흑흑/u, "teary", "droop"],
   [/[\u{1F62E}\u{1F632}\u{1F62F}\u{1F631}]|헉|깜짝|세상에|어머나/u, "surprised", "perk"],
@@ -608,15 +718,33 @@ const FEEL_OF = [
   [/[\u{1F633}\u{1F648}]|부끄|쑥스/u, "shy", "shrink"],
   [/[\u{1F634}\u{1F4A4}\u{1F971}]|졸려|하암|잘 ?자|굿나잇/u, "drowsy", "melt"],
   [/[\u{1F389}\u{1F973}\u{1F929}]|신나|대박|야호|우와|와아/u, "excited", "bounce"],
-  [/[\u{1F4AA}\u{1F60E}]|짜잔|해냈|성공/u, "proud", "flex"],
+  [/[\u{1F4AA}\u{1F60E}]|짜잔|해냈|성공/u, "sparkly", "flex"],
   [/[\u{1F914}]|궁금|글쎄|뭘까/u, "curious", "leanin"],
   [/미안|어쩌지/u, "sorry", "lookdown"],
   [/[\u{1F61E}\u{1F614}\u{1F61F}]|속상|아쉽|슬퍼/u, "sad", "droop"],
   [/[\u{1F60B}]|맛있|냠냠/u, "yum", "bobbing"],
   [/[\u{1F976}]|추워|춥다/u, "chilly", "shiverbig"],
-  [/[\u{1F975}]|더워|덥다/u, "overheated", "pant"]];
+  [/[\u{1F975}]|더워|덥다/u, "overheated", "pant"],
+  // cute ones for what it says most (준: "표정도 귀엽게"): thanks with big wet eyes and a bow, a hello with bright eyes and a
+  // wave, a cuddle with its eyes closed, a cheer, and bright eyes at something good (not "안 좋아", "좋지 않아")
+  [/고마워|고맙|감사해/u, "aww", "bow"],
+  [/안녕|반가워|반갑|어서 ?와|다녀왔/u, "delighted", "wavehands"],
+  [/쓰담|토닥|안아 ?줄|꼬옥/u, "cozy", "hugself"],
+  [/화이팅|파이팅|힘내/u, "gleeful", "cheer"],
+  [/(?<!안 ?)(?<!못 ?)(?:좋아|좋다|좋네|재밌|재미있|최고|멋져|멋지|귀여|예쁘|기뻐|행복|축하|잘했)/u, "sparkly", ""]];
 /** The face and the motion 퍼레's words call for, [face, motion]; null when they call for none. */
 function feelOf(text) { const t = String(text || ""); for (const [re, face, motion] of FEEL_OF) if (re.test(t)) return [face, motion]; return null; }
+/**
+ * The face a sentence is said with (준: "표정도 귀엽게"): what its words call for (feelOf), else by how it ends, some of the
+ * times: bright eyes at "!", a curious brow at "?"; else its plain happy face (its eyes smile now and then as it talks: lipsGlee).
+ */
+function faceOf(text, feel) {
+  if (feel) return feel[0];
+  const t = String(text || "").trim();
+  if (/[!！]\s*$/.test(t) && Math.random() < .55) return "sparkly";
+  if (/[?？]\s*$/.test(t) && Math.random() < .5) return "nosy";
+  return "happy";
+}
 /** How long a motion of 퍼레's lasts (its MOTIONS entry). */
 function motionMs(m) { const x = typeof MOTIONS === "undefined" ? null : MOTIONS.find(y => y[0] === m); return x ? x[1] : 1200; }
 /** Whether 퍼레 is free to move: not playing on its own, napping or asleep. */
@@ -624,6 +752,8 @@ function freeToMove(b) { const buddy = $(b, ".buddy"); return !(b._inPlay && b._
 /** The line the AI wrote, typed into the bubble as it is said (the mouth moves while it types); the face its words call for, its motion as the last letter is typed. */
 function thought(said) {
   window._soloAsk = 0; window._answerAsk = 0;
+  // A line asked for before the voice talk began (a tap's words), late: not over the talk.
+  if (voiceOn) { boards.forEach(b => { if (b._mood) b._mood(""); }); return; }
   // A question comes with its choices on a second line ("고르기: 응 / 아니 / 글쎄").
   const parts = String(said || "").split("\n"), line = parts[0].trim();
   const given = (parts.slice(1).find(l => /^\s*고르기\s*[:：]/.test(l)) || "").replace(/^\s*고르기\s*[:：]/, "").split(/[\/|·]/).map(x => x.trim()).filter(x => x && x.length <= 12).slice(0, 3);
@@ -632,13 +762,13 @@ function thought(said) {
     b._spoke = Date.now();
     const bubble = $(b, ".bubble"), svg = $(b, ".bot"); b._spoken = true;
     let i = 0; const chars = Array.from(line), feel = feelOf(line);
-    if (b._mood) b._mood(""); if (b._feel) b._feel(feel ? feel[0] : "happy", Math.max(1600, chars.length * 38 + 1200));
-    bubble.textContent = ""; bubble.classList.remove("sfx", "asking", "mine"); bubble.classList.add("on"); if (svg) svg.classList.add("talking");
+    if (b._mood) b._mood(""); if (b._feel) b._feel(faceOf(line, feel), Math.max(1600, chars.length * 38 + 1200));
+    bubble.textContent = ""; bubble.classList.remove("sfx", "asking", "mine"); bubble.classList.add("on"); lipsOn(svg);
     clearInterval(b._typing);
     b._typing = setInterval(() => {
       i++; bubble.textContent = chars.slice(0, i).join(""); fitBubble(bubble);
       if (i >= chars.length) {
-        clearInterval(b._typing); if (svg) svg.classList.remove("talking"); clearTimeout(b._bubble);
+        clearInterval(b._typing); lipsOff(svg); clearTimeout(b._bubble);
         if (feel && feel[1] && freeToMove(b)) move(b, feel[1], motionMs(feel[1]));
         if (picks.length) offer(b, line, picks); else b._bubble = setTimeout(() => bubble.classList.remove("on"), 6500);
       }
@@ -683,6 +813,7 @@ function answer(b, question, picked) {
   }, 700);
 }
 function thoughtFail() {
+  if (voiceOn) { window._soloAsk = 0; window._answerAsk = 0; boards.forEach(b => { if (b._mood) b._mood(""); }); return; }
   // A line it wanted while playing alone: no line, no tap words in its place.
   if (Date.now() - (window._soloAsk || 0) < 30000) { window._soloAsk = 0; boards.forEach(b => { if (b._mood) b._mood(""); }); return; }
   if (Date.now() - (window._answerAsk || 0) < 30000) { window._answerAsk = 0; boards.forEach(b => { if (b._mood) b._mood(""); speak(b, {text: preset("answer") || "헤헤, 그렇구나!"}, 3600); }); return; }
@@ -691,15 +822,31 @@ function thoughtFail() {
   The bubble kept inside the screen, 8 px from either side, wherever 퍼레 stands (준: "말풍선 배치가 엉망이야"): measured
   without its own pop-in scale (퍼레's place plus the bubble's own), moved with translate so the pop-in still plays.
 */
+/** The lowest line 퍼레 and its words may reach on the page: the top of the shortcuts, the pager or the dock, else the bottom of the screen. */
+function lowLine() {
+  let low = document.documentElement.clientHeight || innerHeight;
+  // (Not offsetParent to tell whether one is there: the dock and the pager are fixed, and it is null for them always.)
+  for (const sel of [".shorts", ".dock", ".pager"]) { const e = document.querySelector(sel); if (e && e.offsetHeight > 0 && e.children.length) low = Math.min(low, e.getBoundingClientRect().top); }
+  return low;
+}
 function fitBubble(bubble) {
   if (!bubble || !bubble.offsetWidth || !bubble.offsetParent) return;
   bubble.style.translate = "";
+  // Where its words hang under 퍼레 (the home screen, a narrow screen) and it stands low on the page (called there, or on a
+  // stroll in a talk), they ran over the shortcuts: above its head then (b-up).
+  const host = bubble.parentElement;
+  if (host && host.classList.contains("buddy") && !host.closest(".chatpal")) {
+    host.classList.remove("b-up");
+    if (bubble.offsetTop + bubble.offsetHeight > host.offsetHeight + 8 && bubble.offsetParent.getBoundingClientRect().top + bubble.offsetTop + bubble.offsetHeight > lowLine() - 4) host.classList.add("b-up");
+  }
   const vw = document.documentElement.clientWidth || innerWidth, left = bubble.offsetParent.getBoundingClientRect().left + bubble.offsetLeft, right = left + bubble.offsetWidth;
   const shift = left < 8 ? 8 - left : right > vw - 8 ? Math.max(8 - left, vw - 8 - right) : 0;
   if (shift) bubble.style.translate = Math.round(shift) + "px 0";
 }
 /** The bubble over the friend: words, and what a tap on it opens (if anything); the face its words call for (feelOf), unless it was given one. */
 function speak(b, line, ms) {
+  // Nothing of its own over the voice talk (준: "대화와 무방하게 엉뚱한 프리셋 말풍선"): the talk's words have the bubble.
+  if (voiceOn) return;
   b._spoke = Date.now();
   const feel = line.sfx || line.go || line.feel ? null : feelOf(line.text);
   if (feel) { if (b._feel) b._feel(feel[0], Math.min(ms || 6500, 2600)); if (feel[1] && freeToMove(b)) move(b, feel[1], motionMs(feel[1])); }
@@ -764,7 +911,8 @@ function nextLine(k, prev, opened) {
   return lines.find(l => !said(l.key)) || null;
 }
 function talk(opened) {
-  if (!seenNow || !info || (info.env && (info.env.dnd || info.env.hush))) return;
+  // Its news waits for the voice talk to end (not said, not kept as said).
+  if (!seenNow || !info || voiceOn || (info.env && (info.env.dnd || info.env.hush))) return;
   // Asleep at dawn: it says its news once it is awake, not in its sleep.
   if (sleepHours() && boards.some(b => !awake(b))) return;
   const now = Date.now();
@@ -991,8 +1139,9 @@ function alive(b) {
   b._feel = (what, ms) => { feeling = what; show(); clearTimeout(feelTimer); feelTimer = setTimeout(() => { feeling = ""; show(); }, ms || 1500); };
   b._mood = what => { if (what !== mood) { mood = what; show(); if (what === "thinking") gaze(4.5, -4.5, 500); else if (what === "sleepy") gaze(0, 1.5, 900); else gaze(0, 0, 500); } };
   // Blinks: every 2.4 to 6 s, sometimes twice.
+  // While it talks (b._talkState, board.js boardVoiceState and the pad's pal) it blinks on through the words' faces too.
   const blink = () => {
-    if (!document.hidden && !feeling && mood !== "sleepy") {
+    if (!document.hidden && (!feeling || b._talkState) && mood !== "sleepy") {
       svg.classList.add("blink"); setTimeout(() => svg.classList.remove("blink"), 130);
       if (Math.random() < .18) setTimeout(() => { svg.classList.add("blink"); setTimeout(() => svg.classList.remove("blink"), 120); }, 260);
     }
@@ -1001,7 +1150,9 @@ function alive(b) {
   setTimeout(blink, rnd(800, 2500));
   // Glances: small, mostly near the middle, resting a while.
   const glance = () => {
-    if (!document.hidden && !feeling && !mood && !b._following) gaze(Math.random() < .55 ? rnd(-3, 3) : rnd(-6.5, 6.5), rnd(-3.5, 2.5), rnd(220, 420));
+    // Talking, its eyes stay with the user and drift a little (thinking: up to one side, as the thinking face looks).
+    if (!document.hidden && !b._following && b._talkState && mood !== "sleepy") { if (mood === "thinking") gaze(rnd(2.5, 5.5), rnd(-5.5, -3), rnd(320, 620)); else gaze(rnd(-2.5, 2.5), rnd(-1.8, 1.4), rnd(260, 480)); }
+    else if (!document.hidden && !feeling && !mood && !b._following) gaze(Math.random() < .55 ? rnd(-3, 3) : rnd(-6.5, 6.5), rnd(-3.5, 2.5), rnd(220, 420));
     setTimeout(glance, rnd(1600, 4200));
   };
   setTimeout(glance, 1200);
@@ -1012,7 +1163,7 @@ function alive(b) {
     a look around, a wave, a nod.
   */
   const act = () => {
-    if (!document.hidden && !feeling && mood !== "sleepy" && !buddy.classList.contains("hop") && !buddy.classList.contains("dance")) {
+    if (!document.hidden && !feeling && !b._talkState && mood !== "sleepy" && !buddy.classList.contains("hop") && !buddy.classList.contains("dance")) {
       const e = b._env || {}, h = new Date().getHours(), opts = ["tilt", "stretch", "wiggle", "around", "wave", "nod", "face", "face", "face", "motion", "motion", "motion", "motion"];
       if (e.music) opts.push("dance", "dance", "dance", "dance");
       if (e.hungry) opts.push("rumble", "rumble");
@@ -1056,9 +1207,9 @@ function alive(b) {
     setTimeout(act, rnd(7000, 13000));
   };
   setTimeout(act, rnd(5000, 9000));
-  // Touch anywhere on the screen: it looks there for a moment.
+  // Touch the scene: it looks there for a moment, but not toward launcher controls.
   addEventListener("pointerdown", e => {
-    if (document.hidden || mood === "sleepy" || e.target.closest(".buddy")) return;
+    if (document.hidden || mood === "sleepy" || quietHomeTouch(e) || e.target.closest(".buddy")) return;
     const r = svg.getBoundingClientRect(), dx = e.clientX - (r.left + r.width / 2), dy = e.clientY - (r.top + r.height / 2), d = Math.hypot(dx, dy) || 1;
     b._following = true; gaze(dx / d * 6.5, Math.max(-4.5, Math.min(3.5, dy / d * 4.5)), 220);
     clearTimeout(b._follow); b._follow = setTimeout(() => { b._following = false; gaze(0, 0, 600); }, 1700);
@@ -1084,20 +1235,33 @@ function wake(b, soon) {
 function doze(b) { if (!b._mood) return; b._awakeAt = 0; if (b._feel) b._feel("drowsy", 1800); setTimeout(() => { if (!awake(b) && sleepHours()) b._mood("sleepy"); }, 1800); }
 setInterval(() => { if (sleepHours() && seenNow && !voiceOn) boards.forEach(b => { if (b._awakeAt && !awake(b) && !b._careOn) doze(b); }); }, 15000);
 // A touch: a sleeping 퍼레 wakes soon; an awake one stays awake a while longer.
-addEventListener("pointerdown", () => { if (!sleepHours()) return; boards.forEach(b => { if (awake(b)) b._awakeAt = Date.now(); else wake(b, true); }); }, {passive: true, capture: true});
+addEventListener("pointerdown", e => { if (!sleepHours() || quietHomeTouch(e)) return; boards.forEach(b => { if (awake(b)) b._awakeAt = Date.now(); else wake(b, true); }); }, {passive: true, capture: true});
 /*
   What the user asks 퍼레 to do with itself, by voice or in 퍼레와 대화 (준: "음성 대화로 주사위 꺼내봐 해도 안된다고해", "의상바꿔도
   안되고", "음성대화로 퍼레의 상호작용이 안돼"): a toy out (a play with it), clothes (kept two hours; none: plain; any: a cute
   one of its own), a play by name. Awake for it at dawn. o: {toy} | {wear: [..], any} | {play}.
 */
 const ASK_TOY = {ball: "kickball", dice: "rolldice", cube: "puzzlecube", top: "spintop", balloon: "balloonbat", butterfly: "flutter", meteors: "meteors", bubbles: "bubbles",
-  tree: "decorate", sleigh: "sleighride", duck: "rubberduck", car: "toycar", rocket: "rocket", drum: "drumroll", musicbox: "musicbox", beachball: "beachball", marbles: "marbles", blocks: "blocks"};
+  tree: "decorate", sleigh: "sleighride", duck: "rubberduck", car: "toycar", rocket: "rocket", drum: "drumroll", musicbox: "musicbox", beachball: "beachball", marbles: "marbles", blocks: "blocks",
+  jegi: "jegichagi", shuttle: "badminton", yut: "yutnori", ddakji: "ddakjichigi", bowling: "bowling", hoop: "basketball", robot: "windup", jackbox: "jackinthebox",
+  gacha: "gacha", xylo: "xylophone", dominoes: "dominoes", bubblewrap: "bubblepop", ttt: "tictactoe", cards: "memorygame", easel: "painting", fortune: "fortune",
+  tramp: "trampoline", pot: "gardening"};
 function selfAct(o) {
   const b = boards[0]; if (!b || !o) return false;
   if (sleepHours()) { b._awakeAt = Date.now(); if (b._mood) b._mood(""); }
   // Put away when asked, and left away a while: no toy of its own for three minutes after.
   if (o.toy === "away") { if (b._toys) b._toys.clear(); b._toysAway = Date.now(); if (b._feel) b._feel("content", 1400); return true; }
-  if (o.toy) { if (!ASK_TOY[o.toy] || !b._ask) return false; if (b._home) b._home(); b._ask(ASK_TOY[o.toy]); return true; }
+  // Mid-talk it plays where it is (the talk goes on over it); else from its corner, where the user looks for it.
+  if (o.toy) { if (!ASK_TOY[o.toy] || !b._ask) return false; if (b._home && !voiceOn) b._home(); b._ask(ASK_TOY[o.toy], 0, 0, true); return true; }
+  // The dice the app rolled (BuddyActs "dice"): the toy thrown where 퍼레 is, landing on that number (준: "주사위 던져보라하면 말풍선으로
+  // 말로만 주사위 던져"); only on the home screen in sight, the number being said at the same time.
+  if (Array.isArray(o.dice)) {
+    const n = Math.round(+o.dice[0]), T = b._toys;
+    if (!T || !(n >= 1 && n <= 6) || document.body.classList.contains("covered")) return false;
+    const go = () => { const d = T.out("dice"); if (b._feel) b._feel("curious", 900); setTimeout(() => T.throwDice(d, n), 250); };
+    if (b._inFirst) b._inFirst(go); else go();
+    return true;
+  }
   if (o.play) { if (!b._ask) return false; b._ask(o.play); return true; }
   if (o.wear) {
     let wear = o.wear.filter(x => WEAR.includes(x)).slice(0, 4);
@@ -1106,6 +1270,7 @@ function selfAct(o) {
     wear.forEach(w => lived("wear", w, 1.2, "사용자가 골라 줘서"));
     try { localStorage.setItem("gyeotWear", JSON.stringify(chosen)); } catch (e) { /* this time only */ }
     boards.forEach(x => { const svg = $(x, ".bot"); if (svg) WEAR.forEach(w => svg.classList.toggle("w-" + w, wear.includes(w))); if (x._feel) x._feel(wear.length ? "proud" : "content", 1800); move(x, "hop", 760); });
+    noteLooks(true);
     return true;
   }
   return false;
@@ -1116,6 +1281,28 @@ function moodOf(b, k) {
   const more = (k.noticeCount || 0) > (b._notices == null ? Infinity : b._notices); b._notices = k.noticeCount || 0;
   if (more && b._feel && !(sleepHours() && !awake(b))) b._feel("surprised", 1400);
   b._mood(!k.locked && ((k.working || 0) > 0 || k.lab) ? "thinking" : sleepHours() && !awake(b) ? "sleepy" : "");
+}
+/*
+  What 퍼레 looks like now, for the app's brains (Blackboard.looks; 준, 2026-12-11: "모자를 안썼는데.썼다그러네": asked what it was
+  doing, the brain said "마녀 모자 쓰고 트리 구경하고 있었어" from a morning talk, nothing on its head; it could not know): what it
+  wears or holds (its w- classes), the toys out (the tree too), the play it is in. Sent a beat after it changes (a play dresses
+  and undresses at once), and again every five minutes it is looked at (envOf each minute): the app takes it for three hours.
+*/
+let looksSent = "", looksSentAt = 0, looksT = 0;
+function looksNow() {
+  const b = boards[0], svg = b && $(b, ".bot"); if (!svg) return null;
+  const T = b._toys, toys = [];
+  if (T) { T.all().forEach(it => { if (!it.free && it.kind && !toys.includes(it.kind)) toys.push(it.kind); }); if (T.hasTree && T.hasTree() && !toys.includes("tree")) toys.push("tree"); }
+  return {wear: WEAR.filter(w => svg.classList.contains("w-" + w)), toys, play: b._doing || ""};
+}
+function noteLooks(soon) {
+  clearTimeout(looksT);
+  looksT = setTimeout(() => {
+    const l = looksNow(); if (!l || !window.boardLooks) return;
+    const sig = JSON.stringify(l);
+    if (sig === looksSent && Date.now() - looksSentAt < 300000) return;
+    looksSent = sig; looksSentAt = Date.now(); window.boardLooks(sig);
+  }, soon ? 60 : 400);
 }
 const madeAdded = new Set();
 /** 퍼레's needs and mood to the app's 상황판 (life.js), at most every two minutes, while the screen is seen. */
@@ -1153,7 +1340,8 @@ const WEAR = ["cap", "umbrella", "phones", "scarf", "shades", "santa", "beanie",
   "horns", "witch", "bunny", "catears", "froghat", "mushroom", "roundglasses", "heartglasses", "monocle", "swimgoggles", "mustache", "eyepatch", "clownnose", "nerdglasses",
   "bowtie", "pearls", "medal", "bell", "lei", "neckbandana", "ribbon", "whistle", "lollipop", "popsicle", "watermelon", "sunflower", "tulip", "dandelion", "magnifier", "map",
   "flashlight", "lantern", "gift", "wand", "mic", "teddy", "toothbrush", "tea", "cocoa", "fishbread", "sweetpotato", "riceball", "snowball", "flag",
-  "camera", "bubblewand", "raincoat", "sweater", "apron", "pajamas", "hoodie", "cape", "backpack", "mittens", "rainbow", "moon", "antlers", "astro", "banana", "bee", "bells", "berry", "cane", "chef2", "cowboy2", "detective", "dino", "elfhat", "froghood", "ginger", "globe", "hero", "knight", "panda", "pirate2", "sailor", "santa2", "shark", "snowman", "stocking", "topstar", "treehat", "wizard", "wreath", "xgift", "xmuffs", "xscarf", "xsweater"];
+  "camera", "bubblewand", "raincoat", "sweater", "apron", "pajamas", "hoodie", "cape", "backpack", "mittens", "rainbow", "moon", "antlers", "astro", "banana", "bee", "bells", "berry", "cane", "chef2", "cowboy2", "detective", "dino", "elfhat", "froghood", "ginger", "globe", "hero", "knight", "panda", "pirate2", "sailor", "santa2", "shark", "snowman", "stocking", "topstar", "treehat", "wizard", "wreath", "xgift", "xmuffs", "xscarf", "xsweater",
+  "brush", "palette", "telescope", "ukulele", "racket", "bugnet", "fishingrod", "recorder", "wateringcan"];
 /** Clothes the user asked for (selfAct): worn two hours (an empty list: plain), on this phone. */
 let chosen = (() => { try { const c = JSON.parse(localStorage.getItem("gyeotWear") || "null"); return c && c.until > Date.now() ? c : null; } catch (e) { return null; } })();
 /** The cute things it may pick for itself (준: "의상은 좀 더 귀욤귀욤하게"). */
@@ -1249,6 +1437,7 @@ function envOf(b, k) {
   svg.classList.toggle("w-bolt", !!e.charging); svg.classList.toggle("w-sweat", hot && !night);
   svg.classList.toggle("w-notes", !!e.music); svg.classList.toggle("w-q", !!e.offline);
   svg.classList.toggle("w-save", !!e.powerSave); svg.classList.toggle("w-dnd", !!e.dnd || !!e.hush);
+  noteLooks();
   const cb = $(b, ".care-btn"); if (cb) cb.style.setProperty("--fill", Math.max(8, Math.min(100, life.heart == null ? 55 : life.heart)) + "%");
   $(b, ".buddy").classList.toggle("lowpower", !!e.powerSave);
   const was = b._was; b._was = {charging: !!e.charging, music: !!e.music, heat, save: !!e.powerSave};
@@ -1342,38 +1531,44 @@ setInterval(() => { if (voiceOn && !document.hidden && Date.now() - voiceAt > 12
 */
 function boardVoiceState(state, text, ms, go) {
   voiceAt = Date.now();
+  // Typecast's credits used up (BuddyVoice: "notice"): 퍼레 says so in its bubble the way it says a sentence, with no voice.
+  if (state === "notice") state = "speaking";
+  const talk = state === "listening" || state === "thinking" || state === "speaking" || state === "gap";
   boards.forEach(b => {
     const buddy = $(b, ".buddy"), bubble = $(b, ".bubble"), svg = $(b, ".bot");
+    // What its small moves through the talk fit (roam's talkLife; a pause between two sentences is still its speaking).
+    b._talkState = talk ? (state === "gap" ? "speaking" : state) : ""; if (b._talkLife) b._talkLife();
     const more = () => { if (!b._go) return; const m = document.createElement("b"); m.className = "more"; m.textContent = " ›"; bubble.appendChild(m); fitBubble(bubble); };
     if (state === "gap") {
       // Nothing sounding between two sentences: the words said so far stay whole, the mouth rests.
-      voiceOn = true; clearInterval(b._typing); svg.classList.remove("talking");
+      voiceOn = true; clearInterval(b._typing); lipsOff(svg);
       const said = text || b._saying || "";
       if (said) { bubble.textContent = said; more(); bubble.classList.add("on"); fitBubble(bubble); }
       return;
     }
     clearTimeout(b._bubble); clearInterval(b._typing);
     buddy.classList.toggle("listening", state === "listening");
-    if (state !== "speaking") { svg.classList.remove("talking"); b._saying = ""; }
+    if (state !== "speaking") { lipsOff(svg); b._saying = ""; }
     if (state === "listening" && !text && b._go) { voiceOn = true; return; } // the tappable words stay until something is heard
     if (state !== "speaking") b._go = "";
     if (state === "listening") {
       voiceOn = true; if (b._mood) b._mood(""); if (b._feel) b._feel("", 1);
-      bubble.classList.remove("act"); bubble.dataset.go = "";
+      bubble.classList.remove("act", "sfx", "asking", "mine"); bubble.dataset.go = ""; // not in the look of the sound word said just before
       bubble.innerHTML = text ? '<span class="heard">' + esc(text) + '</span>' : '<span class="heard muted">듣고 있어…</span>'; fitBubble(bubble);
       bubble.classList.add("on");
     } else if (state === "thinking") {
       voiceOn = true; thinking(b); clearTimeout(b._bubble);
     } else if (state === "speaking") {
-      // Each sentence with the face its words call for (feelOf), its motion as its sound starts.
+      // Each sentence with the face its words call for (faceOf), its motion as its sound starts; the face stays through the
+      // short breath to the next sentence (its plain face has no mouth: the mouth blinked away between two sentences).
       const feel = feelOf(text);
-      voiceOn = true; if (b._mood) b._mood(""); if (b._feel) b._feel(feel ? feel[0] : "happy", Math.max(1800, ms || 0));
+      voiceOn = true; if (b._mood) b._mood(""); if (b._feel) b._feel(faceOf(text, feel), Math.max(1800, (ms || 0) + 700));
       if (feel && feel[1] && freeToMove(b)) move(b, feel[1], motionMs(feel[1]));
       b._go = go || ""; bubble.dataset.go = b._go; bubble.classList.toggle("act", !!b._go);
-      bubble.textContent = ""; bubble.classList.add("on"); svg.classList.add("talking");
+      bubble.textContent = ""; bubble.classList.add("on"); lipsOn(svg);
       const chars = Array.from(text || ""); let i = 0; b._saying = text || "";
       const step = ms > 0 && chars.length ? Math.min(140, Math.max(40, ms / chars.length)) : 70;
-      b._typing = setInterval(() => { i++; bubble.textContent = chars.slice(0, i).join(""); fitBubble(bubble); if (i >= chars.length) { clearInterval(b._typing); more(); } }, step);
+      b._typing = setInterval(() => { i++; lipsSay(svg, chars[i - 1]); bubble.textContent = chars.slice(0, i).join(""); fitBubble(bubble); if (i >= chars.length) { clearInterval(b._typing); more(); } }, step);
     } else {
       voiceOn = false; if (b._mood) b._mood("");
       if (text) { speak(b, {text}, 3200); if (state === "done" && b._feel) b._feel("wink", 1400); }
@@ -1394,12 +1589,21 @@ function reachRect(el) { const box = el.getBoundingClientRect(); try { const r =
 function roam(b) {
   const buddy = $(b, ".buddy"), hero = $(b, ".hero"), rnd = (a, z) => a + Math.random() * (z - a);
   let x = 0, y = 0, playing = false;
+  // a play the user asked for (b._ask), and a toy asked for by name (its panel opens for the user): read as the play starts
+  let asked = false, openIt = false;
   // How far it may go: left to just past the widget's words, a little up and down.
   /*
     Its playground (준: "너무 오른쪽 구석에만 있어", "노란테두리영역을 활용해줘"): from the top of its corner down to just above App
     Library, and at each height left to whatever stands there (the clock widget, the prices, the small buttons), never over them.
   */
-  const home = () => { const r = buddy.getBoundingClientRect(); return {left: r.left - x, top: r.top - y, w: r.width, h: r.height}; };
+  // From its box in the layout (offsets leave its own transform out), so it is right mid-walk too: the drawn box minus x, y
+  // was off by the part of the walk still to go (a toy flung while it strolled sent it the wrong way).
+  const home = () => {
+    const p = buddy.offsetParent;
+    if (!p) { const r = buddy.getBoundingClientRect(); return {left: r.left - x, top: r.top - y, w: r.width, h: r.height}; }
+    const pr = p.getBoundingClientRect(), cs = getComputedStyle(p);
+    return {left: pr.left + buddy.offsetLeft + (parseFloat(cs.borderLeftWidth) || 0), top: pr.top + buddy.offsetTop + (parseFloat(cs.borderTopWidth) || 0), w: buddy.offsetWidth, h: buddy.offsetHeight};
+  };
   const reach = reachRect;
   const obstacles = () => Array.from(document.querySelectorAll(".when > *, .grid > .card, .mini-pill"))
     .filter(el => el.offsetParent && el.offsetWidth > 0 && !buddy.contains(el)).map(reach);
@@ -1416,7 +1620,14 @@ function roam(b) {
   };
   /** How far left it may go at its height now, and how far up and down. */
   const room = () => { const hm = home(), obs = obstacles(); return {min: Math.min(0, Math.round(leftAt(hm.top + y, hm, obs) - hm.left)), up: -10, down: Math.max(0, Math.round(floorOf(hm) - hm.top))}; };
-  const busy = () => document.hidden || voiceOn || b._careOn || lockedNow || buddy.classList.contains("squish") || buddy.classList.contains("asleep")
+  // Out of its playground, where a call brought it (b._call below): nothing of its own starts out there, and any walk of
+  // its own (a play, a toy to fetch, its way back) ends it.
+  let out = false, outT = 0, outWalk = false;
+  // Called with a tap (b._call), it stays where the call left it a while: no stroll, play or talk-walk of its own right after
+  // (it came to the finger and wandered off the next second, or shook its head and walked away as if it had not been asked).
+  let calledAt = 0;
+  const CALLED_STAY_MS = 6000, called = () => Date.now() - calledAt < CALLED_STAY_MS;
+  const busy = () => document.hidden || voiceOn || b._careOn || b._fetching || lockedNow || out || buddy.classList.contains("squish") || buddy.classList.contains("asleep")
     || $(b, ".bubble").classList.contains("on") || $(b, ".bot").classList.contains("thinking");
   const place = ms => {
     const t = "translate(" + x.toFixed(0) + "px," + y.toFixed(0) + "px)";
@@ -1424,10 +1635,11 @@ function roam(b) {
     buddy.style.transition = "transform " + ms + "ms cubic-bezier(.45,.1,.55,.9)";
     buddy.style.transform = t;
   };
-  const walk = (nx, ny, done, how) => {
+  const walk = (nx, ny, done, how, pace) => {
+    if (out && !outWalk) { out = false; clearTimeout(outT); outT = 0; }
     const dist = Math.hypot(nx - x, ny - y);
     if (dist < 4) { if (done) done(); return; }
-    const ms = Math.round(Math.max(450, dist / 75 * 1000));
+    const ms = Math.round(Math.max(pace ? 320 : 450, dist / (pace || 75) * 1000));
     buddy.style.setProperty("--face", nx < x ? "-1" : "1");
     buddy.classList.add(how || "walking"); x = nx; y = ny; place(ms);
     setTimeout(() => { buddy.classList.remove(how || "walking"); if (done) done(); }, ms);
@@ -1590,7 +1802,81 @@ function roam(b) {
     musicbox: end => { const T = b._toys; if (!T) return end(); const m = T.out("musicbox"); setTimeout(() => m.tap(m), 600); feel("dreamy", 3600); move(b, "swaying", 3100); setTimeout(() => { if (m.el.classList.contains("playing")) m.el.classList.remove("playing"); end(); }, 4200); },
     beachball: end => { const T = b._toys; if (!T) return end(); const ball = T.out("beachball"); feel("gleeful", 1600); setTimeout(() => ball.tap(ball), 600); setTimeout(() => b._goNear(T.sx(ball), () => { T.kick(ball); move(b, "jumpturn", 1100); }), 2400); setTimeout(end, 5400); },
     marbles: end => { const T = b._toys; if (!T) return end(); const m = T.out("marbles"); feel("curious", 1400); gazeTo(-3, 4); setTimeout(() => m.tap(m), 700); setTimeout(() => { gazeTo(3, 4); m.tap(m); }, 2200); setTimeout(() => { gazeTo(0, 0); end(); }, 3800); },
-    blocks: end => { const T = b._toys; if (!T) return end(); const k = T.out("blocks"); feel("focused", 2000); setTimeout(() => k.tap(k), 800); setTimeout(() => { k.tap(k); feel("proud", 1400); }, 2200); setTimeout(end, 3800); }
+    blocks: end => { const T = b._toys; if (!T) return end(); const k = T.out("blocks"); feel("focused", 2000); setTimeout(() => k.tap(k), 800); setTimeout(() => { k.tap(k); feel("proud", 1400); }, 2200); setTimeout(end, 3800); },
+    // more to play (준: "퍼레에게 놀거리들을 더 많이 제공해줘 다양한 소품들도 갖춰주고"): asked (b._ask), the games open their panel
+    // for the user; a toy asked by name opens it too (openIt), else 퍼레 plays alone
+    jegichagi: end => { const T = b._toys; if (!T) return end(); const j = T.out("jegi"); feel("determined", 1400); setTimeout(() => T.keepUp(j, 9000), 600); setTimeout(() => { feel("proud", 1200); end(); }, 10600); },
+    badminton: end => { const T = b._toys; if (!T) return end(); const s = T.out("shuttle"); feel("excited", 1400); setTimeout(() => T.keepUp(s, 9000), 600); setTimeout(() => { feel("gleeful", 1200); end(); }, 10600); },
+    yutnori: end => { const T = b._toys; if (!T) return end(); const k = T.out("yut"); feel("excited", 1400);
+      setTimeout(() => { T.throwYut(k); move(b, "jumpturn", 1100); }, 600); setTimeout(() => { T.throwYut(k); move(b, "hop", 760); }, 4600); setTimeout(end, 8200); },
+    ddakjichigi: end => { const T = b._toys; if (!T) return end(); const d = T.out("ddakji"); feel("determined", 1500);
+      [700, 4300].forEach(t => setTimeout(() => { move(b, "chop", 900); setTimeout(() => T.slam(d), 330); }, t)); setTimeout(end, 7600); },
+    bowling: end => { const T = b._toys; if (!T) return end(); const ball = T.out("bowling"); T.setPins(ball); T.fetch(ball); feel("focused", 1600); gazeTo(-5, 2);
+      setTimeout(() => { move(b, "point", 1500); T.rollBowl(ball); }, 1000);
+      setTimeout(() => { T.setPins(ball); T.fetch(ball); }, 4800);
+      setTimeout(() => { move(b, "point", 1500); T.rollBowl(ball); }, 5800);
+      setTimeout(() => { gazeTo(0, 0); end(); }, 9000); },
+    // from its corner (the hoop stands at the left of the free floor, its board on the far side)
+    basketball: end => { const T = b._toys; if (!T) return end(); walk(0, 0, () => { T.out("hoop"); const ball = T.hoopBall(); feel("determined", 1500); gazeTo(-6, 2);
+      [800, 3600, 6400].forEach(t => setTimeout(() => { T.fetch(ball); move(b, "hop", 760); setTimeout(() => T.shoot(ball, Math.random() < .35), 260); }, t));
+      setTimeout(() => { gazeTo(0, 0); feel("proud", 1200); end(); }, 9400); }); },
+    windup: end => { const T = b._toys; if (!T) return end(); const r = T.out("robot"); feel("curious", 1400); gazeTo(-4, 3);
+      setTimeout(() => { T.windUp(r); move(b, "wiggle", 900); }, 700); setTimeout(() => feel("delighted", 2000), 2400); setTimeout(() => { gazeTo(0, 0); end(); }, 7800); },
+    jackinthebox: end => { const T = b._toys; if (!T) return end(); const j = T.out("jackbox"); j.el.classList.remove("open"); feel("curious", 2400); gazeTo(-4, 3);
+      setTimeout(() => T.jackCrank(j), 600); setTimeout(() => { gazeTo(0, 0); feel("giggle", 1400); }, 4300); setTimeout(() => { T.jackCrank(j); end(); }, 6600); },
+    gacha: end => { const T = b._toys; if (!T) return end(); const g = T.out("gacha"); feel("excited", 1500); gazeTo(-4, 2);
+      setTimeout(() => { T.pull(g); move(b, "wiggle", 900); }, 700); setTimeout(() => T.pull(g), 4800); setTimeout(() => { gazeTo(0, 0); end(); }, 8400); },
+    xylophone: end => { const T = b._toys; if (!T) return end(); const k = T.out("xylo"); feel("dreamy", 5600); gazeTo(-4, 3); move(b, "swaying", 3000);
+      setTimeout(() => T.melody(k, () => { gazeTo(0, 0); feel("proud", 1200); end(); }), 700); },
+    dominoes: end => { const T = b._toys; if (!T) return end(); const d = T.out("dominoes"); feel("focused", 2400); gazeTo(-3, 3);
+      setTimeout(() => { move(b, "point", 1500); T.topple(d); gazeTo(-5, 3); }, 2400); setTimeout(() => { gazeTo(0, 0); end(); }, 6000); },
+    bubblepop: end => { const T = b._toys; if (!T) return end(); const w = T.out("bubblewrap"); if (openIt) { T.open(w); feel("gleeful", 1500); setTimeout(end, 1600); return; }
+      feel("gleeful", 3400); gazeTo(-3, 3); T.popWrap(w, () => { gazeTo(0, 0); feel("blissful", 1500); end(); }); },
+    tictactoe: end => { const T = b._toys; if (!T) return end(); const t = T.out("ttt");
+      if (asked || openIt) { T.open(t); feel("excited", 1500); if (b._sfx) b._sfx("너는 ✕, 먼저 해!", 1600, true); setTimeout(end, 1600); return; }
+      feel("focused", 4000); gazeTo(-3, 3);
+      T.tttSelf(t, w => { gazeTo(0, 0); feel(w === "-" ? "content" : "proud", 1300); if (b._sfx) b._sfx(w === "-" ? "비겼다! 나랑 나랑~" : w === "x" ? "✕가 이겼다!" : "○가 이겼다!", 1500, true); setTimeout(end, 900); }); },
+    memorygame: end => { const T = b._toys; if (!T) return end(); const c = T.out("cards");
+      if (asked || openIt) { T.open(c); feel("excited", 1500); if (b._sfx) b._sfx("같은 그림 두 장을 찾아 봐!", 1600, true); setTimeout(end, 1600); return; }
+      feel("curious", 3000); gazeTo(-3, 3); T.shuffle(c); setTimeout(() => { T.shuffle(c); move(b, "tilt", 1200); }, 1300);
+      setTimeout(() => { gazeTo(0, 0); feel(Math.random() < .6 ? "proud" : "confused", 1400); end(); }, 3800); },
+    painting: end => { const T = b._toys; if (!T) return end(); const e = T.out("easel");
+      if (openIt) { T.open(e); feel("excited", 1500); setTimeout(end, 1600); return; }
+      gazeTo(-4, 2);
+      // what the user drew stays: 퍼레 looks at it instead of painting over it
+      if (e.pic) { feel("awed", 2600); if (b._sfx) b._sfx("네가 그려 준 그림, 또 봐도 좋다~", 1800, true); setTimeout(() => { gazeTo(0, 0); end(); }, 2800); return; }
+      feel("focused", 4200);
+      setTimeout(() => { const what = T.doodle(e); setTimeout(() => { gazeTo(0, 0); feel("proud", 1500); if (b._sfx) b._sfx(what + " 그렸다!", 1600, true); end(); }, 3400); }, 600); },
+    fortune: end => { const T = b._toys; if (!T) return end(); const f = T.out("fortune"); feel("curious", 1800); gazeTo(-4, 2); setTimeout(() => T.tellFortune(f), 600); setTimeout(() => { gazeTo(0, 0); feel("delighted", 1400); end(); }, 5400); },
+    trampoline: end => { const T = b._toys; if (!T) return end(); const r = room();
+      walk(x, Math.max(0, r.down), () => {
+        const tp = T.out("tramp"); T.under(tp); feel("thrilled", 4000);
+        const jump = () => { move(b, "pogo", 1800); [0, 450, 900, 1350].forEach(t => setTimeout(() => T.boing(tp), t)); };
+        jump(); setTimeout(jump, 1950); setTimeout(() => { feel("gleeful", 1300); end(); }, 4200);
+      }); },
+    gardening: end => { const T = b._toys; if (!T) return end(); const p = T.out("pot"); feel("content", 2400); gazeTo(-4, 3);
+      setTimeout(() => { const grew = T.water(p); feel(grew ? "delighted" : "happy", 1600); if (grew) move(b, "hop", 760); }, 1400);
+      setTimeout(() => { gazeTo(0, 0); end(); }, 4400); },
+    // with the things in its hands (PROPS)
+    stargaze: end => { feel("awed", 4600); gazeTo(-6, -6);
+      for (let i = 0; i < 5; i++) setTimeout(() => { const t = toy("twinkle", "", 1700); t.style.left = rnd(-64, -8).toFixed(0) + "px"; t.style.top = rnd(-40, 30).toFixed(0) + "px"; }, 300 + i * 700);
+      setTimeout(() => { gazeTo(0, 0); feel("dreamy", 1200); end(); }, 4800); },
+    ukulele: end => { feel("blissful", 4600); move(b, "swaying", 3000);
+      for (let i = 0; i < 6; i++) setTimeout(() => { const t = toy("tnote2", i % 2 ? "♫" : "♪", 1500); t.style.left = rnd(76, 100).toFixed(0) + "px"; t.style.top = rnd(36, 60).toFixed(0) + "px"; t.style.color = ["#ff6f91", "#ffb020", "#4aa8e8", "#7cc576"][i % 4]; }, 300 + i * 600);
+      setTimeout(() => { feel("content", 1200); end(); }, 4600); },
+    recorder: end => { feel("blow", 3800); move(b, "swaying", 3000);
+      for (let i = 0; i < 6; i++) setTimeout(() => { const t = toy("tnote2", i % 3 ? "♪" : "♬", 1500); t.style.left = rnd(84, 106).toFixed(0) + "px"; t.style.top = rnd(14, 36).toFixed(0) + "px"; t.style.color = ["#9b7cf0", "#4aa8e8", "#ff6f91"][i % 3]; }, 400 + i * 560);
+      setTimeout(() => { feel("content", 1200); end(); }, 4400); },
+    bugcatch: end => { const T = b._toys; if (!T) return end(); T.flies(2); feel("determined", 1800); gazeTo(-3, -5);
+      setTimeout(() => move(b, "pounce", 1200), 1800);
+      setTimeout(() => { const got = Math.random() < .65; feel(got ? "triumphant" : "pout", 1500); if (b._sfx) b._sfx(got ? "잡았다! 다시 훨훨 날아가렴~" : "앗, 놓쳤다!", 1800, true); }, 3100);
+      setTimeout(() => { gazeTo(0, 0); end(); }, 4800); },
+    fishing: end => { const svg = $(b, ".bot"); toy("pond", "<b></b>", 6400); feel("zen", 2600); gazeTo(-5, 4);
+      setTimeout(() => { if (svg) svg.classList.add("bite"); feel("surprised", 900); move(b, "leanback", 1600); }, 2800);
+      setTimeout(() => { if (svg) svg.classList.remove("bite"); const got = Math.random() < .6; feel(got ? "triumphant" : "pout", 1500);
+        if (got) { const f = toy("fish", "", 1800); f.style.left = "-14px"; }
+        if (b._sfx) b._sfx(got ? (Math.random() < .5 ? "월척이다! 놓아줄게~" : "잡았다! 잘 가~") : "놓쳤다… 다음엔 꼭!", 1700, true); }, 3900);
+      setTimeout(() => { gazeTo(0, 0); end(); }, 6200); }
   };
   /** What it puts on for a play, off again when the play ends (its lasting clothes come back, envOf). */
   const PROPS = {reading: ["book", "roundglasses"], magic: ["wand", "tophat"], explorer: ["magnifier", "backpack", "map"], radar: ["magnifier"],
@@ -1599,14 +1885,16 @@ function roam(b) {
     secret: ["mustache"], puzzled: ["nerdglasses"], ninja: ["bandana"], sneakattack: ["bandana"], karate: ["headband"], boxing: ["headband"],
     marathon: ["headband", "whistle"], cheerleader: ["bow"], ballerina: ["tiara"], skygaze: ["camera"], cloudwatch: ["camera"],
     snacktime: ["lollipop"], kite: ["visor"], frisbee: ["cap"], goodbye: ["flag"], confetti: ["party"], sadmovie: ["blanket"],
-    coffeebreak: ["coffee"], meditate: ["halo"], yoga: ["headband"], brrr: ["scarf", "mittens"], morningstretch: ["toothbrush"]};
-  let dressed = false;
+    coffeebreak: ["coffee"], meditate: ["halo"], yoga: ["headband"], brrr: ["scarf", "mittens"], morningstretch: ["toothbrush"],
+    painting: ["brush", "palette", "beret"], stargaze: ["telescope"], ukulele: ["ukulele", "lei"], badminton: ["racket", "visor"], gardening: ["wateringcan", "straw"],
+    bugcatch: ["bugnet", "straw"], fishing: ["fishingrod", "bucket"], recorder: ["recorder"], basketball: ["headband"]};
+  let dressed = false, playId = 0;
   const dress = kind => {
     const props = PROPS[kind]; if (!props || !props.length) return;
     const svg = $(b, ".bot"); if (!svg) return;
     // What the user asked it to wear stays on through a play; the play's things go on top.
     const keep = chosen && chosen.until > Date.now() ? chosen.wear : [];
-    WEAR.forEach(x => svg.classList.toggle("w-" + x, keep.includes(x))); props.forEach(x => svg.classList.add("w-" + x)); dressed = true; b._dressed = true;
+    WEAR.forEach(x => svg.classList.toggle("w-" + x, keep.includes(x))); props.forEach(x => svg.classList.add("w-" + x)); dressed = true; b._dressed = true; noteLooks();
   };
   const undress = () => { if (dressed) { dressed = false; b._dressed = false; envOf(b, info); } };
   // A few motions in a row, each with its face.
@@ -1615,34 +1903,44 @@ function roam(b) {
     const next = () => { if (at >= steps.length) { end(); return; } const [m, ms, f] = steps[at++]; if (f) feel(f, Math.max(ms, 900)); if (ms) move(b, m, ms); setTimeout(next, (ms || 900) + 120); };
     next();
   };
+  // the toys that came later: out now and then like the first ones, away with them
+  const MORE_TOYS = ["jegichagi", "badminton", "yutnori", "ddakjichigi", "bowling", "basketball", "windup", "jackinthebox", "gacha", "xylophone", "dominoes", "bubblepop", "tictactoe", "memorygame", "painting", "fortune", "trampoline", "gardening"];
   const play = () => {
     if (playing || busy()) return;
-    const h = new Date().getHours(), e = b._env || {}, kinds = Object.keys(PLAYS).filter(k => k !== "nap");
+    const h = new Date().getHours(), e = b._env || {};
+    const toysPutAway = () => b._toysAway && Date.now() - b._toysAway < 180000;
+    const kinds = Object.keys(PLAYS).filter(k => k !== "nap" && !(toysPutAway() && TOY_OF[k]));
     if (h >= 21 || h < 1 || e.save) kinds.push("nap", "nap");
     if (typeof LIFE !== "undefined" && LIFE.needs().sleepy >= .75) kinds.push("nap", "nap", "nap");
     const drop = k => { const i = kinds.indexOf(k); if (i >= 0) kinds.splice(i, 1); };
-    if (e.rain) ["butterfly", "kite", "paperplane", "cloudwatch", "flutter", "meteors"].forEach(drop);
+    if (e.rain) ["butterfly", "kite", "paperplane", "cloudwatch", "flutter", "meteors", "stargaze", "bugcatch"].forEach(drop);
     const dark = h >= 19 || h < 5;
     drop(dark ? "flutter" : "meteors");
+    if (dark) drop("bugcatch"); else drop("stargaze");
     // Its own toys come out often (준: "심심하지 않게"); the shower now and then on a dark evening. Not for three minutes after the
     // user had them put away.
-    if (b._toys && !(b._toysAway && Date.now() - b._toysAway < 180000)) {
+    if (b._toys && !toysPutAway()) {
       ["kickball", "rolldice", "puzzlecube", "spintop", "balloonbat"].concat(dark ? [] : ["flutter"]).forEach(k => { if (kinds.includes(k)) kinds.push(k, k, k); });
       ["rubberduck", "toycar", "rocket", "drumroll", "musicbox", "beachball", "marbles", "blocks"].forEach(k => { if (kinds.includes(k)) kinds.push(k); });
+      MORE_TOYS.forEach(k => { if (kinds.includes(k)) kinds.push(k); });
       // The tree and Rudolph's sleigh in December (준: "다음달은 크리스마스니깐"); other months only when asked.
       if (new Date().getMonth() === 11) ["decorate", "decorate", "admire", "admire", "sleighride"].forEach(k => kinds.push(k, k));
       else ["decorate", "admire", "sleighride"].forEach(k => { while (kinds.includes(k)) kinds.splice(kinds.indexOf(k), 1); });
-    } else ["kickball", "rolldice", "puzzlecube", "spintop", "balloonbat", "flutter", "meteors", "decorate", "admire", "sleighride", "rubberduck", "toycar", "rocket", "drumroll", "musicbox", "beachball", "marbles", "blocks"].forEach(k => { while (kinds.includes(k)) kinds.splice(kinds.indexOf(k), 1); });
+    } else ["kickball", "rolldice", "puzzlecube", "spintop", "balloonbat", "flutter", "meteors", "decorate", "admire", "sleighride", "rubberduck", "toycar", "rocket", "drumroll", "musicbox", "beachball", "marbles", "blocks", "bugcatch"].concat(MORE_TOYS).forEach(k => { while (kinds.includes(k)) kinds.splice(kinds.indexOf(k), 1); });
     const kind = kinds[Math.floor(Math.random() * kinds.length)];
     playing = true;
+    const id = ++playId;
     const here = () => {
-      saidInPlay = 0; inPlay = true; dress(kind);
+      if (id !== playId) return;   // a play the user asked for took its turn while it walked
+      if (TOY_OF[kind] && toysPutAway()) { playing = false; return; }
+      saidInPlay = 0; inPlay = true; b._doing = kind; dress(kind); noteLooks();
       const ended = () => {
-        playing = false; inPlay = false; undress(); if (Math.random() < .22) { saidInPlay = Math.min(saidInPlay, 1); setTimeout(() => blurt("done", 1800), 200); }
+        if (id !== playId) return; playId++;
+        playing = false; inPlay = false; b._doing = ""; undress(); noteLooks(); if (Math.random() < .22) { saidInPlay = Math.min(saidInPlay, 1); setTimeout(() => blurt("done", 1800), 200); }
         const joy = Math.random() * 1.6 - .2; lived("play", kind, joy); if (TOY_OF[kind]) lived("toy", TOY_OF[kind], joy);
         if (typeof LIFE !== "undefined") LIFE.felt(kind === "nap" ? "nap" : "play");
       };
-      try { PLAYS[kind](ended); } catch (err) { playing = false; inPlay = false; undress(); }
+      try { PLAYS[kind](ended); } catch (err) { if (id === playId) { playId++; playing = false; inPlay = false; b._doing = ""; undress(); noteLooks(); } }
       // The AI, now and then: something of its own about this play and the moment.
       const ai = window.boardThink && !quietNow() && !(typeof LIFE !== "undefined" && LIFE.quiet()) && Date.now() - soloAiAt > 480000 && Date.now() - (b._spoke || 0) > 60000 && Date.now() - thinkAt > 12000;
       // Its own thought, said to the user unasked: two in a row they did not answer, and the director keeps it quiet a while.
@@ -1652,37 +1950,47 @@ function roam(b) {
     };
     // Most plays start somewhere new in the playground.
     if (Math.random() < .85 && !["peek", "clock", "airplane", "ninja", "skipping", "rolling", "cartwheel"].includes(kind)) { const t = spot(); walk(t.x, t.y, here); } else here();
-    setTimeout(() => { playing = false; inPlay = false; undress(); }, 16000);
+    setTimeout(() => { if (id === playId) { playId++; playing = false; inPlay = false; b._doing = ""; undress(); noteLooks(); } }, 16000);
   };
   // A play when it feels like one (life.js: bored or playful enough); otherwise it strolls and looks about.
-  const tick = () => { if (typeof LIFE === "undefined" || LIFE.wantsPlay()) play(); setTimeout(tick, rnd(9000, 17000)); };
+  const tick = () => { if (!called() && (typeof LIFE === "undefined" || LIFE.wantsPlay())) play(); setTimeout(tick, rnd(9000, 17000)); };
   setTimeout(tick, rnd(5000, 9000));
   // Out of its corner soon after the screen opens, and now and then a stroll between plays.
   setTimeout(() => { if (!busy() && !playing) { const t = spot(); walk(t.x, t.y); } }, 2200);
   const stroll = () => {
-    if (!busy() && !playing && Math.random() < .6) {
+    if (!busy() && !playing && !called() && Math.random() < .6) {
       const t = spot(); walk(t.x, t.y);
-      if (Math.random() < .3) { saidInPlay = 0; setTimeout(() => blurt("roam", 1800), 300); }
+      // Not once it has been called in between (b._call): on its way to the call it said its stroll's word, "산책 산책~".
+      if (Math.random() < .3) { saidInPlay = 0; setTimeout(() => { if (!called()) blurt("roam", 1800); }, 300); }
     }
     setTimeout(stroll, rnd(14000, 26000));
   };
   setTimeout(stroll, rnd(12000, 20000));
   // Home: back to its place (a tap, its card, the voice talk, the screen opened again).
-  b._home = () => { if (x || y) { x = 0; y = 0; place(400); } };
+  b._home = () => { out = false; clearTimeout(outT); outT = 0; if (x || y) { x = 0; y = 0; place(400); } };
+  // Back in its playground before something that needs its floor (a toy out, a play): at once when it is there already.
+  b._inFirst = go => {
+    if (!out) { go(); return; }
+    const s = spot(), fitting = setInterval(() => fitBubble($(b, ".bubble")), 140);
+    walk(s.x, s.y, () => { clearInterval(fitting); fitBubble($(b, ".bubble")); go(); }, "skipping", 190);
+  };
   // One play by name, now (for a look at it; the home screen never calls it).
   b._play = kind => { if (PLAYS[kind] && !playing) { playing = true; PLAYS[kind](() => { playing = false; }); } };
   b._playNames = () => Object.keys(PLAYS);
   // A play the user asked for (selfAct): as soon as the one going on ends (at most eight seconds), dressed for it.
-  b._ask = (kind, tries, at) => {
+  b._ask = (kind, tries, at, open) => {
     if (!PLAYS[kind]) return;
     at = at || Date.now();
+    if (out) { b._inFirst(() => b._ask(kind, tries, at, open)); return; }
     // Asked for a toy, then to put them away before 퍼레 got to it (it was in a play): the toy does not come out after all.
     if (TOY_OF[kind] && b._toysAway && at <= b._toysAway) return;
-    if (playing && (tries || 0) < 20) { setTimeout(() => b._ask(kind, (tries || 0) + 1, at), 400); return; }
-    playing = true; inPlay = true; saidInPlay = 2; dress(kind);
-    const ended = () => { playing = false; inPlay = false; undress(); lived("play", kind, 1, "사용자가 하자고 해서"); if (TOY_OF[kind]) lived("toy", TOY_OF[kind], 1, "사용자가 꺼내 줘서"); };
-    try { PLAYS[kind](ended); } catch (err) { ended(); }
-    setTimeout(() => { if (inPlay) ended(); }, 16000);
+    if (playing && (tries || 0) < 20) { setTimeout(() => b._ask(kind, (tries || 0) + 1, at, open), 400); return; }
+    playing = true; inPlay = true; saidInPlay = 2; const id = ++playId; b._doing = kind; dress(kind); noteLooks();
+    // Only its own end: a play's 16-second stop or late end must not end (and undress) the play after it.
+    const ended = () => { if (id !== playId) return; playId++; playing = false; inPlay = false; b._doing = ""; undress(); noteLooks(); lived("play", kind, 1, "사용자가 하자고 해서"); if (TOY_OF[kind]) lived("toy", TOY_OF[kind], 1, "사용자가 꺼내 줘서"); };
+    asked = true; openIt = !!open;
+    try { PLAYS[kind](ended); } catch (err) { ended(); } finally { asked = false; openIt = false; }
+    setTimeout(ended, 16000);
   };
   b._playNow = (kind, done) => PLAYS[kind](done || (() => {}));
   b._walk = (nx, ny) => walk(nx, ny);
@@ -1692,6 +2000,306 @@ function roam(b) {
   b._gazeTo = gazeTo;
   b._goNear = (vx, done) => { const hm = home(), r = room(), target = Math.round(vx - (hm.left + hm.w / 2)); walk(Math.max(r.min, Math.min(0, target)), y, done); };
   b._spot = () => spot();
+  /** A walk to stand by a place on the screen (vx, vy: its hand there), as near as its playground lets it at that height. */
+  b._goTo = (vx, vy, done) => {
+    const hm = home(), obs = obstacles(), down = Math.max(0, Math.round(floorOf(hm) - hm.top));
+    const ny = Math.round(Math.max(-10, Math.min(down, vy - hm.top - (8 + hm.h / 2))));
+    const min = Math.min(0, Math.round(leftAt(hm.top + ny, hm, obs) - hm.left));
+    walk(Math.max(min, Math.min(0, Math.round(vx - (hm.left + hm.w / 2)))), ny, done);
+  };
+  /*
+    퍼레 through a talk (준: "퍼레가 대화할때 평소처럼 자연스럽게 움직이면서 대화하게 해줘"): it stood still from the long press to
+    the end (busy() above waits on voiceOn and on its bubble, and the long press sent it back to its corner). Now every two to
+    four seconds a small thing that fits the moment: listening, a nod, a tilt or a lean toward the user, a step or two;
+    thinking, a slow pace with its eyes up; speaking, a step, a sway or a bob as it talks, now and then a light touch of a
+    toy lying near it (it plays as it talks). Small and calm: no new play starts mid-talk (play() still waits for it), the
+    bubble goes along (it is in .buddy) and is fitted on the screen again after each step, and a play going on goes on with
+    its own motions. Not while it is held, asleep, fetching a toy, its card is open, the screen is away or locked.
+  */
+  const TALK_MOVES = {listening: [["nod", 1300], ["tilt", 1300], ["leanin", 1700], ["perk", 800], ["antwiggle", 1600]],
+    thinking: [["tilt", 1300], ["swaying", 3100], ["antwiggle", 1600], ["nod", 1300]],
+    speaking: [["nod", 1300], ["bobbing", 2100], ["swaying", 3100], ["wiggle", 1000], ["leanin", 1700], ["tilt", 1300]]};
+  const GENTLE = ["ball", "beachball", "balloon", "duck", "top", "marbles", "blocks"];
+  const fit = () => fitBubble($(b, ".bubble"));
+  let talkT = 0, talkWas = "", talkMove = "", talkAt = 0;
+  /*
+    In a talk it leaves its playground on its own too (outOwn), for a free place beside it: the playground is a hand wide on
+    a phone (the strip beside the clock), and a 퍼레 that keeps to it through a talk still looks pinned to its corner however
+    much it steps about in it (준, 2026-12-06: "대화할때 아직도 위치고정이 적용되는듯"). Only in its zone at the top though
+    (limits below; 준, the same day: "퍼레 윗구역에만 있게 해줘 아래로 안 내려오게"): it went down the page among the folders,
+    which it no longer does, so on a phone there is seldom such a place and it walks its playground. Out there it strolls on
+    to places near by, steps back into its playground now and then, and walks back when the talk ends. A place a call brought
+    it to it keeps (outOwn false) until it goes back.
+  */
+  let outOwn = false;
+  /** A free place of the page for a stroll in a talk (from its corner; out: not of its playground), near to far px from where it stands, nothing to press under it and room for its words beside it; null when there is none. */
+  const pagePlace = (near, far) => {
+    const hm = home(), obs = obstacles(), list = blocks(obs), lim = limits(hm), vw = document.documentElement.clientWidth || innerWidth;
+    // Where its words open at its left (a wide board that is not the home screen): room for them there too. (Under it they go
+    // above its head when it stands low: fitBubble.)
+    if (vw > 420 && !document.body.classList.contains("liquid")) lim.left += 306;
+    if (lim.right - lim.left < hm.w - 24 || lim.bottom - lim.top < hm.h - 22) return null;
+    for (let i = 0; i < 24; i++) {
+      const nx = Math.round(rnd(lim.left - 12, lim.right - hm.w + 12) - hm.left), ny = Math.round(rnd(lim.top - 20, lim.bottom - hm.h + 2) - hm.top), d = Math.hypot(nx - x, ny - y);
+      if (d < near || d > far) continue;
+      const own = inGround(nx, ny, hm, obs);
+      if (own || standsClear(nx, ny, hm, list, lim)) return {x: nx, y: ny, out: !own};
+    }
+    return null;
+  };
+  const talkStep = () => {
+    talkT = 0;
+    const st = b._talkState; if (!st) return;
+    // Every two seconds or three (it was every three or four, and one sentence could pass with a single nod: "아직도
+    // 위치고정이 적용되는듯"); still on its way somewhere, it looks again as soon as it is there.
+    const going = ["walking", "skipping"].some(c => buddy.classList.contains(c));
+    talkT = setTimeout(talkStep, going ? 450 : rnd(1700, 3200));
+    if (going || document.hidden || b._careOn || b._fetching || lockedNow || inPlay || playing || ["squish", "asleep", "nap", "held"].some(c => buddy.classList.contains(c))) return;
+    // Called out of its playground, or called a moment ago, it stays where the call left it: its small moves only, no walk of its own.
+    const T = b._toys, r = (out && !outOwn) || called() ? 1 : Math.random();
+    if (st !== "thinking" && T && r < .24) {
+      const hm = home(), cx = hm.left + x + hm.w / 2, cy = hm.top + y + hm.h / 2;
+      const it = T.all().find(o => GENTLE.includes(o.kind) && o.tap && !o.held && !o.panel && o.rest >= .25 && Math.hypot(T.sx(o) - cx, T.sy(o) - cy) < 170);
+      if (it) {
+        b._goTo(T.sx(it) + 30, T.sy(it), () => {
+          fit(); const h = home();
+          if (b._talkState && T.all().includes(it) && !it.held && Math.hypot(T.sx(it) - (h.left + x + h.w / 2), T.sy(it) - (h.top + y + h.h / 2)) < 90) { it.tap(it); T.wake(); }
+        });
+        return;
+      }
+    }
+    if (r < (st === "thinking" ? .55 : .5)) {
+      // Anywhere in its playground (준, 2026-12-06: "대화할때 아직도 위치고정이 적용되는듯"): it only stepped a little left and
+      // right at the height the talk began at. Now, about four walks in ten, a stroll to another free place (not across the
+      // whole screen at once; thinking, it only paces), else a few steps any way, up and down too. Its bubble goes along and
+      // is kept on the screen as it walks.
+      const hm = home(), obs = obstacles();
+      // Its words go along as it walks, kept on the screen (looked at as it sets off too, then every tenth of a second).
+      const go = (nx, ny, pace) => { const fitting = setInterval(fit, 100); walk(nx, ny, () => { clearInterval(fitting); fit(); }, "walking", pace); fit(); };
+      // To a place of the page (out of its playground: a trot when it is far, and the place is its own, not a call's).
+      const stroll = to => {
+        if (to.out) { outWalk = true; out = true; outOwn = true; clearTimeout(outT); outT = 0; }
+        try { go(to.x, to.y, Math.max(95, Math.hypot(to.x - x, to.y - y) / 2.6)); } finally { outWalk = false; }
+      };
+      if (out) {
+        // Out on the page on its own: on to a place near by, back into its playground now and then, else where it is
+        // (thinking, it stays: the small moves below).
+        const q = st === "thinking" ? 1 : Math.random();
+        if (q < .5) { const to = (Math.random() < .35 && pagePlace(140, 640)) || pagePlace(50, 210) || pagePlace(50, 640); if (to) { stroll(to); return; } }
+        else if (q < .66) { const s = spot(); go(s.x, s.y, Math.max(95, Math.hypot(s.x - x, s.y - y) / 2.8)); return; }
+      } else {
+        // Out of its playground: about three walks in ten while it listens or talks, where the page has a free place a good
+        // way off; not in a talk's first seconds (it was just spoken to: it stays by the user).
+        // (b._keepIn: it keeps to its playground, for a look at its walks there alone.)
+        if (st !== "thinking" && !b._keepIn && Date.now() - talkAt > 6000 && Math.random() < .3) { const to = pagePlace(150, 640); if (to && to.out) { stroll(to); return; } }
+        if (st !== "thinking" && Math.random() < .42) {
+          let to = null;
+          for (let i = 0; i < 5 && !to; i++) { const s = spot(), d = Math.hypot(s.x - x, s.y - y); if (d >= 50 && d <= (st === "speaking" ? 170 : 240)) to = s; }
+          if (to) { go(to.x, to.y); return; }
+        }
+        const span = st === "thinking" ? 30 : 56, down = Math.max(0, Math.round(floorOf(hm) - hm.top));
+        const ny = Math.round(Math.max(-10, Math.min(down, y + rnd(-1, 1) * (st === "thinking" ? 12 : 32))));
+        const min = Math.min(0, Math.round(leftAt(hm.top + ny, hm, obs) - hm.left)), dir = Math.random() < .5 ? -1 : 1;
+        let nx = x + dir * rnd(14, span); if (nx > 0 || nx < min) nx = x - dir * rnd(14, span);
+        go(Math.round(Math.max(min, Math.min(0, nx))), ny);
+        return;
+      }
+    }
+    // Not the same small move twice running.
+    const list = (TALK_MOVES[st] || TALK_MOVES.speaking).filter(m => m[0] !== talkMove), m = list[Math.floor(Math.random() * list.length)];
+    talkMove = m[0]; move(b, m[0], m[1]);
+  };
+  // Told by boardVoiceState: the first small move comes soon as the talk (or its next turn) starts, then every few seconds.
+  b._talkLife = () => {
+    const st = b._talkState;
+    if (!st) {
+      clearTimeout(talkT); talkT = 0; talkWas = "";
+      // The talk is over: back to its playground from where it strolled to on its own (a call's place has its own time).
+      if (out && outOwn && !outT) outT = setTimeout(comeBack, rnd(2500, 5000));
+      return;
+    }
+    if (out && outOwn && outT) { clearTimeout(outT); outT = 0; }   // talking again before it went back: it stays out
+    if (!talkWas) talkAt = Date.now();   // a talk begins
+    if (!talkT || st !== talkWas) { clearTimeout(talkT); talkT = setTimeout(talkStep, rnd(600, 1300)); }
+    talkWas = st;
+  };
+  /*
+    Called with a tap (준, 2026-12-06: "대화할때 아직도 위치고정이 적용되는듯", "터치로 이리로 와봐하면 퍼레가 오기도 하고 안 가기도
+    하고 이런 상호작용 필요해"): a tap on an empty place of the home page calls it there, in a talk too. It looks, and makes up
+    its own mind from what it wants (LIFE's needs: fond, playful or curious it comes, running when it is glad to; sleepy or
+    sulking it would rather not): it comes and hops, comes halfway and stops to look at the user, or stays where it is with
+    a shake of its head; called again at the same place it gives in more each time, and the third call always brings it. In
+    the middle of a play of its own it says so and plays on.
+    Its playground is only the strip beside the clock (a hand wide on a phone), so a 퍼레 that keeps to it looks pinned to
+    its corner: called, it comes out of it, to an empty place where nothing is in its way (a widget, a button: it never
+    stands over something to press; under the finger when that is free, else the nearest free place around it), stays a
+    while, then walks back on its own. Out there it starts nothing of its own; a toy or a play asked for brings it back
+    first (b._inFirst), and so does App Library scrolling under it. Where there is no room near the finger it comes as near
+    as its playground lets it and leans that way.
+    It keeps to its zone at the top (준, 2026-12-06: "퍼레 윗구역에만 있게 해줘 아래로 안 내려오게"): the first build of this
+    brought it down the page among the folders, to right above the shortcuts. Called from under its zone it comes to the
+    edge of its playground nearest the finger, leans down toward it and says it keeps up here (call:low); it does not come
+    down. (limits: no place it may stand lies under its playground's floor.)
+    Its words are small sounds of its own (talk.js call:*), none over a talk's words. Not while it sleeps, is held or
+    fetching a toy, its card is open or the screen is locked; a tap on anything that does something (an app, a card, a toy,
+    a button), a tap that closes something open, a long press (the home screen's menu) and a drag are not a call.
+  */
+  const SOLID = "button, a, input, textarea, select, label, [data-go], [data-m], [role=button], [role=dialog], .tap, .card, .mini-pill, .toy, .care, .bubble, .app, .stack, .shelf, .search, .short, .job, .menu, .sheet, .lib-head, .sat, .page-title";
+  const OPEN = ".menu.on, .ideas.on, .fan.on, .pad.on, .sat.on, .veil.on";
+  const pick = list => list[Math.floor(Math.random() * list.length)];
+  let callAt = 0, callX = 0, callY = 0, calls = 0, callId = 0;
+  const pageOf = () => b.closest(".page") || document.body;
+  /** Whether nx, ny (from its corner) is a place of its playground. */
+  const inGround = (nx, ny, hm, obs) => ny >= -10 && ny <= Math.max(0, Math.round(floorOf(hm) - hm.top)) && nx <= 0 && nx >= Math.min(0, Math.round(leftAt(hm.top + ny, hm, obs) - hm.left));
+  /** What is in its way outside its playground: everything of the page that is pressed or read. */
+  const blocks = obs => obs.concat(Array.from(pageOf().querySelectorAll(".lib-head > *, .stack, .short, .job, .search, .minis > *"))
+    .filter(el => el.offsetParent && el.offsetWidth > 0 && !buddy.contains(el)).map(el => el.getBoundingClientRect()));
+  /*
+    The part of the screen it may stand in: its own zone at the top of the page (준, 2026-12-06: "퍼레 윗구역에만 있게 해줘
+    아래로 안 내려오게"). No higher than its playground and no lower than its playground's floor (the line above App
+    Library's name): called or on a stroll in a talk it had come down the page among the folders, to right above the
+    shortcuts. Out of its playground it still may stand, at a free place beside it in that zone; never under it.
+    At the screen's sides it keeps SIDE px: the box standsClear reckons with is 4 px narrower on each side than its drawn
+    body, and its moves go past that (a wiggle or a skip up to 15 px past the box, a lean 9, a walk 12). With 2 px it stood
+    with its side cut off by the screen's edge, and wiggled out of it.
+  */
+  const SIDE = 20;
+  /** The lowest its feet may come: its playground's floor, above the shortcuts and the dock on a page with no App Library. */
+  const lowest = hm => Math.min(pageOf().getBoundingClientRect().bottom, lowLine(), floorOf(hm) + hm.h);
+  const limits = hm => {
+    const pr = pageOf().getBoundingClientRect();
+    return {left: pr.left + SIDE, right: pr.right - SIDE, top: hm.top - 10 + 20, bottom: lowest(hm) - 2};
+  };
+  /** Whether it could stand at nx, ny out of its playground: its body on the screen, over nothing to press or read. */
+  const standsClear = (nx, ny, hm, list, lim) => {
+    const l = hm.left + nx + 12, r = hm.left + nx + hm.w - 12, t = hm.top + ny + 20, bt = hm.top + ny + hm.h - 2;
+    if (l < lim.left || r > lim.right || t < lim.top || bt > lim.bottom) return false;
+    return !list.some(o => l < o.right + 6 && r > o.left - 6 && t < o.bottom + 6 && bt > o.top - 6);
+  };
+  const AROUND = [[0, 0], [0, -34], [0, 34], [-40, 0], [40, 0], [-40, -34], [40, -34], [-40, 34], [40, 34], [0, -70], [0, 70], [-80, 0], [80, 0], [-80, -70], [80, -70], [-80, 70], [80, 70], [0, -108], [0, 108], [-120, 0], [120, 0]];
+  /** Where it would stand for a call at vx, vy (out: not of its playground), or null when there is no room near it. */
+  const standFor = (vx, vy) => {
+    const hm = home(), obs = obstacles(), list = blocks(obs), lim = limits(hm);
+    const cx = Math.round(vx - (hm.left + hm.w / 2)), cy = Math.round(vy - hm.top - (8 + hm.h / 2));
+    for (const [dx, dy] of AROUND) {
+      const nx = cx + dx, ny = cy + dy, own = inGround(nx, ny, hm, obs);
+      if (own || standsClear(nx, ny, hm, list, lim)) return {x: nx, y: ny, out: !own};
+    }
+    return null;
+  };
+  // A look at where it would stand, for a call or on a stroll of its own (asked many times over: chance picks one in a run).
+  b._standFor = standFor; b._pagePlace = (near, far) => pagePlace(near, far);
+  /** Where it would stand for a place on the screen (part: how much of the way), as near as its playground lets it. */
+  const toward = (vx, vy, part) => {
+    const hm = home(), obs = obstacles(), down = Math.max(0, Math.round(floorOf(hm) - hm.top));
+    let ny = Math.max(-10, Math.min(down, vy - hm.top - (8 + hm.h / 2))), nx = vx - (hm.left + hm.w / 2);
+    if (part < 1) { nx = x + (nx - x) * part; ny = y + (ny - y) * part; ny = Math.max(-10, Math.min(down, ny)); }
+    ny = Math.round(ny);
+    const min = Math.min(0, Math.round(leftAt(hm.top + ny, hm, obs) - hm.left));
+    return {x: Math.max(min, Math.min(0, Math.round(nx))), y: ny, out: false};
+  };
+  /** Back to its playground from where a call brought it: on its own after a while, at once when the page moves under it. */
+  const comeBack = () => {
+    clearTimeout(outT); outT = 0; if (!out) return;
+    if (document.hidden || lockedNow || !seenNow) { out = false; x = 0; y = 0; place(0); return; }   // nobody looking: it is home
+    if (b._careOn || ["held", "squish", "walking", "skipping"].some(c => buddy.classList.contains(c))) { outT = setTimeout(comeBack, 1500); return; }
+    const s = spot(), fitting = setInterval(fit, 140);
+    if (Math.random() < .3) b._sfx(preset("call:back"), 1500);
+    walk(s.x, s.y, () => { clearInterval(fitting); fit(); }, "walking", Math.max(95, Math.hypot(s.x - x, s.y - y) / 2.8));
+  };
+  const stacksEl = document.querySelector(".stacks");
+  if (stacksEl) stacksEl.addEventListener("scroll", () => { if (out) comeBack(); }, {passive: true});
+  /** Called to a place on the screen; how: an outcome to take (for a look at each). Says what it did: come, half, far, no, busy, near or "". */
+  b._call = (vx, vy, how) => {
+    if (document.hidden || lockedNow || b._careOn || b._fetching || ["asleep", "nap", "held", "squish"].some(c => buddy.classList.contains(c))) return "";
+    const hm = home(), cx = hm.left + x + hm.w / 2, cy = hm.top + y + hm.h / 2;
+    if (Math.hypot(vx - cx, vy - cy) < 64) return "near";
+    const now = Date.now();
+    calls = now - callAt < 9000 && Math.hypot(vx - callX, vy - callY) < 96 ? calls + 1 : 0;
+    callAt = now; callX = vx; callY = vy;
+    const n = typeof LIFE !== "undefined" ? LIFE.needs() : {fond: .4, playful: .4, curious: .4, bored: .3, sleepy: .2};
+    if (typeof LIFE !== "undefined") LIFE.touched();   // the call is a touch too (missing the user eases), after what it wanted was read
+    if (!inPlay && !playing) calledAt = now;
+    if (inPlay || playing) { if (calls || Math.random() < .6) b._sfx(preset("call:busy"), 1600); return "busy"; }
+    let want = .5 + n.fond * .25 + n.playful * .15 + n.curious * .1 + n.bored * .1 - n.sleepy * .35 + calls * .22;
+    if (b._env && b._env.heart != null && b._env.heart < 35) want -= .15;
+    want = Math.max(.12, Math.min(.97, want));
+    const r = Math.random(), kind = how || (calls >= 2 ? "come" : r < want * .78 ? "come" : r < want ? "half" : "no");
+    const id = ++callId, mine = () => id === callId && !document.hidden && !b._careOn && !buddy.classList.contains("held");
+    // Its eyes go to where it was called from, whatever it then does.
+    gazeTo(vx < cx - 20 ? -4 : vx > cx + 20 ? 4 : 0, vy < cy - 20 ? -3 : vy > cy + 20 ? 3 : 0); setTimeout(() => gazeTo(0, 0), 1500);
+    if (kind === "no") {
+      // It would rather stay: a shake of its head (a yawn when it is sleepy), now and then a step the other way.
+      const sleepy = n.sleepy >= .7;
+      if (sleepy) { move(b, "stretch", 1300); if (b._feel) b._feel("yawn", 1700); } else { move(b, "shake", 700); if (b._feel) b._feel(pick(["cheeky", "pout", "smug", "playful", "meh"]), 1700); }
+      if (Math.random() < .75) b._sfx(preset(sleepy ? "call:sleepy" : "call:no"), 1700);
+      if (!sleepy && !out && Math.random() < .25) { const t = toward(vx, vy, -.12); setTimeout(() => { if (mine()) walk(t.x, t.y, fit); }, 500); }
+      if (out) { clearTimeout(outT); outT = setTimeout(comeBack, rnd(7000, 12000)); }
+      return "no";
+    }
+    // Where to: the place called to when there is room there; halfway, the first free place about the middle of the way.
+    const full = standFor(vx, vy), far = !full;
+    let whole = full || toward(vx, vy, 1);
+    // No room where it was called, or called from under its zone (down the page it does not go): as near as it gets,
+    // leaning that way (where it is, when its playground is no nearer), and it says which: no room there, or it keeps up here.
+    const under = vy > lowest(hm) + 6;
+    const lean = () => {
+      const h1 = home(), mx = h1.left + x + h1.w / 2, my = h1.top + y + h1.h / 2;
+      buddy.style.setProperty("--face", vx < mx ? "-1" : "1"); gazeTo(vx < mx - 20 ? -4 : vx > mx + 20 ? 4 : 0, vy < my - 20 ? -3 : vy > my + 20 ? 3 : 0); setTimeout(() => gazeTo(0, 0), 1900);
+      move(b, "leanin", 1700); if (b._feel) b._feel(pick(under ? ["cheeky", "curious", "playful", "bashful"] : ["puppy", "curious", "bashful"]), 1700); b._sfx(preset(under ? "call:low" : "call:far"), 1800);
+    };
+    if (far && Math.hypot(vx - cx, vy - cy) <= Math.hypot(vx - (hm.left + whole.x + hm.w / 2), vy - (hm.top + whole.y + hm.h / 2)) + 24) whole = {x, y, out};
+    let t = whole;
+    if (kind === "half") {
+      // About the middle of the way: on the line first, then a little beside it (a folder or App Library's name can lie right
+      // on the line: it then stopped at the edge of its playground, a quarter of the way).
+      const h0 = home(), obs = obstacles(), list = blocks(obs), lim = limits(h0), k = rnd(.4, .6), way = Math.hypot(whole.x - x, whole.y - y) || 1;
+      t = null;
+      search: for (const ring of [AROUND.slice(0, 1), AROUND.slice(1, 9), AROUND.slice(9, 17)]) for (const part of [k, k - .1, k + .1, k - .2, k + .2]) for (const [dx, dy] of ring) {
+        const nx = Math.round(x + (whole.x - x) * part) + dx, ny = Math.round(y + (whole.y - y) * part) + dy, went = Math.hypot(nx - x, ny - y) / way;
+        if (went < .3 || went > .7) continue;
+        const own = inGround(nx, ny, h0, obs);
+        if (own || standsClear(nx, ny, h0, list, lim)) { t = {x: nx, y: ny, out: !own}; break search; }
+      }
+      if (!t) t = toward(vx, vy, k);
+    }
+    if (Math.hypot(t.x - x, t.y - y) < 12) { // as near as it can be already
+      if (far) { lean(); if (out) { clearTimeout(outT); outT = setTimeout(comeBack, rnd(9000, 15000)); } return "far"; }
+      move(b, "tilt", 1300); return "near";
+    }
+    const glad = kind === "come" && (calls >= 2 || n.fond >= .6 || n.playful >= .6);
+    if (b._feel) b._feel(kind === "half" ? "curious" : glad ? "excited" : "happy", 1500);
+    if (calls >= 2) b._sfx(preset("call:again"), 1500);
+    // A moment to look, then on its way: a skip when it is glad to come.
+    setTimeout(() => {
+      if (!mine()) return;
+      const fitting = setInterval(fit, 140), stay = () => { clearTimeout(outT); outT = out ? setTimeout(comeBack, rnd(9000, 15000) + (voiceOn ? 6000 : 0) + calls * 3000) : 0; };
+      if (t.out) { outWalk = true; out = true; outOwn = false; clearTimeout(outT); outT = 0; }
+      try {
+        walk(t.x, t.y, () => {
+          clearInterval(fitting); fit(); stay(); if (!mine()) return;
+          calledAt = Date.now();   // there: it stays a while from now
+          if (kind === "half") { move(b, "tilt", 1300); if (b._feel) b._feel(pick(["cheeky", "curious", "playful"]), 1700); b._sfx(preset("call:half"), 1700); return; }
+          if (far) { lean(); return; }
+          move(b, "hop", 760); if (b._feel) b._feel(pick(["happy", "sparkly", "delighted", "lovey", "giggle"]), 1600);
+          if (Math.random() < .7) b._sfx(preset("call:come"), 1700);
+          if (typeof LIFE !== "undefined") LIFE.felt("seek");
+        }, glad ? "skipping" : "walking", Math.max(glad ? 190 : 110, Math.hypot(t.x - x, t.y - y) / (glad ? 1.7 : 2.3)));
+      } finally { outWalk = false; }
+    }, 240);
+    return far ? "far" : kind;
+  };
+  let downAt = 0, downX = 0, downY = 0, downOn = null, downOpen = false, downQuiet = false;
+  document.addEventListener("pointerdown", e => { downAt = Date.now(); downX = e.clientX; downY = e.clientY; downOn = e.target; downOpen = !!document.querySelector(OPEN); downQuiet = quietHomeTouch(e); }, {capture: true, passive: true});
+  document.addEventListener("click", e => {
+    if (e.defaultPrevented || downQuiet || quietHomeTouch(e) || (!e.clientX && !e.clientY) || !e.target || !e.target.closest) return;
+    const page = pageOf();
+    if (!page.contains(e.target) || e.target.closest(SOLID) || (downOn && downOn.closest && downOn.closest(SOLID))) return;
+    // A press held (the home screen's menu) or dragged (a page turned, a toy flung) is not a call; nor a tap that closed something.
+    if (Date.now() - downAt > 450 || Math.hypot(e.clientX - downX, e.clientY - downY) > 10) return;
+    if (downOpen || document.querySelector(OPEN) || document.body.classList.contains("covered")) return;
+    b._call(e.clientX, e.clientY);
+  });
   addEventListener("resize", () => b._home());
 }
 
@@ -1703,7 +2311,12 @@ const TOY_OF = {kickball: "ball", rolldice: "dice", puzzlecube: "cube", spintop:
   meteors: "meteors", bubbles: "bubbles", kite: "kite", yoyo: "yoyo", frisbee: "frisbee", pinwheel: "pinwheel", paperplane: "paperplane",
   ball: "ball", dice: "dice", cube: "cube", top: "top", balloon: "balloon", fly: "butterfly",
   decorate: "tree", admire: "tree", sleighride: "sleigh", rubberduck: "duck", toycar: "car", rocket: "rocket", drumroll: "drum", musicbox: "musicbox",
-  beachball: "beachball", marbles: "marbles", blocks: "blocks", duck: "duck", car: "car", drum: "drum"};
+  beachball: "beachball", marbles: "marbles", blocks: "blocks", duck: "duck", car: "car", drum: "drum",
+  jegichagi: "jegi", badminton: "shuttle", yutnori: "yut", ddakjichigi: "ddakji", bowling: "bowling", basketball: "hoop", windup: "robot", jackinthebox: "jackbox",
+  gacha: "gacha", xylophone: "xylo", dominoes: "dominoes", bubblepop: "bubblewrap", tictactoe: "ttt", memorygame: "cards", painting: "easel", fortune: "fortune",
+  trampoline: "tramp", gardening: "pot", stargaze: "telescope", ukulele: "ukulele", fishing: "fishingrod", recorder: "recorder", bugcatch: "bugnet",
+  jegi: "jegi", shuttle: "shuttle", yut: "yut", ddakji: "ddakji", pin: "bowling", hball: "hoop", hoop: "hoop", robot: "robot", jackbox: "jackbox",
+  capsule: "gacha", xylo: "xylo", bubblewrap: "bubblewrap", ttt: "ttt", cards: "cards", easel: "easel", tramp: "tramp", pot: "pot"};
 const livedAt = {};
 function lived(kind, key, joy, why) {
   if (!window.boardLived || !key) return;
@@ -1744,10 +2357,10 @@ function toys(b) {
   const make = (kind, html, o) => {
     const el = document.createElement("div"); el.className = "tb " + kind; if (html) el.innerHTML = html; layer.appendChild(el);
     const it = Object.assign({kind, el, x: 0, y: 0, vx: 0, vy: 0, a: 0, va: 0, r: 9, bounce: .6, friction: .98, grav: 1, drag: 0, held: false, born: now(), life: 90000, rest: 0, solid: true}, o || {});
-    items.push(it); wire(it); draw(it); wake(); return it;
+    items.push(it); wire(it); draw(it); wake(); noteLooks(); return it;
   };
   let cleared = 0; // how many times all were put away: what was still coming (a shower's next streaks) stops
-  const gone = it => { const i = items.indexOf(it); if (i >= 0) items.splice(i, 1); it.el.classList.add("bye"); setTimeout(() => it.el.remove(), 400); if (it.panel) it.panel.remove(); };
+  const gone = it => { const i = items.indexOf(it); if (i >= 0) items.splice(i, 1); noteLooks(); it.el.classList.add("bye"); setTimeout(() => it.el.remove(), 400); if (it.panel) it.panel.remove(); };
   const draw = it => { it.el.style.transform = "translate3d(" + (it.x - it.r).toFixed(1) + "px," + (it.y - it.r).toFixed(1) + "px,0) rotate(" + it.a.toFixed(3) + "rad)"; };
   /** Where 퍼레 holds a thing: by its hand, on the board. */
   const hand = () => { const w = W(), bb = buddyBox(w); return {x: Math.max(16, bb.l - 14 - Math.random() * 16), y: (bb.t + bb.b) / 2}; };
@@ -1765,6 +2378,7 @@ function toys(b) {
   };
   const step = dt => {
     const w = W(), F = floor(w), R = w.width - 4, L = 4, T = 8, s = solids(w), bb = buddyBox(w);
+    const springs = items.filter(x => x.spring);
     for (const it of items.slice()) {
       if (it.tick) it.tick(it, dt, w, F);
       if (now() - it.born > it.life && !it.held && !it.panel) { gone(it); continue; }
@@ -1772,6 +2386,7 @@ function toys(b) {
       it.vy += G * it.grav * dt;
       if (it.drag) { const k = Math.max(0, 1 - it.drag * dt); it.vx *= k; it.vy *= k; }
       it.x += it.vx * dt; it.y += it.vy * dt; it.a += it.va * dt;
+      if (it.upright && !it.held) { it.a = 0; it.va = 0; }
       if (it.x - it.r < L) { it.x = L + it.r; it.vx = Math.abs(it.vx) * it.bounce; }
       if (it.x + it.r > R) { it.x = R - it.r; it.vx = -Math.abs(it.vx) * it.bounce; }
       if (it.y - it.r < T) { it.y = T + it.r; it.vy = Math.abs(it.vy) * it.bounce; }
@@ -1779,11 +2394,20 @@ function toys(b) {
       if (it.y + it.r > F) { const hit = it.vy; it.y = F - it.r; it.vy = Math.abs(it.vy) > 70 ? -Math.abs(it.vy) * it.bounce : 0; it.vx *= it.friction; ground = true; if (hit > 300 && it.onBounce) it.onBounce(it, hit); }
       if (it.solid) for (const o of s) { const hit = bump(it, o); if (hit > 0 && o.b > it.y) { ground = ground || (it.y < o.t); if (hit > 300 && it.onBounce) it.onBounce(it, hit); } }
       if (it.solid) { const hit = bump(it, bb); if (hit > 260 && now() - (it.ouch || 0) > 1500) { it.ouch = now(); ouch(it); } }
+      // the trampoline: what falls on its bed springs up again (a slow one stays on it)
+      if (it.solid) for (const sp of springs) {
+        if (Math.abs(it.x - sp.x) > sp.half || it.vy < 0) continue;
+        const top = sp.y - sp.r + 2;
+        if (it.y + it.r < top || it.y + it.r > top + 16) continue;
+        const v = Math.abs(it.vy) * .94; it.y = top - it.r;
+        if (v > 150) { it.vy = -v; boing(sp); } else { it.vy = 0; it.vx *= it.friction; if (Math.abs(it.vx) < 8) it.vx = 0; ground = true; }
+      }
       if (ground && it.roll) it.va = it.vx / it.r;
       if (ground && Math.abs(it.vx) < 8) it.vx = 0;
       const still = it.vx === 0 && Math.abs(it.vy) < 1 && !it.spin;
       it.rest = still ? it.rest + dt : 0;
       if (it.rest > .25 && it.onRest && !it.rested) { it.rested = true; it.onRest(it); }
+      if (it.rest >= .25 && it.flungAt) fetchBack(it);
       if (!still) it.rested = false;
       draw(it);
     }
@@ -1807,13 +2431,62 @@ function toys(b) {
     say(["아야!", "앗!", "으앗!", "헤딩!", "깜짝이야!"][Math.floor(Math.random() * 5)], 1300);
   };
 
+  /*
+    A toy the user flung away (준: "내가 장난감을 멀리 던져버리면 그런것도 반응하게하고"; let go faster than FLUNG px/s): 퍼레
+    starts, follows it with its eyes as it flies and says so when it may (never over the words of a talk: b._sfx waits then,
+    the look and the face do not); once it lies still 퍼레 walks over and brings it back by its hand ("toy:fetched", in place
+    of its "toy:thrown" word if that is still up), or,
+    when it lies beyond its playground (on a widget, up in the sky), looks over at it and says it is too far ("toy:far").
+    Asleep or napping it does not notice; in a play of its own, held, its card open or locked it only looks (the play goes on).
+  */
+  const FLUNG = 900;
+  const looks = it => { if (!b._gazeTo) return; const bx = buddyBox(W()), dx = it.x - (bx.l + bx.r) / 2, dy = it.y - (bx.t + bx.b) / 2, d = Math.hypot(dx, dy) || 1; b._gazeTo((dx / d * 6.5).toFixed(1), Math.max(-4.5, Math.min(3.5, dy / d * 4.5)).toFixed(1)); };
+  const lookBack = () => { b._following = false; if (b._gazeTo) b._gazeTo(0, 0); };
+  const flung = it => {
+    if (buddy.classList.contains("asleep") || buddy.classList.contains("nap")) return;
+    it.flungAt = now(); clearInterval(it.watch);
+    if (b._feel) b._feel(Math.random() < .5 ? "surprised" : "amazed", 1400);
+    move(b, "perk", 800);
+    say(pick("toy:thrown"), 1600);
+    // its eyes go with it while it flies (alive's glances wait: b._following)
+    b._following = true; looks(it);
+    it.watch = setInterval(() => {
+      if (!items.includes(it) || it.held || now() - it.flungAt > 4000 || !it.flungAt) { clearInterval(it.watch); if (!it.flungAt || !items.includes(it) || it.held) lookBack(); return; }
+      looks(it);
+    }, 140);
+    // one that never lies still (a balloon up at the sky): fetched after a while all the same
+    setTimeout(() => { if (it.flungAt && now() - it.flungAt >= 4900) fetchBack(it); }, 5000);
+  };
+  const fetchBack = it => {
+    it.flungAt = 0; clearInterval(it.watch);
+    if (!items.includes(it) || it.held || it.panel) { lookBack(); return; }
+    looks(it);
+    const free = b._goTo && !(b._inPlay && b._inPlay()) && !b._careOn && !b._fetching && !lockedNow && !document.hidden
+      && !["asleep", "nap", "held", "squish"].some(c => buddy.classList.contains(c));
+    if (!free) { setTimeout(lookBack, 900); return; }
+    b._fetching = true;
+    const w = W();
+    b._goTo(w.left + it.x + 30, w.top + it.y, () => {
+      b._fetching = false; fitBubble($(b, ".bubble"));
+      if (!items.includes(it) || it.held) { lookBack(); return; }
+      const bx = buddyBox(W()), dx = it.x < bx.l ? bx.l - it.x : it.x > bx.r ? it.x - bx.r : 0, dy = it.y < bx.t ? bx.t - it.y : it.y > bx.b ? it.y - bx.b : 0;
+      if (dx > 70 || dy > 70) {
+        looks(it); move(b, "leanin", 1700); if (b._feel) b._feel("puppy", 1700); say(pick("toy:far"), 1800, true);
+        setTimeout(lookBack, 1900); it.reached = false; return;
+      }
+      const h = hand(); at(it, {x: h.x, y: h.y - 6}); it.vx = 0; it.vy = -140; it.va = 0; it.rest = 0; it.rested = false; it.born = now(); it.reached = true; wake();
+      lookBack(); move(b, "hop", 760); if (b._feel) b._feel(Math.random() < .5 ? "proud" : "gleeful", 1500); say(pick("toy:fetched"), 1700, true);
+      lived("toy", TOY_OF[it.kind], .8, "사용자가 던진 장난감을 주워 와서");
+    });
+  };
+
   // ── touch: drag and throw, or tap ──
   const wire = it => {
     let down = null, path = [];
     it.el.addEventListener("pointerdown", e => {
       e.stopPropagation(); try { it.el.setPointerCapture(e.pointerId); } catch (x) {}
       const w = W(); down = {x: e.clientX, y: e.clientY, t: now(), moved: false}; path = [{x: e.clientX - w.left, y: e.clientY - w.top, t: now()}];
-      if (it.grab) { it.held = true; it.vx = it.vy = 0; wake(); }
+      if (it.grab) { it.held = true; it.vx = it.vy = 0; it.flungAt = 0; wake(); }
     });
     it.el.addEventListener("pointermove", e => {
       if (!down) return; const w = W();
@@ -1826,6 +2499,7 @@ function toys(b) {
         it.held = false;
         const a = path[0], z = path[path.length - 1], dt = Math.max(16, z.t - a.t) / 1000;
         it.vx = Math.max(-1800, Math.min(1800, (z.x - a.x) / dt)); it.vy = Math.max(-1800, Math.min(1800, (z.y - a.y) / dt)); it.va = it.vx / 30;
+        if (was.moved && Math.hypot(it.vx, it.vy) > FLUNG) flung(it);
       }
       if (!was.moved && it.tap) it.tap(it, e);
       lived("toy", TOY_OF[it.kind], .6, "사용자가 같이 갖고 놀아 줘서");
@@ -1876,7 +2550,32 @@ function toys(b) {
     marbles: () => at(make("marbles", "", {r: 5, bounce: .62, friction: .995, roll: true, grab: true,
       tap: it => { it.vx = (Math.random() < .5 ? -1 : 1) * rnd(300, 500); it.vy = -rnd(120, 220); say("데구르르~", 1100, true); }}), hand()),
     blocks: () => at(make("blocks", "<b>가</b>", {r: 9, bounce: .25, friction: .85, grab: true,
-      tap: it => { it.vy = -rnd(300, 420); it.va = rnd(-14, 14); const L = "가나다라마바사ABC"; it.el.firstChild.textContent = L[Math.floor(Math.random() * L.length)]; }}), hand())
+      tap: it => { it.vy = -rnd(300, 420); it.va = rnd(-14, 14); const L = "가나다라마바사ABC"; it.el.firstChild.textContent = L[Math.floor(Math.random() * L.length)]; }}), hand()),
+    // more (준: "퍼레에게 놀거리들을 더 많이 제공해줘 다양한 소품들도 갖춰주고"): yard games, games to share with 퍼레, things that move and grow
+    jegi: () => at(make("jegi", "<b></b><i></i>", {r: 7, bounce: .25, friction: .8, grav: .55, drag: .5, grab: true,
+      tick: (it, dt, w) => upkeep(it, dt, w), tap: it => kickUp(it, true), onRest: it => keptUp(it)}), hand()),
+    shuttle: () => at(make("shuttle", "<b></b><i></i>", {r: 6, bounce: .15, friction: .8, grav: .45, drag: 1.2, grab: true,
+      tick: (it, dt, w) => { upkeep(it, dt, w); if (!it.held && Math.hypot(it.vx, it.vy) > 40) { it.a = Math.atan2(it.vy, it.vx) - Math.PI / 2; it.va = 0; } },
+      tap: it => kickUp(it, true), onRest: it => keptUp(it)}), hand()),
+    yut: () => at(make("yut", "<i></i><i></i><i></i><i></i>", {r: 10, bounce: .35, friction: .82, grab: true,
+      tap: it => throwYut(it), onRest: it => { if (it.rolling) { it.rolling = false; yutLand(it); } }}), hand()),
+    ddakji: () => at(make("ddakji", "<b></b>", {r: 9, bounce: .1, friction: .7, grab: true,
+      tap: it => slam(it), onRest: it => { if (it.slammed) { it.slammed = false; flipOrNot(it); } }}), hand()),
+    bowling: () => bowlingSet(),
+    hoop: () => hoopSet(),
+    robot: () => at(make("robot", "<em><b></b><i></i><u></u></em>", {r: 9, bounce: .2, friction: .9, grab: true, upright: true, dir: -1, tap: it => windUp(it), tick: (it, dt, w) => robotWalk(it, dt, w)}), hand()),
+    jackbox: () => at(make("jackbox", "<u></u><b></b><i></i>", {r: 10, bounce: .15, friction: .8, grab: true, upright: true, tap: it => jackCrank(it)}), hand()),
+    gacha: () => at(make("gacha", "<b></b><i></i><u></u>", {r: 12, bounce: .1, friction: .8, grab: true, upright: true, tap: it => pull(it)}), hand()),
+    xylo: () => at(make("xylo", "<i></i><i></i><i></i><i></i><i></i><i></i>", {r: 13, bounce: .1, friction: .8, grab: true, upright: true,
+      tap: (it, e) => { const r = it.el.getBoundingClientRect(); ding(it, e && r.width ? Math.max(0, Math.min(5, Math.floor((e.clientX - r.left) / r.width * 6))) : Math.floor(Math.random() * 6)); }}), hand()),
+    dominoes: () => at(make("dominoes", "<i></i><i></i><i></i><i></i><i></i><i></i><i></i>", {r: 15, bounce: .1, friction: .8, grab: true, upright: true, tap: it => topple(it)}), hand()),
+    bubblewrap: () => at(make("bubblewrap", "<i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i>", {r: 10, bounce: .2, friction: .85, grab: true, upright: true, tap: it => wrapPanel(it)}), hand()),
+    ttt: () => at(make("ttt", "<i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i>", {r: 10, bounce: .2, friction: .85, grab: true, upright: true, tap: it => tttPanel(it)}), hand()),
+    cards: () => at(make("cards", "<i></i><i></i><i></i>", {r: 10, bounce: .2, friction: .85, grab: true, upright: true, tap: it => cardsPanel(it)}), hand()),
+    easel: () => at(make("easel", "<b></b><i></i>", {r: 14, bounce: .1, friction: .8, grab: true, upright: true, tap: it => drawPanel(it)}), hand()),
+    fortune: () => at(make("fortune", "<b></b><b></b><b></b><b></b>", {r: 9, bounce: .2, friction: .85, grab: true, upright: true, tap: it => tellFortune(it)}), hand()),
+    tramp: () => trampSet(),
+    pot: () => { const it = at(make("pot", "<i></i><b></b>", {r: 10, bounce: .1, friction: .8, grab: true, upright: true, life: 120000, tap: it => water(it)}), hand()); drawPot(it); return it; }
   };
   /*
     The Christmas tree (준: "크리스마스 트리도 만들어줘 퍼레가 장식하거나 감상하면서 놀게"): it stands on the floor at the right in
@@ -1902,7 +2601,7 @@ function toys(b) {
   const treeOut = () => {
     if (tree) { placeTree(); return tree; }
     tree = document.createElement("div"); tree.className = "xtree"; tree.innerHTML = TREE_SVG; layer.appendChild(tree);
-    placeTree(); drawTree();
+    placeTree(); drawTree(); noteLooks();
     tree.addEventListener("pointerdown", e => { e.stopPropagation(); tree.classList.toggle("lit"); say(tree.classList.contains("lit") ? "반짝반짝!" : "은은하게~", 1000, true); if (b._feel) b._feel("awed", 1400); lived("toy", "tree", .6, "사용자가 트리 불을 켜 줘서"); });
     addEventListener("resize", placeTree);
     return tree;
@@ -1934,13 +2633,15 @@ function toys(b) {
     setTimeout(() => { sl.remove(); buddy.style.opacity = ""; if (done) done(); }, 6200);
   };
   if (new Date().getMonth() === 11) setTimeout(treeOut, 2400);
-  const throwDice = it => {
+  // face: the number it lands on (the app's roll, said at the same time), else its own.
+  const throwDice = (it, face) => {
+    it.want = face >= 1 && face <= 6 ? face : 0;
     it.rolling = true; it.rested = false; it.vy = -rnd(520, 700); it.vx = rnd(-220, 220); it.va = rnd(-18, 18);
     it.el.classList.add("rolling"); wake();
   };
   const PIPS = [[4], [0, 8], [0, 4, 8], [0, 2, 6, 8], [0, 2, 4, 6, 8], [0, 2, 3, 5, 6, 8]];
   const land = it => {
-    const n = 1 + Math.floor(Math.random() * 6); it.face = n; it.va = 0; it.a = 0; it.el.classList.remove("rolling");
+    const n = it.want || 1 + Math.floor(Math.random() * 6); it.want = 0; it.face = n; it.va = 0; it.a = 0; it.el.classList.remove("rolling");
     Array.from(it.el.children).forEach((p, i) => p.classList.toggle("on", PIPS[n - 1].includes(i))); draw(it);
     if (b._feel) b._feel(n === 6 ? "thrilled" : n === 1 ? "pout" : "happy", 1200);
     lived("toy", "dice", n === 6 ? 1.6 : n === 1 ? -1 : .3, n === 6 ? "6이 나와서" : n === 1 ? "1이 나와서" : "");
@@ -1979,6 +2680,394 @@ function toys(b) {
         setTimeout(() => { if (it.panel === p) { p.remove(); it.panel = null; } it.el.classList.remove("solved"); }, 2200);
       }
     });
+  };
+
+  /*
+    More toys (준: "퍼레에게 놀거리들을 더 많이 제공해줘 다양한 소품들도 갖춰주고"):
+      jegi, shuttle  제기 and a badminton shuttle: 퍼레 keeps them up while it plays and counts out loud; a tap kicks them up
+                     (the best count is kept on this phone and a new one is said)
+      yut, ddakji    윷 (도·개·걸·윷·모, 빽도) and 딱지 that flips over now and then
+      bowling        three pins on the floor and a ball: a tap rolls it, a tap on a pin sets them up again
+      hoop           a hoop at the left with a ball to throw in (퍼레 shoots, the user flicks)
+      robot          a wind-up robot that walks the floor and turns at the edges
+      jackbox        a crank, a tune and a jack that springs out
+      gacha          a capsule machine: a capsule rolls out with one of sixteen little things (the ones seen are kept)
+      xylo           six bars to tap; 퍼레 plays 반짝반짝 작은 별
+      dominoes       a row that falls and stands again
+      bubblewrap, ttt, cards, easel   tapped, a small panel beside it: 뽁뽁이 to pop, 틱택토 against 퍼레, 짝 맞추기, a drawing pad
+                     (what the user draws stays on the easel); 퍼레 plays them alone too
+      fortune        동서남북: it opens and closes and tells a small fortune (talk.js "toy:fortune")
+      tramp          a trampoline on the floor: things that fall on it spring up; 퍼레 bounces on it
+      pot            a flower pot that grows a stage when watered at most every ninety minutes, from a sprout to a flower
+                     that lasts three days and leaves a seed (kept on this phone)
+  */
+  const keep = (key, fn) => { let v = {}; try { v = JSON.parse(localStorage.getItem(key) || "{}") || {}; } catch (e) { /* new */ } const out = fn(v); try { localStorage.setItem(key, JSON.stringify(v)); } catch (e) { /* this time only */ } return out; };
+  const one = list => list[Math.floor(Math.random() * list.length)];
+  /** A new best count of a keep-up toy (said when it beats one there was). */
+  const best = (kind, n) => keep("gyeotBest", all => { const was = all[kind] || 0; if (n <= was) return false; all[kind] = n; return was > 0 && n >= 3; });
+  // ── keeping it up: 퍼레 kicks or hits it when it falls by its side, the user taps it ──
+  const kickUp = (it, user) => {
+    const w = W(), bb = buddyBox(w), t = now();
+    it.count = t - (it.kicked || 0) < 3200 && !it.rested ? (it.count || 0) + 1 : 1; it.kicked = t;
+    if (user) { it.vy = -rnd(420, 520); it.vx = rnd(-90, 90); }
+    else { it.vy = -rnd(400, 460) * (it.kind === "shuttle" ? 1.1 : 1); it.vx = Math.max(-150, Math.min(150, (bb.l - 22 - it.x) * .9)) + rnd(-20, 20); move(b, it.kind === "shuttle" ? "chop" : "hop", it.kind === "shuttle" ? 900 : 760); }
+    it.rest = 0; it.rested = false; wake();
+    if (it.count >= 2) say(it.count + (it.kind === "jegi" ? "개!" : "번!"), 700, true);
+  };
+  const upkeep = (it, dt, w) => {
+    if (!it.auto || it.held) return;
+    if (now() > it.auto) { it.auto = 0; return; }
+    const bb = buddyBox(w);
+    if (it.vy > 0 && it.x > bb.l - 72 && it.x < bb.r - 8 && it.y > bb.t + (bb.b - bb.t) * .4) kickUp(it, false);
+  };
+  const keptUp = it => {
+    const n = it.count || 0; it.count = 0; it.auto = 0;
+    if (n < 2) return;
+    const rec = best(it.kind, n), word = it.kind === "jegi" ? "개" : "번";
+    say(rec ? n + word + "! 신기록!" : it.kind === "jegi" ? "제기 " + n + "개 찼다!" : n + "번 주고받았다!", 1800, true);
+    if (b._feel) b._feel(n >= 5 ? "triumphant" : "proud", 1500);
+    lived("toy", it.kind, Math.min(2, n / 4), rec ? n + word + " 신기록이라서" : "");
+  };
+  // ── 윷: four sticks, flat side up about six times in ten; the marked one alone is 빽도 ──
+  const YUT = ["모", "도", "개", "걸", "윷"];
+  const throwYut = it => { it.rolling = true; it.rested = false; it.vy = -rnd(520, 680); it.vx = rnd(-160, 160); it.va = rnd(-16, 16); it.el.classList.add("rolling"); say("윷이야~!", 900, true); wake(); };
+  const yutLand = it => {
+    const flat = [0, 1, 2, 3].map(() => Math.random() < .6), n = flat.filter(Boolean).length, back = n === 1 && flat[0];
+    it.a = 0; it.va = 0; draw(it); it.el.classList.remove("rolling");
+    Array.from(it.el.children).forEach((s, i) => s.classList.toggle("f", flat[i]));
+    const name = back ? "빽도" : YUT[n], again = n === 4 || n === 0;
+    it.result = name;
+    say(back ? "빽도! 한 칸 뒤로~" : again ? name + "다! 한 번 더!" : name + "! " + ["", "한", "두", "세"][n] + " 칸~", 1600, true);
+    if (b._feel) b._feel(again ? "thrilled" : back ? "pout" : "happy", 1300);
+    lived("toy", "yut", again ? 1.5 : back ? -.6 : .3, again ? name + " 나와서" : back ? "빽도가 나와서" : "");
+    return name;
+  };
+  // ── 딱지: slapped, it jumps and sometimes lands the other side up ──
+  const slam = it => { it.slammed = true; it.rested = false; it.vy = -rnd(200, 280); it.vx = rnd(-40, 40); it.va = rnd(-10, 10); it.el.classList.remove("hit"); void it.el.offsetWidth; it.el.classList.add("hit"); say("딱!", 700, true); wake(); };
+  const flipOrNot = it => {
+    it.a = 0; it.va = 0; draw(it);
+    if (Math.random() < .42) { it.el.classList.toggle("flip"); say(one(["넘어갔다! 내 딱지다!", "뒤집혔다! 앗싸!", "넘겼다!"]), 1500, true); if (b._feel) b._feel("thrilled", 1300); lived("toy", "ddakji", 1.2, "딱지를 넘겨서"); return true; }
+    say(one(["안 넘어가네…", "아깝다!", "꿈쩍도 안 하네"]), 1300, true); if (b._feel) b._feel("pout", 1100); return false;
+  };
+  // ── 볼링: three pins (each falls at its own push) and a ball ──
+  /** The widest stretch of floor with nothing standing on it (the clock's lines, the cards, the pills): [left, right]. */
+  const freeFloor = () => {
+    const w = W(), F = floor(w), s = solids(w).filter(o => o.b > F - 24 && o.t < F).sort((a, z) => a.l - z.l);
+    let best = [4, 4], from = 4;
+    for (const o of s.concat([{l: w.width - 4, r: w.width - 4}])) { if (o.l - from > best[1] - best[0]) best = [from, o.l]; from = Math.max(from, o.r); }
+    return best;
+  };
+  const bowlingSet = () => {
+    while (items.filter(it => !it.free).length > 1) gone(items.find(it => !it.free));
+    const w = W(), F = floor(w), [fl, fr] = freeFloor(), bx = Math.max(fl + 60, fr - 18), x0 = Math.max(fl + 10, bx - 154);
+    const pins = [0, 1, 2].map(i => at(make("pin", "<b></b>", {r: 8, bounce: .2, friction: .9, grab: true, life: 120000, home: x0 + i * 17, th: rnd(70, 230),
+      tick: p => { if (!p.held && !p.down && Math.hypot(p.vx, p.vy) > p.th) { p.down = true; p.dir = p.vx < 0 ? -1 : 1; p.el.classList.add("down"); } p.a = p.down ? p.dir * 1.45 : 0; p.va = 0; },
+      tap: () => setPins(pins, true)}), {x: x0 + i * 17, y: F - 8}));
+    return at(make("bowling", "", {r: 8, bounce: .2, friction: .996, roll: true, grab: true, life: 120000, pins, home: bx, tap: it => rollBowl(it)}), {x: Math.min(w.width - 16, bx), y: F - 8});
+  };
+  const setPins = (pins, sayIt) => {
+    const F = floor(W());
+    pins.forEach(p => { if (!items.includes(p)) return; p.down = false; p.th = rnd(70, 230); p.el.classList.remove("down"); p.vx = p.vy = 0; p.held = false; at(p, {x: p.home, y: F - p.r}); });
+    if (sayIt) say("핀 다시 세웠다!", 1100, true); wake();
+  };
+  const rollBowl = it => {
+    const pins = (it.pins || []).filter(p => items.includes(p)); if (!pins.length) return;
+    const mid = pins.reduce((s, p) => s + p.home, 0) / pins.length;
+    it.vx = (mid < it.x ? -1 : 1) * rnd(260, 560); it.vy = -30; it.rest = 0; it.rested = false;
+    say("데구르르~", 900, true); wake();
+    clearTimeout(it.timer); it.timer = setTimeout(() => countPins(it), 2600);
+  };
+  const countPins = it => {
+    const pins = (it.pins || []).filter(p => items.includes(p)), n = pins.filter(p => p.down).length, all = n && n === pins.length;
+    say(all ? "스트라이크!" : n ? n + "개 쓰러뜨렸다!" : "거터… 하나도 못 맞혔다", 1600, true);
+    if (b._feel) b._feel(all ? "triumphant" : n ? "happy" : "pout", 1400);
+    lived("toy", "bowling", all ? 1.6 : n ? .4 : -.6, all ? "스트라이크라서" : "");
+    return n;
+  };
+  // ── 농구: a hoop on a pole at the left of the free floor; its rim's front and its board knock the ball, through the rim is a goal ──
+  const hoopSet = () => {
+    const w = W(), F = floor(w);
+    let hp = find("hoop");
+    if (!hp) {
+      // right of whatever stands beside it (the clock's lines reach further than the pill on the floor)
+      const [fl, fr] = freeFloor(), hy = Math.max(40, F - 64); let hx = fl + 18;
+      for (const o of solids(w).slice().sort((a, z) => a.l - z.l)) if (o.r > hx - 16 && o.l < hx + 26 && o.b > hy - 34) hx = o.r + 16;
+      hx = Math.min(hx, Math.max(fl + 18, fr - 40));
+      hp = at(make("hoop", "<u></u><b></b><i></i><s></s>", {r: 14, free: true, solid: false, life: 150000, score: 0, tap: () => say("공을 던져서 넣어 봐!", 1500, true)}), {x: hx, y: hy});
+      hp.el.firstChild.style.height = Math.max(0, F - hy - 2) + "px";
+    }
+    hp.born = now();
+    const ball = find("hball");
+    if (ball) ball.born = now(); else at(make("hball", "", {r: 9, bounce: .62, friction: .985, roll: true, grab: true, life: 150000, tick: it => hoopCheck(it)}), hand());
+    return hp;
+  };
+  const hoopCheck = it => {
+    const hp = find("hoop"); if (!hp || it.held) { it.py = it.y; return; }
+    const rx0 = hp.x - 9, rx1 = hp.x + 15, ry = hp.y - 4;
+    bump(it, {l: rx1 - 1.5, t: ry - 1.5, r: rx1 + 1.5, b: ry + 1.5}); bump(it, {l: hp.x - 14, t: hp.y - 22, r: hp.x - 10, b: hp.y + 2});
+    if (it.py != null && it.py < ry && it.y >= ry && it.x > rx0 + 2 && it.x < rx1 - 2 && it.vy > 0) {
+      hp.score = (hp.score || 0) + 1; it.vx *= .4; it.vy *= .6;
+      hp.el.classList.remove("swish"); void hp.el.offsetWidth; hp.el.classList.add("swish");
+      const far = it.shotFrom != null && Math.abs(it.shotFrom - hp.x) > 180;
+      say((far ? "3점 슛! " : "") + "골인!" + (hp.score > 1 ? " " + hp.score + "골째!" : ""), 1500, true);
+      if (b._feel) b._feel("triumphant", 1400); lived("toy", "hoop", far ? 1.6 : 1, far ? "3점 슛이 들어가서" : "골이 들어가서");
+    }
+    it.py = it.y;
+  };
+  /** 퍼레's shot: an arc through the rim (or just past it), low enough not to hit the top of the board. */
+  const shoot = (ball, miss) => {
+    const hp = find("hoop"); if (!hp || !ball || !items.includes(ball)) return;
+    const tx = hp.x + 6 + (miss ? (Math.random() < .5 ? -1 : 1) * rnd(12, 17) : rnd(-2, 2)), ty = hp.y - 12, g = G * ball.grav;
+    let T = 1.2, vy = 0;
+    for (; T > .45; T -= .05) { vy = (ty - ball.y - .5 * g * T * T) / T; if (vy >= 0 || ball.y - vy * vy / (2 * g) > 16) break; }
+    ball.held = false; ball.vx = (tx - ball.x) / T; ball.vy = vy; ball.va = ball.vx / ball.r; ball.shotFrom = ball.x; ball.rest = 0; ball.rested = false; wake();
+  };
+  // ── the wind-up robot: walks while wound, turns at the edges and when it is stuck ──
+  const robotWalk = (it, dt, w) => {
+    if (!(it.wound > now()) || it.held) { if (it.walking) { it.walking = false; it.el.classList.remove("walking"); } return; }
+    const L = 4 + it.r + 1, R = w.width - 4 - it.r - 1;
+    if (it.x <= L) it.dir = 1; else if (it.x >= R) it.dir = -1;
+    if (it.lx != null && Math.abs(it.x - it.lx) < .05 && Math.abs(it.vy) < 1) { it.stuck = (it.stuck || 0) + dt; if (it.stuck > .4) { it.dir = -it.dir; it.stuck = 0; } } else it.stuck = 0;
+    it.lx = it.x; it.vx = it.dir * 46;
+    if (!it.walking) { it.walking = true; it.el.classList.add("walking"); }
+    it.el.style.setProperty("--dir", it.dir);
+  };
+  const windUp = it => {
+    it.wound = now() + 7000; it.dir = it.dir || -1; it.el.classList.remove("wind"); void it.el.offsetWidth; it.el.classList.add("wind");
+    say("드르륵 드르륵… 출발!", 1300, true); wake();
+    clearTimeout(it.timer); it.timer = setTimeout(() => { if (items.includes(it) && !(it.wound > now())) say("끼익… 멈췄다", 1100, true); }, 7100);
+  };
+  // ── 깜짝 상자: the crank plays a while, then the jack springs out ──
+  const jackCrank = it => {
+    if (it.el.classList.contains("open")) { it.el.classList.remove("open"); say("쏙! 다시 들어갔다", 1000, true); return; }
+    if (it.cranking) return; it.cranking = true; it.el.classList.add("winding"); say("딩~ 동~ 댕~ ♪", 1300, true);
+    setTimeout(() => {
+      it.cranking = false; it.el.classList.remove("winding"); if (!items.includes(it)) return;
+      it.el.classList.add("open"); it.vy = -160; it.rest = 0; wake(); say("깜짝이야!!", 1300, true);
+      if (b._feel) b._feel("shock", 1200); move(b, "doubletake", 1200); lived("toy", "jackbox", .8, "깜짝 놀라서");
+    }, 1500 + Math.random() * 900);
+  };
+  // ── 뽑기: a capsule rolls out and opens on one of these (the ones seen are kept: a new one is said) ──
+  const PRIZES = [["별 스티커", "⭐"], ["하트 반지", "💍"], ["공룡 피규어", "🦖"], ["고양이 키링", "🐱"], ["무지개 지우개", "🌈"], ["오리 배지", "🦆"], ["딸기 지우개", "🍓"], ["로봇 피규어", "🤖"],
+    ["토끼 키링", "🐰"], ["문어 피규어", "🐙"], ["미니 자동차", "🚗"], ["꽃 반지", "🌼"], ["펭귄 키링", "🐧"], ["로켓 배지", "🚀"], ["유니콘 스티커", "🦄"], ["반짝이 구슬", "🔮"]];
+  const pull = it => {
+    if (it.pulling) return; it.pulling = true; it.el.classList.add("turn"); say("드르륵…", 900, true);
+    setTimeout(() => {
+      it.pulling = false; it.el.classList.remove("turn"); if (!items.includes(it)) return;
+      const c = make("capsule", "<b></b><i></i>", {r: 6, bounce: .5, friction: .9, grab: true, life: 9000, prize: one(PRIZES), onRest: cap => openCap(cap)});
+      c.el.style.setProperty("--cap", one(["#ff6f91", "#5bc0eb", "#ffd36e", "#7cc576", "#c4b5fd"]));
+      at(c, {x: it.x + 2, y: it.y + 6}); c.vx = rnd(-120, 120); c.vy = -rnd(160, 240); wake();
+    }, 900);
+  };
+  const openCap = cap => {
+    if (cap.opened) return; cap.opened = true;
+    setTimeout(() => {
+      if (!items.includes(cap)) return; cap.el.classList.add("open");
+      const pz = document.createElement("span"); pz.className = "prize"; pz.textContent = cap.prize[1]; cap.el.appendChild(pz);
+      const first = keep("gyeotGacha", got => { const was = !got[cap.prize[0]]; got[cap.prize[0]] = (got[cap.prize[0]] || 0) + 1; return was; });
+      say(first ? "처음 보는 거다! " + cap.prize[0] + "!" : cap.prize[0] + " 또 나왔네~", 1800, true);
+      if (b._feel) b._feel(first ? "thrilled" : "happy", 1400);
+      lived("toy", "gacha", first ? 1.2 : .3, first ? "뽑기에서 " + cap.prize[0] + " 처음 나와서" : "");
+    }, 400);
+  };
+  // ── 실로폰: a bar rings (a note rises in its colour); 퍼레's tune is 반짝반짝 작은 별 (C D E F G A) ──
+  const NOTE_COLORS = ["#ff6f6f", "#ffa94d", "#ffc928", "#5fbf5f", "#4aa8e8", "#9b7cf0"];
+  const ding = (it, k) => {
+    const bar = it.el.children[k]; if (!bar) return;
+    bar.classList.remove("hit"); void bar.offsetWidth; bar.classList.add("hit");
+    const n = document.createElement("i"); n.className = "tnote"; n.textContent = "♪"; n.style.color = NOTE_COLORS[k];
+    n.style.left = (it.x - 13 + (k + .5) * 26 / 6 - 4).toFixed(0) + "px"; n.style.top = (it.y - 20).toFixed(0) + "px";
+    layer.appendChild(n); setTimeout(() => n.remove(), 1300);
+  };
+  const STAR = [0, 0, 4, 4, 5, 5, 4, -1, 3, 3, 2, 2, 1, 1, 0];
+  const melody = (it, done) => STAR.forEach((k, i) => setTimeout(() => { if (k >= 0 && items.includes(it)) ding(it, k); if (i === STAR.length - 1 && done) setTimeout(done, 400); }, i * 330));
+  // ── 도미노 ──
+  const topple = it => {
+    if (it.busy) return; it.busy = true; it.el.classList.add("fall"); say("톡!", 600, true);
+    setTimeout(() => { say(one(["와르르~ 다 쓰러졌다!", "착착착착! 성공!", "도미노 성공!"]), 1500, true); if (b._feel) b._feel("delighted", 1300); lived("toy", "dominoes", .8, "도미노가 다 쓰러져서"); }, 1000);
+    setTimeout(() => it.el.classList.remove("fall"), 2800);
+    setTimeout(() => { it.busy = false; }, 3600);
+  };
+  // ── a small panel beside a toy (the puzzle cube's kind): the user plays there ──
+  const panel = (it, title, inner, wide) => {
+    if (it.panel) { it.panel.close(); return null; }
+    // one at a time: another toy's panel closes
+    items.forEach(o => { if (o !== it && o.panel) { if (o.panel.close) o.panel.close(); else { o.panel.remove(); o.panel = null; } } });
+    const p = document.createElement("div"); p.className = "tpanel" + (wide ? " wide" : ""); it.panel = p;
+    p.innerHTML = '<div class="th"><b>' + title + '</b><button class="tx" aria-label="닫기">✕</button></div>' + inner;
+    layer.appendChild(p);
+    const w = W(), bb = buddyBox(w), pw = p.offsetWidth || 128, ph = p.offsetHeight || 160;
+    const left = it.x - pw - 18 >= 4 && it.x < bb.r ? it.x - pw - 18 : it.x + 18;
+    p.style.left = Math.max(4, Math.min(w.width - pw - 4, left)) + "px"; p.style.top = Math.max(8, Math.min(floor(w) - ph, it.y - ph / 2)) + "px";
+    p.close = () => { p.remove(); if (it.panel === p) it.panel = null; if (p.onclose) p.onclose(); };
+    p.addEventListener("pointerdown", e => e.stopPropagation());
+    p.addEventListener("click", e => { e.stopPropagation(); if (e.target.closest(".tx")) p.close(); });
+    return p;
+  };
+  const wrapPanel = it => {
+    const p = panel(it, "뽁뽁이", '<div class="tw">' + "<button></button>".repeat(16) + '</div><div class="tn">16개 남았다</div>'); if (!p) return;
+    let left = 16;
+    p.querySelector(".tw").addEventListener("click", e => {
+      const x = e.target.closest("button"); if (!x || x.classList.contains("p")) return;
+      x.classList.add("p"); left--; p.querySelector(".tn").textContent = left ? left + "개 남았다" : "다 터뜨렸다!";
+      if (left && Math.random() < .3) say(one(["뽁!", "뽁뽁!", "톡!", "뿅!"]), 600, true);
+      if (!left) { say("다 터뜨렸다! 개운해~", 1600, true); if (b._feel) b._feel("blissful", 1500); lived("toy", "bubblewrap", 1, "뽁뽁이를 다 터뜨려서"); setTimeout(() => { if (it.panel === p) p.close(); }, 1400); }
+    });
+  };
+  const popWrap = (it, done) => {
+    const bs = Array.from(it.el.children); bs.forEach(x => x.classList.remove("p"));
+    bs.forEach((x, i) => setTimeout(() => { x.classList.add("p"); if (i % 3 === 0) say(["뽁!", "뽁뽁!", "톡!"][i / 3], 500, true); }, 300 + i * 330));
+    setTimeout(() => { if (done) done(); setTimeout(() => bs.forEach(x => x.classList.remove("p")), 1500); }, 300 + bs.length * 330);
+  };
+  // ── 틱택토: the user is ✕ and goes first; 퍼레 is ○, takes a win, blocks, and now and then slips ──
+  const LINES = [[0, 1, 2], [3, 4, 5], [6, 7, 8], [0, 3, 6], [1, 4, 7], [2, 5, 8], [0, 4, 8], [2, 4, 6]];
+  const won = (c, m) => LINES.some(l => l.every(i => c[i] === m));
+  const tttPick = (c, me, you, slip) => {
+    const free = c.map((v, i) => v ? -1 : i).filter(i => i >= 0); if (!free.length) return -1;
+    const finish = m => free.find(i => { c[i] = m; const ok = won(c, m); c[i] = ""; return ok; });
+    const win = finish(me); if (win != null) return win;
+    if (Math.random() < slip) return one(free);
+    const block = finish(you); if (block != null) return block;
+    if (!c[4]) return 4;
+    const corners = [0, 2, 6, 8].filter(i => !c[i]); return corners.length ? one(corners) : one(free);
+  };
+  const tttPanel = it => {
+    const p = panel(it, "틱택토", '<div class="tt">' + "<button></button>".repeat(9) + '</div><div class="tn row"><span></span><button class="tr">다시</button></div>'); if (!p) return;
+    const score = it.score || (it.score = {you: 0, me: 0}), bs = Array.from(p.querySelectorAll(".tt button"));
+    let c = [], over = false, mine = false;
+    const show = () => { bs.forEach((x, i) => { x.textContent = c[i] === "x" ? "✕" : c[i] === "o" ? "○" : ""; x.className = c[i]; }); Array.from(it.el.children).forEach((x, i) => { x.className = c[i]; }); };
+    const status = t => { p.querySelector(".tn span").textContent = t + " · " + score.you + ":" + score.me; };
+    const end = who => {
+      over = true;
+      if (who === "x") { score.you++; status("네가 이겼다!"); say(one(["졌다! 너 잘한다~", "으앗, 졌어!", "한 판 더 해!"]), 1600, true); if (b._feel) b._feel("surprised", 1300); lived("toy", "ttt", .4, "틱택토를 같이 해서"); }
+      else if (who === "o") { score.me++; status("퍼레 승!"); say(one(["내가 이겼다! 헤헤", "이겼다! 한 판 더?", "퍼레 승!"]), 1600, true); if (b._feel) b._feel("triumphant", 1300); lived("toy", "ttt", 1.2, "틱택토에서 이겨서"); }
+      else { status("비겼다!"); say("비겼다! 막상막하~", 1500, true); if (b._feel) b._feel("happy", 1200); }
+    };
+    const reset = () => { c = Array(9).fill(""); over = false; mine = false; show(); status("너 먼저 ✕"); };
+    reset();
+    p.querySelector(".tr").addEventListener("click", reset);
+    p.querySelector(".tt").addEventListener("click", e => {
+      const x = e.target.closest("button"), i = bs.indexOf(x); if (i < 0 || over || mine || c[i]) return;
+      c[i] = "x"; show();
+      if (won(c, "x")) return end("x"); if (c.every(Boolean)) return end("");
+      mine = true; status("퍼레 차례…"); if (b._feel) b._feel("focused", 700);
+      setTimeout(() => {
+        if (it.panel !== p || over) return;
+        const k = tttPick(c, "o", "x", .3); if (k >= 0) c[k] = "o"; mine = false; show();
+        if (won(c, "o")) return end("o"); if (c.every(Boolean)) return end(""); status("네 차례");
+      }, 650);
+    });
+  };
+  /** 퍼레 alone on its little board, both hands; done with "x", "o" or "-". */
+  const tttSelf = (it, done) => {
+    const c = Array(9).fill(""); let m = "x";
+    const paint = () => Array.from(it.el.children).forEach((x, i) => { x.className = c[i]; });
+    paint();
+    const next = () => {
+      if (!items.includes(it)) { if (done) done("-"); return; }
+      const w = won(c, "x") ? "x" : won(c, "o") ? "o" : c.every(Boolean) ? "-" : "";
+      if (w) { if (done) done(w); return; }
+      c[tttPick(c, m, m === "x" ? "o" : "x", .4)] = m; paint(); m = m === "x" ? "o" : "x"; setTimeout(next, 480);
+    };
+    setTimeout(next, 300);
+  };
+  // ── 짝 맞추기: six pairs face down ──
+  const SYMS = ["🍓", "🍋", "🐟", "🌸", "⭐", "🍀", "🐱", "🎈", "🍩", "🐻"];
+  const cardsPanel = it => {
+    const syms = SYMS.slice().sort(() => Math.random() - .5).slice(0, 6), deck = syms.concat(syms).sort(() => Math.random() - .5);
+    const p = panel(it, "짝 맞추기", '<div class="tm">' + deck.map(() => "<button></button>").join("") + '</div><div class="tn">같은 그림 두 장을 찾아 봐</div>', true); if (!p) return;
+    const bs = Array.from(p.querySelectorAll(".tm button")), note = t => { p.querySelector(".tn").textContent = t; };
+    let open = [], got = 0, tries = 0, lock = false;
+    p.querySelector(".tm").addEventListener("click", e => {
+      const x = e.target.closest("button"), i = bs.indexOf(x); if (i < 0 || lock || x.classList.contains("up")) return;
+      x.textContent = deck[i]; x.classList.add("up"); open.push(i);
+      if (open.length < 2) return;
+      tries++; const [a, z] = open; open = [];
+      if (deck[a] === deck[z]) {
+        got++; bs[a].classList.add("got"); bs[z].classList.add("got");
+        if (got < syms.length) { note("짝 " + got + " · " + tries + "번"); return; }
+        note(tries + "번 만에 다 맞췄다!"); say(tries <= 9 ? "기억력 천재다!" : "다 찾았다! 짝짝짝!", 1700, true); if (b._feel) b._feel("amazed", 1500); move(b, "clap", 1200); lived("toy", "cards", 1, "짝 맞추기를 끝내서");
+      } else { lock = true; note("짝 " + got + " · " + tries + "번"); setTimeout(() => { [a, z].forEach(j => { bs[j].textContent = ""; bs[j].classList.remove("up"); }); lock = false; }, 750); }
+    });
+  };
+  // ── the easel: 퍼레 paints a small picture stroke by stroke; tapped, a drawing pad (what is drawn stays on the easel) ──
+  const DOODLES = [
+    ["해", '<circle cx="20" cy="16" r="6" stroke="#ffb020"/><path d="M20 4v4M20 24v4M8 16h4M28 16h4M11.5 7.5l2.8 2.8M25.7 21.7l2.8 2.8M28.5 7.5l-2.8 2.8M14.3 21.7l-2.8 2.8" stroke="#ffb020"/>'],
+    ["하트", '<path d="M20 27C9 20 8 12 12.6 9.4 16 7.6 19 9.6 20 12.4 21 9.6 24 7.6 27.4 9.4 32 12 31 20 20 27Z" stroke="#ff5f8f"/>'],
+    ["꽃", '<path d="M20 30V17M20 24q-5 -1 -6 -5q5 0 6 5" stroke="#5aa95a"/><path d="M20 9.6q-3 -5 0 -6q3 1 0 6M22.4 12q5 -3 6 0q-1 3 -6 0M20 14.4q3 5 0 6q-3 -1 0 -6M17.6 12q-5 3 -6 0q1 -3 6 0" stroke="#ff6f91"/><circle cx="20" cy="12" r="2.2" stroke="#ffb020"/>'],
+    ["집", '<path d="M9 16L20 6l11 10" stroke="#e5484d"/><path d="M11 15v13h18V15" stroke="#8a5531"/><path d="M17 28v-7h6v7" stroke="#5b8def"/>'],
+    ["나", '<path d="M10 20c0-8 4.5-12 10-12s10 4 10 12-4.5 8-10 8-10 0-10-8z" stroke="#ff6640"/><path d="M16.5 17.4v1.4M23.5 17.4v1.4M17.5 22q2.5 2 5 0M20 8V4.6" stroke="#2b2b3a"/><circle cx="20" cy="3.4" r="1.2" stroke="#ffb020"/>'],
+    ["무지개", '<path d="M6 26a14 14 0 0 1 28 0" stroke="#ff6f6f"/><path d="M10 26a10 10 0 0 1 20 0" stroke="#ffc928"/><path d="M14 26a6 6 0 0 1 12 0" stroke="#4aa8e8"/>'],
+    ["고양이", '<path d="M11 14l1-7 5 4h6l5-4 1 7c1 3 1 7-1 9-3 3-14 3-17 0-2-2-2-6 0-9z" stroke="#ff9b3d"/><path d="M16 17.5v.6M24 17.5v.6M18.5 21q1.5 1.4 3 0M8 19h6M26 19h6" stroke="#2b2b3a"/>'],
+    ["물고기", '<path d="M8 16c5-7 14-7 19 0-5 7-14 7-19 0zM27 16l6-5v10z" stroke="#4aa8e8"/><path d="M13 15v.6" stroke="#2b2b3a"/>'],
+    ["별", '<path d="M20 5l3.4 7 7.6.9-5.6 5.2 1.5 7.6L20 22l-6.9 3.7 1.5-7.6L9 12.9l7.6-.9z" stroke="#ffb020"/>'],
+    ["나무", '<path d="M20 30v-9" stroke="#8a5531"/><path d="M20 4c-6 0-10 5-9 10 1 4 5 7 9 7s8-3 9-7c1-5-3-10-9-10z" stroke="#3aa35a"/>']];
+  const doodle = it => {
+    const d = one(DOODLES), pic = it.el.firstChild;
+    pic.innerHTML = '<svg viewBox="0 0 40 32" fill="none" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">' + d[1] + "</svg>";
+    pic.querySelectorAll("path,circle").forEach((x, i) => { x.setAttribute("pathLength", "1"); x.style.animationDelay = (i * .4).toFixed(2) + "s"; });
+    it.el.classList.remove("painting"); void it.el.offsetWidth; it.el.classList.add("painting");
+    return d[0] === "나" ? "내 얼굴" : d[0];
+  };
+  const drawPanel = it => {
+    const INKS = ["#2b2b3a", "#ff5f8f", "#ffb020", "#3aa35a", "#4aa8e8"];
+    const p = panel(it, "그림판", '<canvas class="tc" width="284" height="208"></canvas><div class="tk">' + INKS.map((c, i) => '<button data-c="' + c + '" style="background:' + c + '"' + (i ? "" : ' class="on"') + ' aria-label="색"></button>').join("") + '<button class="te">지우기</button></div>', true); if (!p) return;
+    const cv = p.querySelector("canvas"), g = cv.getContext("2d"); let ink = INKS[0], line = null, drew = false, wiped = false;
+    const blank = () => { g.fillStyle = "#fff"; g.fillRect(0, 0, cv.width, cv.height); };
+    blank(); g.lineCap = g.lineJoin = "round"; g.lineWidth = 5;
+    if (it.pic) { const im = new Image(); im.onload = () => g.drawImage(im, 0, 0, cv.width, cv.height); im.src = it.pic; }
+    const pt = e => { const r = cv.getBoundingClientRect(); return [(e.clientX - r.left) * cv.width / r.width, (e.clientY - r.top) * cv.height / r.height]; };
+    cv.addEventListener("pointerdown", e => { e.stopPropagation(); try { cv.setPointerCapture(e.pointerId); } catch (x) {} line = pt(e); g.strokeStyle = ink; g.beginPath(); g.moveTo(line[0], line[1]); g.lineTo(line[0] + .1, line[1]); g.stroke(); drew = true; });
+    cv.addEventListener("pointermove", e => { if (!line) return; const q = pt(e); g.beginPath(); g.moveTo(line[0], line[1]); g.lineTo(q[0], q[1]); g.stroke(); line = q; });
+    const lift = () => { line = null; }; cv.addEventListener("pointerup", lift); cv.addEventListener("pointercancel", lift);
+    p.querySelector(".tk").addEventListener("click", e => {
+      const x = e.target.closest("button"); if (!x) return;
+      if (x.classList.contains("te")) { blank(); drew = false; wiped = true; return; }
+      ink = x.dataset.c; p.querySelectorAll(".tk button").forEach(y => y.classList.toggle("on", y === x));
+    });
+    p.onclose = () => {
+      if (!drew) { if (wiped) { it.pic = ""; it.el.firstChild.innerHTML = ""; } return; }
+      it.pic = cv.toDataURL("image/png"); it.el.firstChild.innerHTML = '<img alt="" src="' + it.pic + '">';
+      say(one(["우와, 멋진 그림이다!", "이거 나 주는 거야? 고마워!", "화가 같아!", "그림 예쁘다~"]), 1700, true);
+      if (b._feel) b._feel("amazed", 1500); lived("toy", "easel", 1.2, "사용자가 그림을 그려 줘서");
+    };
+  };
+  // ── 동서남북: open, shut, open … and a fortune ──
+  const tellFortune = it => {
+    if (it.telling) return; it.telling = true; it.el.classList.remove("open"); it.el.classList.add("flap"); say("동, 서, 남, 북…", 1400, true);
+    setTimeout(() => {
+      it.telling = false; it.el.classList.remove("flap"); if (!items.includes(it)) return;
+      it.el.classList.add("open"); say(pick("toy:fortune") || "오늘은 웃을 일이 생긴대!", 2600, true); if (b._feel) b._feel("delighted", 1500); lived("toy", "fortune", .6, "");
+      setTimeout(() => it.el.classList.remove("open"), 2600);
+    }, 1700);
+  };
+  // ── the trampoline: a spring for what falls on it (step), under 퍼레 when it bounces ──
+  const trampSet = () => at(make("tramp", "<b></b><i></i>", {r: 18, free: true, solid: false, spring: true, half: 19, life: 120000, tap: t => boing(t)}), underBuddy());
+  const underBuddy = () => { const w = W(), bb = buddyBox(w); return {x: Math.max(24, Math.min(w.width - 24, (bb.l + bb.r) / 2)), y: floor(w) + 4}; };
+  const boing = tp => { tp.el.classList.remove("boing"); void tp.el.offsetWidth; tp.el.classList.add("boing"); };
+  // ── the flower pot: a stage for water at most every ninety minutes; three days in bloom, then a seed again ──
+  const POT_KEY = "gyeotPot", GROW = 90 * 60000, PETALS = ["#ff6f91", "#ffc928", "#b79cff", "#ff9b3d", "#4aa8e8", "#ff5f5f"];
+  const GROWN = ["", "새싹이 났다!", "잎이 쑥 자랐다!", "꽃봉오리가 생겼어!", "꽃이 피려고 해!", "활짝 피었다!"];
+  const LEAVES = '<path d="M10 16q-5 -1 -5 -4q5 0 5 4M10 14q5 -1 5 -4q-5 0 -5 4" fill="#7cc576" stroke="#5aa95a" stroke-width=".6"/>';
+  const PLANT = ["",
+    '<path d="M10 22v-5" stroke="#5aa95a" stroke-width="1.2"/><path d="M10 18q-3 -1 -3 -3q3 0 3 3M10 18q3 -1 3 -3q-3 0 -3 3" fill="#7cc576" stroke="#5aa95a" stroke-width=".6"/>',
+    '<path d="M10 22v-11" stroke="#5aa95a" stroke-width="1.2"/>' + LEAVES,
+    '<path d="M10 22v-14" stroke="#5aa95a" stroke-width="1.2"/>' + LEAVES + '<ellipse cx="10" cy="6.4" rx="2" ry="2.8" fill="PETAL"/>',
+    '<path d="M10 22v-14" stroke="#5aa95a" stroke-width="1.2"/>' + LEAVES + '<path d="M6.4 2.6l1.6 4.8q2 1.6 4 0l1.6 -4.8 -1.8 2 -1.8 -2.6 -1.8 2.6z" fill="PETAL"/>',
+    '<path d="M10 22v-14" stroke="#5aa95a" stroke-width="1.2"/>' + LEAVES + '<g fill="PETAL"><circle cx="10" cy="2.2" r="2.3"/><circle cx="13.1" cy="4.4" r="2.3"/><circle cx="11.9" cy="8" r="2.3"/><circle cx="8.1" cy="8" r="2.3"/><circle cx="6.9" cy="4.4" r="2.3"/></g><circle cx="10" cy="5.4" r="1.7" fill="#ffd36e"/>'];
+  const potState = () => keep(POT_KEY, s => { if (!(s.stage >= 0)) Object.assign(s, {stage: 0, at: 0, color: one(PETALS), bloomAt: 0}); return Object.assign({}, s); });
+  const drawPot = it => { const s = potState(); it.el.firstChild.innerHTML = s.stage ? '<svg viewBox="0 0 20 22" fill="none">' + PLANT[Math.min(5, s.stage)].replace(/PETAL/g, s.color) + "</svg>" : ""; };
+  const water = it => {
+    it.el.classList.remove("wet"); void it.el.offsetWidth; it.el.classList.add("wet");
+    const t = Date.now();
+    const grew = keep(POT_KEY, s => {
+      if (!(s.stage >= 0)) Object.assign(s, {stage: 0, at: 0, color: one(PETALS), bloomAt: 0});
+      if (s.stage >= 5 && t - s.bloomAt > 3 * 86400000) { Object.assign(s, {stage: 0, at: t, color: one(PETALS), bloomAt: 0}); say("꽃이 지고 씨앗이 남았어. 다시 심었다!", 1900, true); return false; }
+      if (s.stage < 5 && t - s.at >= GROW) { s.stage++; s.at = t; if (s.stage === 5) s.bloomAt = t; return true; }
+      say(s.stage >= 5 ? "활짝 핀 꽃 예쁘다~" : one(["촉촉해졌다~", "쑥쑥 자라라~", "물 먹고 크자!"]), 1400, true); return false;
+    });
+    if (grew) { const s = potState(); say(GROWN[s.stage], 1700, true); if (b._feel) b._feel("delighted", 1500); lived("toy", "pot", 1.2, "화분이 자라서"); }
+    drawPot(it); return grew;
   };
 
   // ── butterflies: they wander, rest on 퍼레's head, flee from a finger ──
@@ -2028,14 +3117,27 @@ function toys(b) {
     out(kind) { const had = find(kind); if (had) { had.born = now(); return had; } if (items.filter(it => !it.free).length >= 5) gone(items.find(it => !it.free)); return KIND[kind] ? KIND[kind]() : null; },
     find, throwDice, flies, shower, wake, hand,
     /** A toy's place across the screen (for 퍼레 to walk to it). */
-    sx: it => W().left + it.x,
+    sx: it => W().left + it.x, sy: it => W().top + it.y,
+    /** All that is out now (퍼레 plays with one lying near as it talks). */
+    all: () => items.slice(),
     kick(it, dir) { it.vx = (dir || (Math.random() < .5 ? -1 : 1)) * rnd(380, 640); it.vy = -rnd(380, 600); it.rest = 0; wake(); },
     spin(it) { it.tap(it); },
     count: () => items.length,
     /** All put away (the user asked). */
     clear() { cleared++; items.slice().forEach(gone); },
-    tree: treeOut, treeHang, treeX: () => { treeOut(); const r = tree.getBoundingClientRect(); return r.left + r.width / 2; },
+    tree: treeOut, hasTree: () => !!tree, treeHang, treeX: () => { treeOut(); const r = tree.getBoundingClientRect(); return r.left + r.width / 2; },
     treeGlow(ms) { treeOut(); tree.classList.add("lit"); setTimeout(() => { if (tree) tree.classList.remove("lit"); }, ms || 4000); },
-    sleigh: sleighRide
+    sleigh: sleighRide,
+    // the new toys, for 퍼레's plays
+    keepUp(it, ms) { at(it, hand()); it.held = false; it.vx = 0; it.vy = 0; it.count = 0; it.auto = now() + (ms || 9000); kickUp(it, false); },
+    fetch(it) { if (!it) return; at(it, it.kind === "bowling" && it.home ? {x: it.home, y: floor(W()) - it.r} : hand()); it.held = false; it.vx = it.vy = 0; it.rest = 0; it.rested = false; it.born = now(); wake(); },
+    throwYut, slam, rollBowl, countPins, shoot, hoopBall: () => find("hball"),
+    setPins(ball) { setPins((ball && ball.pins) || [], false); },
+    windUp, jackCrank, pull, ding, melody, topple, popWrap, tttSelf, doodle, tellFortune, water, boing,
+    /** The trampoline under 퍼레 (where it stands now). */
+    under(tp) { if (tp) at(tp, underBuddy()); },
+    shuffle(it) { it.el.classList.remove("shuffle"); void it.el.offsetWidth; it.el.classList.add("shuffle"); },
+    /** Its panel, for the user (when asked to play it together). */
+    open: it => { if (it && !it.panel && it.tap) it.tap(it); }
   };
 }

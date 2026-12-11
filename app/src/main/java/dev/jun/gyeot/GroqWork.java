@@ -84,9 +84,11 @@ final class GroqWork {
             java.util.function.Consumer<String> onText, AtomicReference<Runnable> cancel) throws Exception {
         // The same body and reading as the dev-side check (core/ChatStream, tools/BuddyEval.java).
         JSONObject body = dev.jun.gyeot.core.ChatStream.body(model, instructions, turns, reasoning, temperature, tools, toolChoice);
+        // Kept for the next turn (준: "아직도 답변 속도가 너무 느려"): every voice turn opened a new connection to Groq, a TLS
+        // handshake each time; now the next one goes on the same connection (a stream closed half read is not reused).
         try (OpenAiAccount.Http.Exchange response = OpenAiAccount.Http.open("POST", url,
-                Map.of("Authorization", "Bearer " + key, "Content-Type", "application/json", "Accept", "text/event-stream"), body.toString().getBytes(StandardCharsets.UTF_8), timeoutMs, cancel)) {
-            if (url.startsWith(GroqAccount.API)) saw(model, response.headers);
+                Map.of("Authorization", "Bearer " + key, "Content-Type", "application/json", "Accept", "text/event-stream"), body.toString().getBytes(StandardCharsets.UTF_8), timeoutMs, cancel, true)) {
+            if (url.startsWith(GroqAccount.API)) { saw(model, response.headers); warmAt = android.os.SystemClock.uptimeMillis(); }
             if (response.status != 200) {
                 String text = OpenAiAccount.Http.read(response.body, 256 * 1024);
                 if (url.startsWith(GroqAccount.API)) GeminiQuotas.refusedGroq(model, response.status, text);

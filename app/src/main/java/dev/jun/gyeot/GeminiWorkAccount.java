@@ -136,7 +136,7 @@ final class GeminiWorkAccount {
     }
     /** The Live models newer than the app's own (for 음성 비서·판서 voice choices), kept with the list. */
     private void keepLive(JSONObject list) {
-        java.util.List<String[]> found = dev.jun.gyeot.core.ModelWatch.geminiLive(list, dev.jun.gyeot.core.GeminiProtocol.LIVE);
+        java.util.List<String[]> found = dev.jun.gyeot.core.ModelWatch.geminiLive(list, dev.jun.gyeot.core.GeminiProtocol.LIVE_4);
         JSONArray saved = new JSONArray(); for (String[] model : found) saved.put(new JSONArray().put(model[0]).put(model[1]));
         settings.edit().putString("geminiLiveDetected", saved.toString()).apply();
         dev.jun.gyeot.core.GeminiProtocol.detectedLive(found); changed.run();

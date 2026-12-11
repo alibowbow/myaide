@@ -51,8 +51,11 @@ public final class ContextWindow {
             case WorkBook.GROK -> m.contains("fast") ? 2_000_000 : 524_288;
             // The hosted NIM endpoints may serve less than the 1M the model cards state.
             case WorkBook.NIM -> 262_144;
-            // agy is handed the conversation as one prompt; its models take about a million tokens.
-            case WorkBook.ANTIGRAVITY -> 1_000_000;
+            // agy is handed the conversation as one prompt, in one message beside its own agent's prompt. Its models take about a
+            // million tokens, but a main-chat request of that size (about 700,000 characters) reached Gemini 4 Neon only in part:
+            // "메시지가 중간에 잘려서 전달되지 않았어요" twice. 200,000 keeps the history the summary and retrieval do not cover
+            // (about 120,000 characters) and leaves agy's own prompt and the answer their room.
+            case WorkBook.ANTIGRAVITY -> 200_000;
             // Groq's models take 131k tokens, but its free tier allows only a few thousand a minute: the window is not the limit.
             case WorkBook.GROQ -> 131_072;
             default -> openAi(m);

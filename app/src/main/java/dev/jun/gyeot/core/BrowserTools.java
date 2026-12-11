@@ -63,6 +63,22 @@ public final class BrowserTools {
             return u.toASCIIString();
         } catch (Exception e) { throw new IllegalArgumentException("http 또는 https 웹 주소를 입력해 주세요."); }
     }
+    /**
+     * Whether a location a tab's session tells (location) is only the blank document a session starts with, while the tab waits
+     * for its own page: about:blank (or nothing) while the tab, at a web address, still has its page to ask for (needsLoad) or
+     * has a web page loading (loading, "" when none). Such a location never replaces the tab's address: a tab restored at
+     * claude.ai whose session opened before the browser's extension was ready (after an update) took about:blank as its
+     * address and then loaded it (준: "자꾸 블랭크로 바껴 / 특히 업데이트하고난 후").
+     */
+    public static boolean placeholder(String location, String address, boolean needsLoad, String loading) {
+        String l = location == null ? "" : location.strip().toLowerCase(java.util.Locale.ROOT);
+        if (!l.isEmpty() && !l.equals("about:blank") && !l.startsWith("about:blank#") && !l.startsWith("about:blank?")) return false;
+        return web(address) && (needsLoad || web(loading));
+    }
+    private static boolean web(String value) {
+        if (value == null || value.isBlank()) return false;
+        try { url(value); return true; } catch (IllegalArgumentException notWeb) { return false; }
+    }
     public static String origin(String value) {
         URI u = URI.create(url(value));
         int port = u.getPort();
@@ -177,7 +193,7 @@ public final class BrowserTools {
         case "drive_search" -> "드라이브에서 찾는 중"; case "drive_read" -> "드라이브 문서 읽는 중"; case "drive_download" -> "드라이브 파일 받는 중"; case "folder_list" -> "들퍼레 폴더 보는 중";
         default -> "탭 확인 중";
     }; }
-    public static String plannerInstructions() { return RULES + APP_TOOLS + " " + ATTACH + " " + LOOK + " Return exactly one JSON object per step, without Markdown. Either {\"action\":\"read\",\"tab\":\"id\"} (or another supported action), or {\"done\":true,\"outcome\":\"completed|blocked|needs_user\",\"answer\":\"verified Korean summary or question\"}. Choose exactly one outcome: completed only when the requested result was observed, blocked for a specific failure, needs_user for a question or required manual action. Actions: " + ACTION_ORDER + ". open uses url; click/type/select/press use tab, document, ref; type/select use text; a click may add x and y (see look). "
+    public static String plannerInstructions() { return RULES + APP_TOOLS + " " + ATTACH + " " + LOOK + " Return exactly one JSON object per step, without Markdown. Either {\"action\":\"read\",\"tab\":\"id\"} (or another supported action), or {\"done\":true,\"outcome\":\"completed|blocked|needs_user\",\"answer\":\"verified Korean summary or question\"}. Choose exactly one outcome: completed only when the requested result was observed, blocked for a specific failure, needs_user for a question or required manual action. Any action may add note: a short Korean note of what this page showed that the answer needs (a post's point, what its pictures show); pages_read keeps it with the page to the end of the job. Actions: " + ACTION_ORDER + ". open uses url; click/type/select/press use tab, document, ref; type/select use text; a click may add x and y (see look). "
         + "press uses text=one key: " + String.join(", ", KEYS) + ", or Control+ (Meta+ on a Mac-style site) a, c, v, x, z or Enter: Control+a selects all in the field (or the page), Control+c copies the selection for this task, Control+x cuts it, Control+v pastes what this task copied (never the phone's clipboard), Control+z undoes; a press without ref goes to what has focus. "
         + "Tabs: every step works in the tab you are on unless it names one with tab=<id>. tabs lists the open tabs (own:true is the tab this task was given, current:true the one you are on, opened_by_task, busy:true when another task uses it: leave it). "
         + "open_tab with url opens it in a new tab and goes there (for comparing sources keep each in its own tab); switch with tab=<id> goes to another open tab and reads it; close with tab=<id> closes a tab this task opened (close tabs you finished reading); switch back to your own tab before finishing when the user asked to come back. "

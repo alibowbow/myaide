@@ -819,7 +819,7 @@ public final class BoardActivity extends Activity {
         // GPT and Grok read in their realtime voices, with the sign-in or key the voice conversations use.
         for (dev.jun.gyeot.core.RealtimeVoice.Kind kind : dev.jun.gyeot.core.RealtimeVoice.Kind.values()) {
             boolean on = kind.name().equalsIgnoreCase(selected), usable = VoiceCredentials.usable(store, kind);
-            ui.addRow(group, ui.listRow(R.drawable.ic_wave, on ? ACCENT : MUTED, kind.spoken(), usable ? "실시간 음성으로 단계의 말을 읽어요" : (kind == dev.jun.gyeot.core.RealtimeVoice.Kind.GPT ? "Codex 로그인" : "Grok 로그인") + "이 필요해요 · 설정 → 목소리와 대화",
+            ui.addRow(group, ui.listRow(R.drawable.ic_wave, on ? ACCENT : MUTED, kind.spoken(), usable ? "실시간 음성으로 단계의 말을 읽어요" : (kind == dev.jun.gyeot.core.RealtimeVoice.Kind.GPT ? "Codex 로그인" : "Grok 로그인") + "이 필요해요 · 설정 → 음성 대화 · 조작",
                 on ? ui.text("✓", 16, 700, ACCENT) : null, () -> {
                     if (!usable) { toast(kind.label + " 음성은 로그인한 뒤 고를 수 있어요. 설정 → 목소리와 대화에서 로그인해 주세요."); return; }
                     store.settings.edit().remove("boardDeviceVoice").putString("boardVoiceEngine", kind.name()).apply(); voiceChanged(); pick.dismiss(); }), true);
@@ -877,7 +877,7 @@ public final class BoardActivity extends Activity {
             if (!current.isBlank() && !profile.efforts.isEmpty()) {
                 content.addView(ui.sectionHeader("생각 깊이"));
                 List<String> levels = new ArrayList<>(); levels.add(""); levels.addAll(profile.efforts); String[] words = new String[levels.size()];
-                for (int i = 0; i < words.length; i++) words[i] = levels.get(i).isEmpty() ? "기본" : WorkBook.CHATGPT.equals(engine) ? dev.jun.gyeot.core.Reasoning.gptShortLabel(levels.get(i)) : levels.get(i);
+                for (int i = 0; i < words.length; i++) words[i] = levels.get(i).isEmpty() ? "기본" : WorkBook.gpt(engine) ? dev.jun.gyeot.core.Reasoning.gptShortLabel(levels.get(i)) : levels.get(i);
                 View depth = ui.pills(words, Math.max(0, levels.indexOf(chosen.effort(engine, current))), index -> choose(engine, current, levels.get(index), fill[0]));
                 LinearLayout.LayoutParams dp = new LinearLayout.LayoutParams(-1, -2); dp.leftMargin = dp.rightMargin = ui.dp(16); content.addView(depth, dp);
             }

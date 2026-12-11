@@ -33,6 +33,27 @@ public final class VoiceSteps {
      * it ("네이버 지도 열고 … 집으로 안내해 줘") into two commands; 800 keeps most of the speed.
      */
     public static final int HANG_MS = 800;
+    /**
+     * The silence that ends an utterance whose words so far are already one whole fast command (Gemini 4 Neon's review: "다음 곡",
+     * "소리 줄여", "홈 화면 가 줘" waited the whole HANG_MS like a sentence with a breath in it). Words with anything more, or
+     * none yet, wait HANG_MS as before.
+     */
+    public static final int QUICK_MS = 300;
+    /**
+     * Whether the open utterance ends now (quietMs since its last voiced frame): its final words (done) with one of the ways
+     * the words still coming read (heard: the latest interim, all interims) are exactly one fast command (VoiceFast.match, the
+     * same list the phone does with no AI). The utterance is then decided as any other: this only ends it sooner.
+     */
+    public static boolean quickEnd(int quietMs, String done, String... heard) {
+        if (quietMs < QUICK_MS || quietMs >= HANG_MS) return false;
+        String before = done == null ? "" : done.strip();
+        if (heard == null || heard.length == 0) return !before.isEmpty() && VoiceFast.match(before) != null;
+        for (String h : heard) {
+            String all = (before + " " + (h == null ? "" : h.strip())).strip();
+            if (!all.isEmpty() && VoiceFast.match(all) != null) return true;
+        }
+        return false;
+    }
     /** After the gate closed, the words that came are taken as whole this long after the last of them (before: 700 ms). */
     public static final int DRAIN_MS = 250;
     /** After the gate closed with no words yet, the longest wait for them (before: 900 ms, then 700 ms after each late one). */
@@ -59,6 +80,9 @@ public final class VoiceSteps {
     public static final class Timing {
         public long speech = -1, closed = -1, words = -1, asked = -1, answered = -1, done = -1;
         public String how = "";
+        public String decisionId = "";
+        public boolean typed;
+        public long screenSession = -1;
         public Timing() {}
         public Timing(long speech) { this.speech = speech; }
         /** From the end of speech (the gate closed) to the act done: what 준 waits after the last word. */
@@ -69,12 +93,13 @@ public final class VoiceSteps {
         /** One short phone log line: "⏱ 말 1.4초 · 글 0.32초 · 생각 0.61초(Qwen3 32B) · 함 0.05초 · 말끝→끝 0.98초". */
         public String line() {
             StringBuilder b = new StringBuilder("⏱");
+            if (typed) b.append(" 글 입력");
             if (speech >= 0 && closed >= 0) b.append(" 말 ").append(seconds(closed - speech));
-            if (transcribe() >= 0) b.append(" · 글 ").append(seconds(transcribe()));
+            if (!typed && transcribe() >= 0) b.append(" · 글 ").append(seconds(transcribe()));
             if (model() >= 0) b.append(" · 생각 ").append(seconds(model()));
             if (!how.isEmpty()) b.append(model() >= 0 ? "(" + how + ")" : " · " + how);
             if (act() >= 0) b.append(" · 함 ").append(seconds(act()));
-            if (afterSpeech() >= 0) b.append(" · 말끝→끝 ").append(seconds(afterSpeech()));
+            if (afterSpeech() >= 0) b.append(typed ? " · 전송→끝 " : " · 말끝→끝 ").append(seconds(afterSpeech()));
             return b.toString();
         }
     }

@@ -49,10 +49,13 @@ public final class QuickVoiceActivity extends Activity {
         try {
             if (!ready) { startActivity(new Intent(this, MainActivity.class).putExtra(MainActivity.START_VOICE, true).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP)); close(); return; }
             Intent intent = new Intent(this, AssistantService.class);
-            if (store.voiceActive) { startService(intent.setAction(AssistantService.END_LIVE)); close(); return; }
+            if (store.voiceActive) {
+                if (!switching) startService(intent.setAction(AssistantService.END_LIVE));
+                close(); return;
+            }
             // The two never hear together (both would act on the same words: two tracks skipped, a call heard twice): any entry
             // that starts voice conversation (the tile, the taskbar, the wake word, the assist gesture) ends 음성조작 모드 first.
-            if (store.voiceControlActive) VoiceControlService.stop(this, null);
+            if (store.voiceControlActive) VoiceControlService.stop(this, null, "음성 대화가 켜짐");
             intent.setAction(AssistantService.LIVE).putExtra("mode", GeminiProtocol.ASSISTANT);
             if (store.serviceActive) startService(intent); else startForegroundService(intent);
         } catch (Exception e) { store.error(Brand.EUL + " 시작하지 못했어요: " + e.getClass().getSimpleName()); close(); return; }
@@ -67,10 +70,11 @@ public final class QuickVoiceActivity extends Activity {
         controlling = true;
         try {
             if (switching) {
+                if (store.voiceControlActive) { close(); return; }
                 if (store.voiceActive) startService(new Intent(this, AssistantService.class).setAction(AssistantService.END_LIVE));
             } else switch (dev.jun.gyeot.core.VoiceControl.edge(store.voiceControlActive, store.voiceActive)) {
                 case END_VOICE -> { startService(new Intent(this, AssistantService.class).setAction(AssistantService.END_LIVE)); close(); return; }
-                case END_CONTROL -> { VoiceControlService.stop(this, "음성조작을 껐어요"); close(); return; }
+                case END_CONTROL -> { VoiceControlService.stop(this, "음성조작을 껐어요", "가장자리 당김"); close(); return; }
                 default -> {}
             }
             if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {

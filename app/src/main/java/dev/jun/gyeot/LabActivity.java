@@ -1,5 +1,7 @@
 package dev.jun.gyeot;
 
+import dev.jun.gyeot.core.GeminiProtocol;
+
 import android.app.Activity;
 import android.content.Intent;
 import android.graphics.Bitmap;
@@ -822,6 +824,7 @@ public final class LabActivity extends Activity implements LabRunner.Listener {
         bar.addView(debateLine, new LinearLayout.LayoutParams(0, -2, 1));
         bar.addView(ui.bareIcon(R.drawable.ic_mic, TEXT, "음성 입력 · 입력창에만 넣기", this::dictate), new LinearLayout.LayoutParams(ui.dp(44), ui.dp(44)));
         send = ui.sendButton("보내기", () -> { if (openId != null && runner.busy(openId)) runner.stop(openId); else submit(); });
+        FrontAgent.put(this, "연구실", input, this::submit, () -> openId != null && runner.busy(openId), () -> { if (openId != null) runner.stop(openId); });
         bar.addView(send, new LinearLayout.LayoutParams(ui.dp(44), ui.dp(44)));
         box.addView(bar, new LinearLayout.LayoutParams(-1, -2));
         return composer;
@@ -910,7 +913,7 @@ public final class LabActivity extends Activity implements LabRunner.Listener {
         store.stopReading(null);
         if (dictation != null) dictation.pause();
         dictation = new ComposerDictation(this, input, () -> "lab", message -> Toast.makeText(this, message, Toast.LENGTH_LONG).show());
-        dictation.begin(() -> new GeminiComposerSession(store.secrets.workKey()), "Gemini 3.5 Transcribe Live");
+        dictation.begin(() -> new GeminiComposerSession(store.secrets.workKey()), GeminiProtocol.transcribeLabel());
     }
     /** 토론 설정: who debates, how many rounds, who sums it up. */
     private void debateSettings() {

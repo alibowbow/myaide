@@ -93,6 +93,50 @@ public final class Blackboard {
         for (String k : NEEDS) if (needs != null && needs.has(k)) Jsons.put(kept, k, Math.max(0, Math.min(1, needs.optDouble(k))));
         Jsons.put(buddy, "needs", kept); Jsons.put(buddy, "mood", clip(mood, 20)); Jsons.put(buddy, "needsAt", now);
     }
+    /**
+     * What 퍼레 looks like on the home screen now (board.js boardLooks, when it changes): what it wears or holds, the toys out,
+     * the play it is in, each as its key and its name. The brains read it as fact (looksLine): 준, 2026-12-11, "모자를
+     * 안썼는데.썼다그러네" — asked "지금 뭐 하고 있어?", the brain said "마녀 모자 쓰고 트리 구경하고 있었어" from a morning talk
+     * ("요즘은 마녀 모자를 쓰고 트리 구경하는 게 제일 좋아"), nothing on its head; it had no way to know.
+     */
+    public void looks(List<String> wearKeys, List<String> wearNames, List<String> toyNames, String play, long now) {
+        JSONObject l = new JSONObject();
+        Jsons.put(l, "wear", new JSONArray(wearKeys == null ? List.of() : wearKeys));
+        Jsons.put(l, "wearNames", new JSONArray(wearNames == null ? List.of() : wearNames));
+        Jsons.put(l, "toys", new JSONArray(toyNames == null ? List.of() : toyNames));
+        Jsons.put(l, "play", clip(play, 20)); Jsons.put(l, "at", now);
+        Jsons.put(part("buddy"), "looks", l);
+    }
+    /** How long what the home screen said of 퍼레's looks is taken as now: its clothes asked for stay two hours. */
+    public static final long LOOKS_MS = 3 * 60 * MINUTE;
+    /** The keys of what 퍼레 wears now; null when the home screen has not said lately (not known). */
+    public List<String> worn(long now) {
+        JSONObject l = looksNow(now); if (l == null) return null;
+        List<String> out = new ArrayList<>(); JSONArray w = l.optJSONArray("wear");
+        for (int i = 0; w != null && i < w.length(); i++) out.add(w.optString(i));
+        return out;
+    }
+    private JSONObject looksNow(long now) {
+        JSONObject buddy = state.optJSONObject("buddy"), l = buddy == null ? null : buddy.optJSONObject("looks");
+        return l == null || now - l.optLong("at") > LOOKS_MS || l.optLong("at") > now + MINUTE ? null : l;
+    }
+    /**
+     * For the brains, apart from 상황판's other lines (those are said only when asked; this is what the user sees): what 퍼레
+     * wears, the toys out, its play, as fact; "" when the home screen has not said lately.
+     */
+    public String looksLine(long now) {
+        JSONObject l = looksNow(now); if (l == null) return "";
+        List<String> wear = strings(l.optJSONArray("wearNames")), toys = strings(l.optJSONArray("toys"));
+        String play = l.optString("play");
+        return "퍼레(너)의 지금 모습(홈 화면에 보이는 그대로, 이게 사실): 입거나 든 것 " + (wear.isEmpty() ? "없음(기본 모습)" : String.join(", ", wear))
+            + (toys.isEmpty() ? "" : " · 꺼내 둔 장난감 " + String.join(", ", toys)) + (play.isEmpty() ? "" : " · 하는 놀이 " + play)
+            + ". 여기 없는 걸 지금 입었다·들었다·하고 있다고 말하지 마(전에 좋아한다고 한 것도 지금 한다는 뜻이 아니야; '방금 앱이 퍼레(너)에게 한 일'이 따로 적혀 있으면 그것도 사실).\n";
+    }
+    private static List<String> strings(JSONArray a) {
+        List<String> out = new ArrayList<>();
+        for (int i = 0; a != null && i < a.length(); i++) { String s = a.optString(i).strip(); if (!s.isEmpty() && !out.contains(s)) out.add(s); }
+        return out;
+    }
     public static final List<String> NEEDS = List.of("bored", "sleepy", "curious", "fond", "playful");
     private static final java.util.Map<String, String> NEED_WORDS = java.util.Map.of("bored", "심심함", "sleepy", "졸림", "curious", "궁금함", "fond", "사용자가 보고 싶음", "playful", "놀고 싶음");
 

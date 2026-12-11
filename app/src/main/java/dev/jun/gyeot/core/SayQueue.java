@@ -14,8 +14,11 @@ import java.util.concurrent.atomic.AtomicReference;
  */
 public final class SayQueue {
     public enum State { WAITING, FETCHING, READY, PLAYING, DONE, FAILED }
-    /** How a sentence with no sound of its own is said: from Typecast's whole file (made for it), else in the phone's voice. */
-    public enum Fallback { NONE, WHOLE, PHONE }
+    /**
+     * How a sentence with no sound of its own is said: from Typecast's whole file (made for it), else in the phone's voice;
+     * SPENT: Typecast's credits are used up, so it is shown in 퍼레's bubble with no voice (준, 2026-12-10).
+     */
+    public enum Fallback { NONE, WHOLE, PHONE, SPENT }
     /** One sentence of the answer and its sound as it comes. */
     public static final class Clip {
         /** Its place in the answer, from 0. */

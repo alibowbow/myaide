@@ -28,6 +28,9 @@ final class NoticeActionsRegression {
 
     public static void main(String[] args) {
         parcels();
+        kakaoDesk();
+        kakaoChatPreview();
+        tiktokRecommendations();
         bookings();
         plans();
         neverRead();
@@ -44,6 +47,42 @@ final class NoticeActionsRegression {
         if (name != null) same(name, a.name(), "name of " + text);
         return a;
     }
+    static void kakaoChatPreview() {
+        check(KakaoChatPreview.messageId("com.kakao.talk:id/chat_message_text"), "visible chat message ID");
+        check(KakaoChatPreview.messageId("com.kakao.talk:id/bubble_text"), "known bubble text ID");
+        for (String id : List.of("toolbar_title", "message_input", "message_preview", "chat_sender_name", "profile"))
+            check(!KakaoChatPreview.messageId("com.kakao.talk:id/" + id), "ignore non-message IDs " + id);
+        same(List.of("토요일 3시요", "토요일 3시요", "그때 봐요"), KakaoChatPreview.safeLines(List.of("토요일 3시요", "인증 번호 123456", "토요일 3시요", "그때 봐요")), "preview filters secrets and preserves separate replies");
+    }
+
+    static void kakaoDesk() {
+        var undecided = KakaoDeskCore.highlights(List.of(new KakaoDeskCore.Line(1, "장소는 아직 확정 안 됐어요.")));
+        check(undecided.stream().noneMatch(s -> s.startsWith("결정")), "a pending venue is not a confirmed decision");
+        String pkg = KakaoDeskCore.PKG;
+        var room = "진주 모임";
+        List<Notices.Notice> rows = List.of(
+            new Notices.Notice(pkg, "카카오톡", room, "토요일 3시에 만나요", AT - 30_000),
+            new Notices.Notice(pkg, "카카오톡", room, "가능한가요?", AT - 20_000),
+            new Notices.Notice(pkg, "카카오톡", room, "장소는 카페로 확정", AT - 10_000),
+            new Notices.Notice(pkg, "카카오톡", room, "인증 번호 123456", AT - 5_000),
+            new Notices.Notice("com.example", "다른 앱", room, "곧 도착", AT - 5_000),
+            new Notices.Notice(pkg, "카카오톡", "다른 방", "오늘 일정 없습니다", AT - 5_000),
+            new Notices.Notice(pkg, "카카오톡", room, "가능한가요?", AT - 25_000),
+            new Notices.Notice(pkg, "카카오톡", room, "지난주 알림", AT - Notices.KEEP_MS - 1));
+        var all = KakaoDeskCore.archive(rows, AT);
+        same(2, all.size(), "by Kakao notification title");
+        var one = all.stream().filter(r -> room.equals(r.name())).findFirst().orElseThrow();
+        same(3, one.lines().size(), "no duplicate, code, non-Kakao, or old lines");
+        var highlights = KakaoDeskCore.highlights(one.lines());
+        check(highlights.stream().anyMatch(l -> l.contains("결정") && l.contains("카페로 확정")), "quote the latest decision");
+        check(highlights.stream().anyMatch(l -> l.contains("일정") && l.contains("토요일 3시")), "quote a scheduled time exactly");
+        check(highlights.stream().anyMatch(l -> l.contains("질문") && l.contains("가능한가요")), "quote the request");
+        check(!KakaoDeskCore.draft(one.lines()).contains("카페"), "no promise or invented details in a draft");
+        check(!KakaoDeskCore.worth(room, "인증 번호 123456") && !KakaoDeskCore.worth(room, "새 메시지"), "never use codes or blank teasers");
+        check(KakaoDeskCore.archive(List.of(new Notices.Notice(pkg, "카카오톡", "카카오톡", "메시지", AT)), AT).isEmpty(),
+            "no guesses from an app-wide title");
+    }
+
     static void parcels() {
         NoticeActions.Act cj = parcel(SMS, "메시지", "1588-1255", "[Web발신]\n[CJ대한통운] 고객님의 상품이 배송출발 하였습니다.\n상품명: 무선 이어폰\n배송예정시간: 14~16시\n배송기사: 김기사 010-1234-5678", NoticeActions.OUT, "CJ대한통운");
         same("무선 이어폰", cj.what(), "the item");
@@ -80,6 +119,23 @@ final class NoticeActionsRegression {
         check(read("com.sampleapp", "배달의민족", "", "배달이 완료되었어요. 맛있게 드세요!") == null, "food is Deliveries'");
         check(read("com.coupang.mobile.eats", "쿠팡이츠", "", "배달 파트너가 음식을 픽업했습니다") == null, "쿠팡이츠 is Deliveries'");
         check(read("com.coupang.mobile", "쿠팡", "", "반품 회수가 완료되었습니다") == null, "a return");
+    }
+
+    static void tiktokRecommendations() {
+        String pkg = "com.ss.android.ugc.trill", title = "사용자 님을 위한 추천";
+        String text = "피겨 팔이 부러졌는데 택배사에서 어떻게 책임 질지 난감해요";
+        same("", NoticeActions.unread(pkg, "TikTok", "", title + " " + text + " click_push_re"), "a feed push is not a failed parcel");
+        check(read(pkg, "TikTok", title, "택배 배송 완료됐다니 놀라운 이야기") == null, "parcel stage words in a suggested video are not an actual parcel");
+        check(read("com.zhiliaoapp.musically", "TikTok", "Recommended for you", "네이버 예약 확정 12월 1일 18:30") == null, "a recommendation cannot become a booking");
+        Notices.Notice feed = new Notices.Notice(pkg, "TikTok", title, text, AT);
+        check(!Notices.keep(feed), "do not keep the feed push in the assistant's notice stream");
+        check(Notices.worth(List.of(feed)).isEmpty(), "the feed push is not surfaced");
+        check(Notices.load(Notices.save(List.of(feed)), AT).isEmpty(), "ignore the feed push in existing stored notices too");
+        Notices.Notice order = new Notices.Notice(pkg, "TikTok", "TikTok Shop", "주문하신 택배가 배송 완료되었습니다.", AT);
+        check(Notices.keep(order), "do not filter genuine Shop notices");
+        parcel(pkg, "TikTok", order.title(), order.text(), NoticeActions.DONE, "TikTok");
+        parcel(SMS, "메시지", "[CJ대한통운]", "고객님의 택배가 배송 출발했습니다.", NoticeActions.OUT, "CJ대한통운");
+        check(!Notices.feedRecommendation(SMS, "메시지", title + " " + text), "the rule is scoped to TikTok");
     }
 
     private static NoticeActions.Act booked(String pkg, String label, String title, String text, String sort) {

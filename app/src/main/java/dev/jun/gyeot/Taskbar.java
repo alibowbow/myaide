@@ -49,6 +49,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
 import org.json.JSONArray;
 
@@ -323,7 +324,7 @@ final class Taskbar implements AutoCloseable {
             case RECENTS -> "최근 앱 화면";
             case SMALL_SCREEN -> "작은 화면";
             case PHONE_CONTROL -> "폰 조작 중";
-            case NO_WINDOWS -> "화면의 창 목록을 읽지 못했어요";
+            case NO_WINDOWS -> "화면에서 앱 창을 확인하지 못했어요";
             case KEYBOARD -> "키보드가 떠 있어요";
             case FULL_SCREEN -> "아래 바 창을 못 찾았어요(전체 화면으로 봄)";
             case GESTURE_BAR -> "제스처 내비게이션(버튼 내비게이션에서 나와요)";
@@ -560,7 +561,7 @@ final class Taskbar implements AutoCloseable {
      */
     private void offerRecents(String label) {
         hideChip();
-        if (!attached) { Toast.makeText(service, "화면 나누기가 되지 않아 " + label + " 앱을 그냥 열었어요. 최근 앱(|||)에서 앱 아이콘을 누르면 ‘분할 화면으로 열기’가 있어요.", Toast.LENGTH_LONG).show(); return; }
+        if (!attached) { Toast.makeText(service, label + " 화면 나누기를 확인하지 못했어요. 최근 앱(|||)에서 앱 아이콘을 누르면 ‘분할 화면으로 열기’가 있어요.", Toast.LENGTH_LONG).show(); return; }
         LinearLayout row = pill("안 나뉘었어요 · 최근 앱에서 나누기", "화면이 나뉘지 않았어요. 최근 앱 화면 열기", () -> { hideChip(); service.performGlobalAction(AccessibilityService.GLOBAL_ACTION_RECENTS); });
         WindowManager.LayoutParams p = pillParams(row, TaskbarPlan.nav(screen().width())[0], false);
         try { manager.addView(row, p); chip = row; main.postDelayed(closeChip, 8000); } catch (RuntimeException ignored) {}
@@ -591,6 +592,7 @@ final class Taskbar implements AutoCloseable {
     /** One try at opening an app beside the one in front: what was asked, each step taken (for the log), what came since. */
     private static final class Attempt {
         final TaskbarView.Item item; final LauncherActivityInfo info; final TaskbarPlan.Side wanted; final String how, before; final boolean wasSplit;
+        final long startedAt = SystemClock.uptimeMillis();
         final List<String> path = new ArrayList<>();
         /** Apps whose window came to the front since the try began (their window-state events). */
         final Set<String> came = new HashSet<>();
@@ -606,8 +608,53 @@ final class Taskbar implements AutoCloseable {
     private void split(TaskbarView.Item item, TaskbarPlan.Side wanted, String how) {
         LauncherActivityInfo info = byId.get(item.id()); if (info == null || splitting != null) return;
         hideChip();
-        splitting = new Attempt(item, info, wanted, how, front, splitNow());
-        step(splitting, TaskbarPlan.Step.ADJACENT);
+        String before = front;
+        if (before.isEmpty() && item.pkg().equals(service.getPackageName())) before = PhoneService.frontApp();
+        Attempt a = new Attempt(item, info, wanted, how, before, splitNow());
+        splitting = a;
+        LauncherActivityInfo previous = byPackage.get(before);
+        // When the launcher is gone, the service has no source Activity. If the dropped icon is ours, we can
+        // open it normally, then use its visible Activity to put the original app beside it.
+        if (Build.VERSION.SDK_INT >= 34 && !a.wasSplit && HomeActivity.alive() == null
+                && info.getComponentName().equals(new ComponentName(service, LauncherActivity.class))
+                && info.getUser().equals(Process.myUserHandle()) && previous != null && !a.before.equals(item.pkg())
+                && byId.values().stream().noneMatch(i -> i.getComponentName().getPackageName().equals(a.before)
+                    && !i.getUser().equals(previous.getUser()))) {
+            try { service.startActivity(launcherIntent(info).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); }
+            catch (RuntimeException refused) { a.path.add("실행 거절"); finish(a, false, "들퍼레를 열 수 없어요"); return; }
+            a.path.add("들퍼레 열기");
+            pairFromOwnScreen(a, previous, SystemClock.uptimeMillis() + 5000);
+            return;
+        }
+        step(a, TaskbarPlan.Step.ADJACENT);
+    }
+    private void pairFromOwnScreen(Attempt a, LauncherActivityInfo previous, long until) {
+        if (closed || splitting != a) return;
+        if (!store.taskbar() || locked() || recentsAt > a.startedAt || homeAt > a.startedAt
+                || a.came.stream().anyMatch(p -> !p.equals(a.before) && !p.equals(a.item.pkg()))) {
+            finish(a, false, "화면이 바뀌어 중지"); return;
+        }
+        String previousLabel = previous.getLabel().toString();
+        if (splitNow()) {
+            boolean ownShown = a.came.contains(a.item.pkg()) || windowOf(a.item.label()) != null;
+            boolean paired = ownShown && (a.came.contains(a.before) || windowOf(previousLabel) != null);
+            finish(a, paired, paired ? "" : "다른 분할 화면이 열려 중지"); return;
+        }
+        Activity source = ((GyeotApp) service.getApplication()).resumed();
+        if (source == null || source instanceof LauncherActivity || source instanceof HomeActivity ||
+                source.isFinishing() || source.isDestroyed() || !source.hasWindowFocus()) {
+            if (SystemClock.uptimeMillis() >= until) { finish(a, false, "들퍼레 화면을 확인하지 못함"); return; }
+            main.postDelayed(guard(() -> pairFromOwnScreen(a, previous, until)), 150);
+            return;
+        }
+        a.came.remove(a.before);
+        try { source.startActivity(launcherIntent(previous).addFlags(splitFlags(a.before, a.item.pkg()))); }
+        catch (RuntimeException refused) { finish(a, false, "이전 앱을 옆에 열 수 없어요"); return; }
+        a.path.add("이전 앱을 들퍼레 화면에서 옆에 열기");
+        waitForSplit(a, () -> a.came.contains(a.before) || windowOf(previousLabel) != null, 3000, shown -> finish(a, shown, ""));
+    }
+    private static Intent launcherIntent(LauncherActivityInfo info) {
+        return new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER).setComponent(info.getComponentName());
     }
     private boolean splitNow() { Rect screen = screen(); return TaskbarPlan.split(windows(null), screen.width(), screen.height()); }
     private void step(Attempt a, TaskbarPlan.Step step) {
@@ -654,8 +701,7 @@ final class Taskbar implements AutoCloseable {
             try { launcher.startMainActivity(info.getComponentName(), info.getUser(), null, null); } catch (RuntimeException ignored) {}
             return "다른 프로필(전체 화면)";
         }
-        Intent intent = new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER).setComponent(info.getComponentName());
-        return besideStart(intent, pkg, front, service::startActivity);
+        return besideStart(launcherIntent(info), pkg, front, service::startActivity);
     }
     /**
      * Starts intent (of app pkg) beside front, as launchBeside does, from 들퍼레's home screen activity when it is alive, else
@@ -685,11 +731,14 @@ final class Taskbar implements AutoCloseable {
      * places alone say nothing). No window's content is read.
      */
     private void waitForSplit(Attempt a, String pkg, boolean needApp, long ms, Consumer<Boolean> then) {
+        waitForSplit(a, () -> pkg == null || !needApp || a.came.contains(pkg), ms, then);
+    }
+    private void waitForSplit(Attempt a, BooleanSupplier expectedApp, long ms, Consumer<Boolean> then) {
         long until = SystemClock.uptimeMillis() + ms;
         Runnable[] tick = new Runnable[1];
         tick[0] = guard(() -> {
             if (splitting != a) return;
-            boolean shown = splitNow() && (pkg == null || !needApp || a.came.contains(pkg));
+            boolean shown = splitNow() && expectedApp.getAsBoolean();
             if (shown || SystemClock.uptimeMillis() >= until) then.accept(shown); else main.postDelayed(tick[0], 200);
         });
         main.postDelayed(tick[0], 300);

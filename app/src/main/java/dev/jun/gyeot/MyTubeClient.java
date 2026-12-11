@@ -210,7 +210,7 @@ final class MyTubeClient {
         Ai ai = Ai.of(store, scope);
         if (ai == null) throw new IOException("물어보려면 아래에서 AI와 모델을 골라 주세요.");
         if (by != null) by.accept(ai.label());
-        return ai.ask(instructions, input, cancel);
+        return ai.ask(instructions, input, cancel != null ? cancel : new AtomicReference<>());
     }
     /** The name and model 마이튜브 AI talks with, for its model chip ("" when none is connected). */
     static String myTubeModel(AppStore store) {

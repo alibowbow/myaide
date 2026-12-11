@@ -12,10 +12,10 @@ import org.json.*;
 final class TeamModels {
     private final AppStore store;
     private final String grokAccount, claudeKey, geminiKey, surface;
-    private final long nimGeneration, gptGeneration;
+    private final long nimGeneration, gptGeneration, apiGeneration;
     TeamModels(AppStore store) throws Exception { this(store, UsageLedger.WORK); }
     TeamModels(AppStore store, String surface) throws Exception {
-        this.store = store; this.surface = surface; grokAccount = store.grok.accountId(); nimGeneration = store.nim.generation(); gptGeneration = store.openai.workFormatGeneration();
+        this.store = store; this.surface = surface; grokAccount = store.grok.accountId(); nimGeneration = store.nim.generation(); gptGeneration = store.openai.workFormatGeneration(); apiGeneration = store.openaiApi.workFormatGeneration();
         claudeKey = store.claude.connected() ? key(store.claude::key) : "";
         geminiKey = store.gemini.connected() ? key(store.gemini::key) : "";
     }
@@ -23,33 +23,46 @@ final class TeamModels {
     /**
      * 작업창 on Antigravity: agy as an agent with the room's own tools over MCP (AgyRunner), its words streamed. The room
      * keeps one agy conversation (--conversation): a turn sends only the messages since agy last answered, and a changed
-     * room (another model, an edited history) starts a new one with the whole conversation.
+     * room (another model, an edited history, another GitHub repository or permission: WorkTools.setup) starts a new one
+     * with the whole conversation.
      */
-    private WorkClient.Result antigravity(String model, String effort, String day, JSONArray turns, String context, WorkTools tools, Consumer<String> pieces, Consumer<String> stage, Runnable guard, java.util.concurrent.atomic.AtomicReference<Runnable> cancel) throws Exception {
+    private WorkClient.Result antigravity(String model, String effort, boolean fresh, String room, String day, JSONArray turns, String context, WorkTools tools, Consumer<String> pieces, Consumer<String> stage, Runnable guard, java.util.concurrent.atomic.AtomicReference<Runnable> cancel, WorkSteering steering) throws Exception {
         int count = turns == null ? 0 : turns.length();
         String first = count == 0 ? "" : Integer.toHexString(turns.optJSONObject(0) == null ? 0 : turns.optJSONObject(0).optString("content").hashCode());
-        String key = surface + ":" + first;
+        String key = surface + ":" + (room == null || room.isBlank() ? first : room);
         AntigravityAccount.Session kept = store.antigravity.session(key);
         String sent = store.antigravity.slug(model, effort);
-        boolean resume = kept != null && !kept.id().isEmpty() && kept.model().equals(sent) && kept.sent() > 0 && kept.sent() < count;
+        // A room whose repository (or its permission) changed since agy's conversation began starts a new one: agy keeps the
+        // first turn's instructions and is sent only the new messages, so it would still be told no repository was chosen.
+        String setup = tools == null ? "" : tools.setup();
+        boolean resume = AntigravityAccount.resumes(kept, fresh, first, sent, setup, count);
         StringBuilder talk = new StringBuilder();
-        for (int i = resume ? kept.sent() : 0; i < count; i++) {
+        int unread = 0;
+        for (int i = 0; i < count; i++) {
+            if (resume && i == kept.sent()) unread = talk.length();
             JSONObject turn = turns.optJSONObject(i); if (turn == null || turn.optString("content").isBlank()) continue;
             talk.append("assistant".equals(turn.optString("role")) ? "AI: " : "사용자: ").append(turn.optString("content").strip()).append("\n\n");
         }
-        String prompt;
-        if (resume) prompt = "(이어지는 대화)\n" + talk.toString().strip();
-        else prompt = WorkBook.instructions(day, false, false, WorkBook.ANTIGRAVITY, false, false, WorkBook.names(tools == null ? null : tools.declarations()))
-            + (tools == null ? "" : tools.instructions()) + (context == null || context.isBlank() ? "" : "\n\n" + context)
+        // The room's added instructions reach agy at its next tool call (AgySteering), with this turn's own steer id.
+        boolean steers = steering != null && steering != WorkSteering.NONE && tools != null;
+        AgyRunner.RoomTurns roomTurns = new AgyRunner.RoomTurns(turns, tools, steering);
+        String steerId = steers ? dev.jun.gyeot.core.AgySteering.id() : "";
+        String steerNote = steers ? WorkSteering.GUIDANCE + dev.jun.gyeot.core.AgySteering.guidance(steerId) : "";
+        String fullPrompt = WorkBook.instructions(day, false, false, WorkBook.ANTIGRAVITY, false, false, WorkBook.names(tools == null ? null : tools.declarations()))
+            + (tools == null ? "" : tools.instructions()) + steerNote + (context == null || context.isBlank() ? "" : "\n\n" + context)
             + "\n\n아래 대화에 이어 사용자의 마지막 말에 답해." + (tools == null ? " 이 방에는 앱의 도구가 없어요." : " 앱의 일(GitHub·파일·페이지 등)은 gyeot 도구로만 해.")
             + "\n\n" + talk.toString().strip();
+        String prompt = resume ? "(이어지는 대화)" + roomTurns.mergeGuidance() + (steers ? "\n" + steerNote.strip() : "") + "\n" + talk.substring(unread).strip() : fullPrompt;
         stage.accept("Antigravity가 답하는 중");
         guard.run();
         AgyRunner.Result r;
-        try { r = AgyRunner.run(store.antigravity.context(), store.antigravity.slug(model, effort), store.antigravity.flag(model, effort), resume ? kept.id() : "", prompt, tools, pieces, stage, guard, cancel, 900_000); }
-        catch (Exception e) { if (resume) store.antigravity.remember(key, null); throw e; }
-        // The answer joins the room as the next turn: agy has read up to and including it.
-        if (!r.conversation().isEmpty()) store.antigravity.remember(key, new AntigravityAccount.Session(r.conversation(), count + 1, first, sent));
+        try { r = AgyRunner.run(store.antigravity.context(), store.antigravity.slug(model, effort), store.antigravity.flag(model, effort), resume ? kept.id() : "", prompt, fullPrompt, tools, pieces, stage, guard, cancel, 900_000, steers ? roomTurns : null, steerId); }
+        catch (Exception failure) {
+            if (resume && AgyRunner.missingConversation(failure)) store.antigravity.remember(key, null);
+            throw failure;
+        }
+        // The answer joins the room as the next turn, after the added words agy was handed: it has read up to and including it.
+        if (!r.conversation().isEmpty()) store.antigravity.remember(key, new AntigravityAccount.Session(r.conversation(), count + r.heard() + 1, first, sent, AntigravityAccount.setupDigest(setup)));
         return new WorkClient.Result(r.text(), new JSONArray(), new JSONArray(), "", "", new JSONArray(), "", store.antigravity.label(model));
     }
     /** 작업창 on Groq: the room's newest conversation (Groq's per-minute allowance is small), answered as text, no tools. */
@@ -74,6 +87,7 @@ final class TeamModels {
         try {
             switch (engine) {
                 case WorkBook.CHATGPT -> { if (gptGeneration != store.openai.workFormatGeneration()) throw new CancellationException(); }
+                case WorkBook.OPENAI -> { if (apiGeneration != store.openaiApi.workFormatGeneration()) throw new CancellationException(); }
                 case WorkBook.GROK -> store.grok.check(grokAccount);
                 case WorkBook.NIM -> store.nim.check(nimGeneration);
                 case WorkBook.ANTIGRAVITY -> { if (!store.antigravity.connected()) throw new CancellationException(); }
@@ -109,8 +123,10 @@ final class TeamModels {
                 case WorkBook.GEMINI -> GeminiWorkClient.work(geminiKey, model, day, turns, context, search, code, tools, effort, pieces, stage, guard, control.request, steering);
                 case WorkBook.GROK -> GrokWorkClient.work(store.grok, grokAccount, model, day, turns, context, search, code, tools, effort, cacheKey, pieces, stage, guard, control.request, steering);
                 case WorkBook.NIM -> NimClient.work(store.nim, nimGeneration, model, day, turns, context, tools, pieces, stage, guard, control.request, steering);
-                case WorkBook.ANTIGRAVITY -> antigravity(model, effort, day, turns, context, tools, pieces, stage, guard, control.request);
+                case WorkBook.ANTIGRAVITY -> antigravity(model, effort, profile.optBoolean("freshAgyContext"), cacheKey, day, turns, context, tools, pieces, stage, guard, control.request, steering);
                 case WorkBook.GROQ -> groq(model, effort, day, turns, context, pieces, stage, guard, control.request);
+                // OpenAI API: the same Responses API on the key, which takes code_interpreter (ChatGPT's plan refuses it), at standard speed.
+                case WorkBook.OPENAI -> WorkClient.run(store.openaiApi, model, day, turns, context, search, code, draw, tools, container, effort, painter, pieces, stage, guard, control.request, steering, "standard");
                 default -> WorkClient.run(store.openai, model, day, turns, context, search, code, draw, tools, container, effort, painter, pieces, stage, guard, control.request, steering, speed).noted(slower);
             };
         } catch (dev.jun.gyeot.core.ModelLimit refused) {

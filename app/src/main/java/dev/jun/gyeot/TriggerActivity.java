@@ -20,11 +20,13 @@ import org.json.JSONObject;
  *    now that the user tapped (BuddyActs, the app in front), then gone.
  *  - allow: Android's own permission screens, after one plain line why: 위치 (정확한 위치, then ‘항상 허용’) for a place,
  *    근처 기기 for a device; then what they make possible is listened for at once (TriggerWatch.sync).
+ *  - allow contacts: Android's own 연락처 dialog at once (음성조작's "엄마한테 전화해 줘" found no number: the permission was
+ *    off after a reinstall, and the fix was the app's settings page, several taps from the call).
  *  - pick: the phone's paired devices, to say once which is the car (kept as the car for 호출어 too) or the device meant.
  */
 public final class TriggerActivity extends Activity {
     static final String FIRE = "fire", ALLOW = "allow", PICK = "pick";
-    private static final int FINE = 71, BACKGROUND = 72, NEARBY = 73;
+    private static final int FINE = 71, BACKGROUND = 72, NEARBY = 73, CONTACTS = 74;
     private final Handler main = new Handler(Looper.getMainLooper());
     private String picking = "";
 
@@ -37,6 +39,7 @@ public final class TriggerActivity extends Activity {
         Intent i = getIntent();
         if (i.hasExtra(FIRE)) { fire(i.getStringExtra(FIRE)); return; }
         if ("location".equals(i.getStringExtra(ALLOW))) { location(); return; }
+        if ("contacts".equals(i.getStringExtra(ALLOW))) { contacts(); return; }
         if ("bluetooth".equals(i.getStringExtra(ALLOW))) { picking = i.getStringExtra(PICK) == null ? "" : i.getStringExtra(PICK); nearby(); return; }
         if (i.hasExtra(PICK)) { picking = i.getStringExtra(PICK); if (TriggerWatch.bluetoothAllowed(this)) pick(); else nearby(); return; }
         finish();
@@ -66,6 +69,10 @@ public final class TriggerActivity extends Activity {
             () -> { if (fine) requestPermissions(new String[]{Manifest.permission.ACCESS_BACKGROUND_LOCATION}, BACKGROUND);
                     else requestPermissions(new String[]{Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION}, FINE); });
     }
+    private void contacts() {
+        if (checkSelfPermission(Manifest.permission.READ_CONTACTS) == PackageManager.PERMISSION_GRANTED) { done("연락처는 이미 허용돼 있어요"); return; }
+        requestPermissions(new String[]{Manifest.permission.READ_CONTACTS}, CONTACTS);
+    }
     private void nearby() {
         if (TriggerWatch.bluetoothAllowed(this)) { if (picking.isEmpty()) done("근처 기기는 이미 허용돼 있어요"); else pick(); return; }
         line("차에 탄 걸 알아채려면 ‘근처 기기’ 권한이 필요해요. 연결된 블루투스 기기만 봐요.", () -> requestPermissions(new String[]{Manifest.permission.BLUETOOTH_CONNECT}, NEARBY));
@@ -77,12 +84,13 @@ public final class TriggerActivity extends Activity {
         if (!granted && results.length > 0 && permissions.length > 0 && !shouldShowRequestPermissionRationale(permissions[0])) {
             try { startActivity(new Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS, android.net.Uri.parse("package:" + getPackageName())).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); }
             catch (RuntimeException none) { /* said below */ }
-            done(code == NEARBY ? "권한 → 근처 기기를 허용해 주세요" : "권한 → 위치에서 ‘항상 허용’을 골라 주세요");
+            done(code == NEARBY ? "권한 → 근처 기기를 허용해 주세요" : code == CONTACTS ? "권한 → 연락처를 허용해 주세요" : "권한 → 위치에서 ‘항상 허용’을 골라 주세요");
             return;
         }
         switch (code) {
             case FINE -> { if (granted) requestPermissions(new String[]{Manifest.permission.ACCESS_BACKGROUND_LOCATION}, BACKGROUND); else done("위치를 허용하지 않아서 도착·출발은 알 수 없어요"); }
             case BACKGROUND -> done(granted ? "이제 도착·출발을 알아챌게요" : "‘항상 허용’이 아니면 앱을 닫았을 때 도착·출발을 몰라요");
+            case CONTACTS -> done(granted ? "이제 이름으로 번호를 찾아 전화·카톡할게요" : "연락처를 허용하지 않아서 이름으로 번호를 못 찾아요");
             case NEARBY -> { if (!granted) done("근처 기기를 허용하지 않아서 차에 탄 걸 알 수 없어요"); else if (!picking.isEmpty()) pick(); else done("이제 블루투스 연결을 알아챌게요"); }
             default -> finish();
         }

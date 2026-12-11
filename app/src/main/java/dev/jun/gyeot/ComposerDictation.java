@@ -1,5 +1,7 @@
 package dev.jun.gyeot;
 
+import dev.jun.gyeot.core.GeminiProtocol;
+
 import android.Manifest;
 import android.app.Activity;
 import android.app.AlertDialog;
@@ -43,7 +45,7 @@ final class ComposerDictation {
      * 키가 없어요"). null only when the phone has no recognizer either.
      */
     static Choice recognizer(Activity activity, AppStore store) {
-        if (store.secrets.hasWorkKey()) return new Choice(() -> new GeminiComposerSession(store.secrets.workKey()), "Gemini 3.5 Transcribe Live", Words.GEMINI);
+        if (store.secrets.hasWorkKey()) return new Choice(() -> new GeminiComposerSession(store.secrets.workKey()), GeminiProtocol.transcribeLabel(), Words.GEMINI);
         SpeechInput.Ears ears = store.talk().ears();
         if (!ears.available(activity)) return null;
         boolean local = ears.onDevice(activity);

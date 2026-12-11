@@ -108,10 +108,14 @@ public final class DecorActivity extends Activity {
         LinearLayout buddyGroup = ui.group();
         // 퍼레's brain (준: "groq qwen으로 두뇌 바꿔줘", "퍼레두뇌 설정 메뉴에서 이 앱의 모든 ai 모델을 다 설정할 수 있게 해줘"):
         // Qwen (quick, the default), NVIDIA, both, or any of the app's AIs and models.
-        ui.addRow(buddyGroup, ui.listRow(R.drawable.ic_bolt, Ui.ORANGE, "퍼레 두뇌", BrainPicker.label(this), ui.chevron(), () -> BrainPicker.show(this, ui, this::draw)), true);
+        View[] brainRow = new View[1];
+        brainRow[0] = ui.listRow(R.drawable.ic_bolt, Ui.ORANGE, "퍼레 두뇌", BrainPicker.label(this), ui.chevron(), () -> BrainPicker.popover(this, ui, brainRow[0], this::draw));
+        ui.addRow(buddyGroup, brainRow[0], true);
         // What 퍼레 calls the user (준: "호칭은 내가 설정할 수 있게해줘").
-        ui.addRow(buddyGroup, ui.listRow(R.drawable.ic_sparkle, Ui.PURPLE, "부르는 호칭", "퍼레가 나를 ‘" + BuddyTalk.title(this) + "’(이)라고 불러요", ui.chevron(), this::chooseTitle), true);
+        ui.addRow(buddyGroup, ui.listRow(R.drawable.ic_sparkle, Ui.PURPLE, "부르는 호칭", "퍼레가 나를 ‘" + BuddyTalk.title(this) + "’" + dev.jun.gyeot.core.Brand.josa(BuddyTalk.title(this), "이라고", "라고").substring(BuddyTalk.title(this).length()) + " 불러요", ui.chevron(), this::chooseTitle), true);
         ui.addRow(buddyGroup, ui.listRow(R.drawable.ic_book, Ui.ACCENT, "퍼레의 기억", "발견 노트 · 약속 · 추억 · 오늘 · 지문으로 열어요", ui.chevron(), () -> Fingerprint.ask(this, "퍼레의 기억", "지문으로 확인하면 열려요", this::showMemory, () -> {})), true);
+        // 퍼레 공략집 (준: "퍼레의 모든 패턴 소품 의상 등을 정리해줘", "마치공략집같이"): everything it has, drawn, with the words to ask.
+        ui.addRow(buddyGroup, ui.listRow(R.drawable.ic_sparkle, Ui.ORANGE, "퍼레 공략집", BuddyGuideActivity.summary(), ui.chevron(), () -> startActivity(new android.content.Intent(this, BuddyGuideActivity.class))), true);
         // 하루 기록 (하루 타임라인, 준이 승인한 계획 2단계): one row, its switch at the end; a tap opens how long it keeps and 모두 지우기.
         ui.addRow(buddyGroup, dayLogRow(), true);
         // The user's voice (준: "내 목소리를 알아볼 수 있게해줘"): read three sentences once; in the voice talk 퍼레 then knows it.
@@ -220,7 +224,7 @@ public final class DecorActivity extends Activity {
         if (slots.size() < HomeBoard.MOST_SLOTS) head.addView(anchorChip("+ 페이지", () -> choose(slots.size())));
         body.addView(head);
         LinearLayout pages = ui.group();
-        ui.addRow(pages, leftPageRow(), true);
+        ui.addRow(pages, ui.listRow(R.drawable.ic_bulb, Ui.TEAL, "왼쪽 · 오늘", "오늘 일정 · 알림", null, null), true);
         ui.addRow(pages, ui.listRow(R.drawable.ic_home, Ui.ACCENT, "가운데 · 홈", "시계 · 시세 · 날씨 · App Library · 독", null, null), true);
         for (int i = 0; i < slots.size(); i++) {
             HomeBoard.Slot slot = slots.get(i); int at = i;
@@ -232,17 +236,6 @@ public final class DecorActivity extends Activity {
         body.addView(pages);
         TextView note = ui.label("홈에서 오른쪽으로 넘기면 나와요. 페이지 양쪽 가장자리를 밀면 언제든 옆 페이지로 넘어가요.", 12, Ui.MUTED);
         note.setPadding(ui.dp(4), ui.dp(8), ui.dp(4), 0); body.addView(note);
-    }
-    /**
-     * 왼쪽 페이지 (준: "홈화면 왼쪽 페이지 자체를 내 ai브라우저로 https://claude.ai/code 이페이지를 띄울 수 있어?"): Claude Code in the AI
-     * 브라우저's sign-in (ClaudePage), or 오늘 as before; the switch at the end of the row, as 하루 기록's.
-     */
-    private View leftPageRow() {
-        boolean claude = ClaudePage.on(homePrefs());
-        android.widget.Switch toggle = ui.toggle("", claude, value -> { homePrefs().edit().putBoolean(ClaudePage.ON, value).apply(); draw(); });
-        toggle.setContentDescription("왼쪽 페이지 Claude Code " + (claude ? "켜짐" : "꺼짐")); toggle.setPadding(0, 0, 0, 0); toggle.setMinHeight(0); toggle.setMinimumHeight(0); toggle.setSwitchPadding(0);
-        return claude ? ui.listRow(R.drawable.ic_browser, Ui.ORANGE, "왼쪽 · Claude Code", "넘기면 AI 브라우저로 claude.ai/code", toggle, null)
-            : ui.listRow(R.drawable.ic_bulb, Ui.TEAL, "왼쪽 · 오늘", "오늘 일정 · 알림 · 켜면 Claude Code", toggle, null);
     }
     /** 퍼레's memories, newest first: each can be deleted, or all at once (read off the main thread). */
     private void showMemory() {
@@ -624,7 +617,7 @@ public final class DecorActivity extends Activity {
         if (HomeBoard.HOME.equals(src)) for (int i = slots.size() - 1; i >= 0; i--) if (slots.get(i) != slot && HomeBoard.HOME.equals(slots.get(i).src())) slots.remove(i);
         target = -1; save(slots);
         if (launcherMode) { Toast.makeText(this, "들퍼레 홈 화면 오른쪽 " + (slots.indexOf(slot) + 1) + "페이지에 ‘" + slot.title() + "’을(를) 넣었어요", Toast.LENGTH_SHORT).show(); draw(); return; }
-        if (ours()) { Toast.makeText(this, "‘" + slot.title() + "’(으)로 바꿨어요", Toast.LENGTH_SHORT).show(); draw(); }
+        if (ours()) { Toast.makeText(this, "‘" + slot.title() + "’" + dev.jun.gyeot.core.Brand.euro(slot.title()).substring(slot.title().length()) + " 바꿨어요", Toast.LENGTH_SHORT).show(); draw(); }
         else ensureOurs();
     }
     private void save(List<HomeBoard.Slot> slots) {

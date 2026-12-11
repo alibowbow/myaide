@@ -100,6 +100,8 @@ public final class DeviceActions {
         PANELS.put("date", new String[]{"날짜와 시간", "", "android.settings.DATE_SETTINGS"});
         PANELS.put("language", new String[]{"언어", "", "android.settings.LOCALE_SETTINGS"});
         PANELS.put("keyboard", new String[]{"키보드", "", "android.settings.INPUT_METHOD_SETTINGS"});
+        // 2026-12-08 21:50: "개발자 옵션 열어줘", "휴대폰 개발자 옵션 열어줘", "개발자 모드 열어줘" were each ignored.
+        PANELS.put("developer", new String[]{"개발자 옵션", "", "android.settings.APPLICATION_DEVELOPMENT_SETTINGS"});
     }
     public static final Set<String> PANEL_NAMES = Collections.unmodifiableSet(PANELS.keySet());
     /** Added to the phone-control instructions: these tools come before screen automation whenever they fit. */

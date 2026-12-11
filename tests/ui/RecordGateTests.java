@@ -28,9 +28,10 @@ import static org.robolectric.Shadows.shadowOf;
 /**
  * Nothing of ours is in the video (준: "같이 녹화되면 안되지", "녹화하는 동안 모든 오버레이"): a fake screen hands a frame every 16ms,
  * stamped on the recorder's clock, through the same gate the file uses (the shared RecordPauses), while the real recording
- * bubble counts down and goes, our other overlays (the voice bubble, the edge handle, 퍼레's card) are veiled, a touch on any
- * see-through one pauses first and they all show, and 재개 veils them again. No frame taken while any of them could be seen
- * (or within two frames after) reaches the file; the frames in between do.
+ * bubble counts down and goes, our other overlays (the voice bubble, 퍼레's card) are veiled, a touch on any see-through one
+ * pauses first and they all show, and 재개 veils them again. No frame taken while any of them could be seen (or within two
+ * frames after) reaches the file; the frames in between do. The edge handle (오른쪽 바) is the one that stays (준: "녹화할때
+ * 우측바 없애지 말기"): seen in the video, and a touch on it is its own, never a pause.
  */
 @RunWith(RobolectricTestRunner.class)
 @Config(sdk = 35, application = GyeotApp.class, qualifiers = "w411dp-h891dp-xxhdpi")
@@ -74,6 +75,8 @@ public class RecordGateTests {
         final List<Long> written = new ArrayList<>(), tainted = new ArrayList<>(), ourFrames = new ArrayList<>();
         final ArrayDeque<Boolean> lately = new ArrayDeque<>();
         final List<BooleanSupplier> ours = new ArrayList<>();
+        /** The last frame's time: a real screen hands frames all along, also while Robolectric runs an animation's clock ahead. */
+        long lastPts = -1;
         void run(long ms) {
             for (long t = 0; t < ms; t += FRAME_MS) {
                 shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(FRAME_MS));
@@ -84,9 +87,15 @@ public class RecordGateTests {
                 // This frame shows something of ours if it was drawn now or in the two frames before (the screen lags a little).
                 boolean in = lately.contains(true);
                 long pts = ScreenRecordService.now();
-                if (in) ourFrames.add(pts);
-                if (ScreenRecordService.pauses().video(pts, true) >= 0) { written.add(pts); if (in) tainted.add(pts); }
+                // The frames of a span the clock jumped over (the edge handle's 520ms nudge settles in one idle here).
+                for (long missed = lastPts + FRAME_MS * 1000; lastPts >= 0 && missed < pts - FRAME_MS * 500; missed += FRAME_MS * 1000) frame(missed, in);
+                frame(pts, in);
+                lastPts = pts;
             }
+        }
+        private void frame(long pts, boolean in) {
+            if (in) ourFrames.add(pts);
+            if (ScreenRecordService.pauses().video(pts, true) >= 0) { written.add(pts); if (in) tainted.add(pts); }
         }
     }
 
@@ -101,7 +110,6 @@ public class RecordGateTests {
         Film film = new Film();
         film.ours.add(() -> RecordBubble.current() != null && RecordBubble.current().showing());
         film.ours.add(() -> seen(voice.view()));
-        film.ours.add(() -> seen(edge.handle()));
         film.ours.add(() -> buddy.shown() && seen(buddyCard()));
         assertTrue("the voice bubble is up", seen(voice.view()));
         assertTrue("the edge handle is up: attached " + edge.handle().isAttachedToWindow() + " alpha " + edge.handle().getAlpha() + " vis " + edge.handle().getVisibility() + " on " + store.edgeButton() + " armed " + PhoneService.gate.armed() + " power " + app.getSystemService(android.os.PowerManager.class).isInteractive(), seen(edge.handle()));
@@ -129,7 +137,7 @@ public class RecordGateTests {
         assertFalse("the recording bubble is see-through", bubble.showing());
         assertFalse("its bar is gone: only the orb is left to touch", bubble.barShown());
         assertFalse("the voice bubble too", seen(voice.view()));
-        assertFalse("the edge handle too", seen(edge.handle()));
+        assertTrue("the edge handle (오른쪽 바) stays in the video", seen(edge.handle()));
         assertTrue("…still there to touch", voice.view().isAttachedToWindow() && edge.handle().isAttachedToWindow());
         int first = film.written.size();
         assertTrue("it records once everything of ours is gone: " + first, first > 20);
@@ -146,19 +154,18 @@ public class RecordGateTests {
         int paused = film.written.size();
         // 재개: everything veiled first, the recording goes on once that is drawn.
         assertTrue(bubble.toggle.performClick());
-        assertFalse("off the screen at once", bubble.showing() || seen(voice.view()) || seen(edge.handle()));
+        assertFalse("off the screen at once", bubble.showing() || seen(voice.view()));
+        assertTrue("the edge handle stays", seen(edge.handle()));
         assertEquals("still paused until it is gone", "paused", RecordControl.screen());
         film.run(800);
         assertEquals("on", RecordControl.screen());
         assertTrue("it records again", film.written.size() - paused > 30);
-        // A touch on the see-through edge handle pauses too; so does one on the see-through voice bubble.
+        // A touch on the edge handle is the handle's own: the recording goes on, and it stays as it was.
         touch(edge.handle());
-        assertEquals("paused", RecordControl.screen());
-        assertTrue(seen(edge.handle()));
+        assertEquals("a touch on the edge handle never pauses", "on", RecordControl.screen());
+        assertTrue(RecordControl.veiled() && seen(edge.handle()) && edge.handle().getAlpha() == 1f);
         film.run(400);
-        ScreenRecordService.resume(app);
-        film.run(800);
-        assertEquals("on", RecordControl.screen());
+        // One on the see-through voice bubble pauses first.
         touch(voice.orb());
         assertEquals("paused", RecordControl.screen());
         assertNull("the touch only paused: no menu opened under the finger", voice.menu());

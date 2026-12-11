@@ -14,6 +14,29 @@ public final class UpdateCheck {
     public static final String REPO = "alibowbow/myaide";
     public static final String RELEASES_API = "https://api.github.com/repos/" + REPO + "/releases?per_page=20";
     public static final String RELEASES_PAGE = "https://github.com/" + REPO + "/releases";
+    /**
+     * The newest tags, and one release by its tag (준: "712 업뎃이 안되는데?", 2026-12-03: GitHub's release list and releases page
+     * left v0.4.711-test and v0.4.712-test out for over half an hour after they were published, while each answered by its tag,
+     * so the app said 최신 버전이에요 at 0.4.710). A test tag above the installed version that the list lacks is read by its tag.
+     */
+    public static final String TAGS_API = "https://api.github.com/repos/" + REPO + "/tags?per_page=10";
+    public static String releaseByTag(String tag) { return "https://api.github.com/repos/" + REPO + "/releases/tags/" + tag; }
+    /** At most this many tags are looked up one by one when the list lacks them. */
+    public static final int TAG_LOOKUPS = 3;
+    private static final Pattern TEST_TAG = Pattern.compile("v(\\d+(?:\\.\\d+){1,3})-test");
+    /** The test tags above current that the release list lacks, newest first (TAG_LOOKUPS at most). */
+    public static java.util.List<String> missingTags(JSONArray tags, JSONArray releases, String current) {
+        java.util.Set<String> listed = new java.util.HashSet<>();
+        for (int i = 0; releases != null && i < releases.length(); i++) { JSONObject r = releases.optJSONObject(i); if (r != null) listed.add(r.optString("tag_name")); }
+        java.util.List<String> out = new java.util.ArrayList<>();
+        for (int i = 0; tags != null && i < tags.length(); i++) {
+            JSONObject t = tags.optJSONObject(i); String name = t == null ? "" : t.optString("name");
+            Matcher m = TEST_TAG.matcher(name);
+            if (m.matches() && !listed.contains(name) && compare(m.group(1), current) > 0) out.add(name);
+        }
+        out.sort((a, b) -> compare(b.substring(1, b.length() - 5), a.substring(1, a.length() - 5)));
+        return out.size() > TAG_LOOKUPS ? out.subList(0, TAG_LOOKUPS) : out;
+    }
     public static final long MAX_APK_BYTES = 512L * 1024 * 1024;
     private static final Pattern ASSET = Pattern.compile("gyeot-(\\d+(?:\\.\\d+){1,3})-debug\\.apk");
     /** The workflow writes the APK's digest into the release notes. */

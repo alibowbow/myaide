@@ -30,7 +30,7 @@ import org.json.JSONObject;
  */
 final class UsageUi {
     static final long WEEK_MS = 7L * 24 * 60 * 60 * 1000;
-    static final String[] ENGINES = {WorkBook.CHATGPT, WorkBook.CLAUDE, WorkBook.GEMINI, WorkBook.GROK, WorkBook.NIM, WorkBook.ANTIGRAVITY, WorkBook.GROQ};
+    static final String[] ENGINES = dev.jun.gyeot.core.TeamPlan.ENGINES.toArray(new String[0]);
     /** The settings list's line until the last seven days are read, and when there is nothing in them. */
     static final String ABOUT = "답마다 쓴 토큰·예상 비용과 계정별 남은 한도";
     /** One reader for the page and the list's line, whose thread ends after half a minute without work. */
@@ -96,6 +96,7 @@ final class UsageUi {
         for (String engine : ENGINES) if (store.ready(engine)) seen.append(engine).append(':').append(store.usageRoute(engine)).append('|');
         seen.append(store.codexImages.connected()).append('|').append(CHECK_STATE.get()).append('|');
         seen.append(store.typecast.connected()).append(':').append(store.typecast.version).append('|');
+        seen.append(store.elevenlabs.connected()).append(':').append(store.elevenlabs.version).append('|');
         return seen.append(store.usage.version()).append('|').append(now / 60_000).toString();
     }
     /** load, on the page's reader; then hears the page there (post it to draw it). Nothing is heard when it could not be read. */
@@ -136,6 +137,8 @@ final class UsageUi {
             // The ChatGPT sign-in's own tokens cannot read Codex's usage page; the Codex sign-in can (the row below).
             if (WorkBook.CHATGPT.equals(engine) && UsageLedger.PLAN.equals(route) && lines.isEmpty() && !store.codexImages.connected())
                 lines.add("5시간·주간 한도는 설정 → ChatGPT의 ‘이미지용 Codex로 로그인’을 하면 여기에 보여요");
+            // OpenAI API: what the app's own requests on the key came to in 30 days (tokens × core/Prices); the bill is OpenAI's.
+            if (WorkBook.OPENAI.equals(engine)) lines.add(0, apiSpend(store.usage.tokens(now - MONTH_MS)));
             accounts.add(new Account(WorkBook.author(engine) + " · " + (UsageLedger.PLAN.equals(route) ? "구독" : "API 키"), lines, page(engine), windows, now));
             if (WorkBook.CHATGPT.equals(engine) && store.codexImages.connected()) accounts.add(codex(store, now, zone));
         }
@@ -156,7 +159,7 @@ final class UsageUi {
         String again = resets(dev.jun.gyeot.core.GeminiQuota.resetAt(now), now, zone);
         if (store.groq.connected()) {
             List<String> models = SpareQuotas.groq(store, GroqWork.CHORES);
-            String qwen = BuddyTalk.qwen(store); if (!models.contains(qwen) && dev.jun.gyeot.core.SpareQuota.tier(qwen) != null) models.add(qwen);
+            String quick = BuddyTalk.quickModel(store); if (!models.contains(quick) && dev.jun.gyeot.core.SpareQuota.tier(quick) != null) models.add(quick);
             out.add(free("Groq 무료", models, state, now, again));
         }
         if (store.secrets.hasKey() || store.secrets.hasWorkKey()) out.add(free("Gemini 무료", java.util.Arrays.asList(geminiModels(store)), state, now, again));
@@ -196,9 +199,20 @@ final class UsageUi {
             return new boolean[]{GeminiKeyRing.FREE.equals(tier), GeminiKeyRing.FREE.equals(tier) || GeminiKeyRing.PAID.equals(tier)};
         } catch (Exception unreadable) { return new boolean[]{false, false}; }
     }
+    /**
+     * OpenAI API's spending as the app counted it, the last 30 days: "최근 30일 약 $1.23 · 약 1,722원 (앱이 센 토큰 × 공개 가격)"; what
+     * OpenAI bills (and the credit left) is on the OpenAI Platform account, which an API key cannot read.
+     */
+    static String apiSpend(List<dev.jun.gyeot.core.Prices.Tokens> month) {
+        List<dev.jun.gyeot.core.Prices.Tokens> api = new ArrayList<>();
+        for (dev.jun.gyeot.core.Prices.Tokens t : month) if (WorkBook.OPENAI.equals(t.company())) api.add(t);
+        if (api.isEmpty()) return "최근 30일 이 앱에서 쓴 요금 없음";
+        dev.jun.gyeot.core.Prices.Spend spend = dev.jun.gyeot.core.Prices.spend(api, true, false, false).get(0);
+        return "최근 30일 이 앱에서 " + dev.jun.gyeot.core.Prices.words(spend) + " (앱이 센 토큰 × 공개 가격)";
+    }
     /** The settings page that engine is connected on: Gemini's key is on "key", the others on their own page. */
     static String page(String engine) {
-        return switch (engine) { case WorkBook.CLAUDE -> "claude"; case WorkBook.GEMINI -> "key"; case WorkBook.GROK -> "grok"; case WorkBook.NIM -> "nim"; case WorkBook.ANTIGRAVITY -> "antigravity"; case WorkBook.GROQ -> "groq"; default -> "chatgpt"; };
+        return switch (engine) { case WorkBook.CLAUDE -> "claude"; case WorkBook.GEMINI -> "key"; case WorkBook.GROK -> "grok"; case WorkBook.NIM -> "nim"; case WorkBook.ANTIGRAVITY -> "antigravity"; case WorkBook.GROQ -> "groq"; case WorkBook.OPENAI -> MainActivity.OPENAI_API_PAGE; default -> "chatgpt"; };
     }
     /**
      * The windows the provider last reported for this account and this connection, then when it reported them ("3분 전
@@ -235,6 +249,8 @@ final class UsageUi {
     static void check(AppStore store, boolean force, Runnable changed) {
         // 타입캐스트's month as Typecast counts it (its own thread, a minute apart unless forced; redrawn by its version).
         store.typecast.refresh(force);
+        // ElevenLabs' credits (음성조작 받아쓰기 Scribe), two minutes apart unless forced.
+        store.elevenlabs.refresh(force);
         long now = System.currentTimeMillis();
         boolean codex = store.codexImages.connected() && due(CODEX, force, now), grok = store.grok.connected() && due(GROK_PAGE, force, now);
         Long agyLast = CHECKED.get(AGY_PAGE);
@@ -294,7 +310,7 @@ final class UsageUi {
     void fill(LinearLayout box, Page page, Consumer<String> open, Runnable recheck) {
         spare(box, page, System.currentTimeMillis(), ZoneId.systemDefault());
         box.addView(ui.sectionHeader("남은 한도"));
-        if (recheck != null && (store.codexImages.connected() || store.grok.connected() || store.antigravity.connected() || store.typecast.connected())) {
+        if (recheck != null && (store.codexImages.connected() || store.grok.connected() || store.antigravity.connected() || store.typecast.connected() || store.elevenlabs.connected())) {
             LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(-1, -2); p.bottomMargin = ui.dp(6);
             box.addView(ui.actions(ui.chip("지금 다시 확인", recheck)), p);
         }
@@ -323,6 +339,11 @@ final class UsageUi {
             box.addView(typecast(java.time.LocalDate.now()));
             box.addView(ui.footer("타입캐스트 대시보드의 ‘월 정기 크레딧’이에요(한 글자 1크레딧). 이 화면을 열 때, 퍼레가 말하고 2분쯤 뒤에 타입캐스트에 물어요(1분에 한 번, 줄을 누르면 바로). "
                 + "그 사이 말한 건 이 폰이 더해 둬요. 묻지 못하면 이 폰에서 센 값이에요. 26일에 다시 채워지고, 다 쓰면 그때까지 휴대폰 기본 목소리로 말해요."));
+        }
+        // ElevenLabs (준: "일레븐랩스 남은 크레딧이 안떠"): what is left of the month, or why it cannot be read.
+        if (store.elevenlabs.connected() && box.getContext() instanceof android.app.Activity activity) {
+            box.addView(ui.sectionHeader("ElevenLabs · 음성조작 받아쓰기"));
+            box.addView(ElevenLabsUi.creditsRow(activity, ui, store));
         }
         box.addView(ui.sectionHeader("최근 7일"));
         LinearLayout recent = recent(page.totals());
@@ -481,7 +502,7 @@ final class UsageUi {
     static String[] geminiModels(AppStore store) {
         String[] listed = store.gemini.gemma(), gemma = listed == null ? dev.jun.gyeot.core.GeminiLight.GEMMA : listed;
         java.util.List<String> shown = new java.util.ArrayList<>(java.util.List.of(gemma).subList(0, Math.min(2, gemma.length)));
-        shown.add(dev.jun.gyeot.core.GeminiWork.FLASH_LITE[0]); shown.add(dev.jun.gyeot.core.GeminiWork.FLASH_LITE[1]); shown.add(dev.jun.gyeot.core.GeminiProtocol.FILE_TRANSCRIBE);
+        shown.add(dev.jun.gyeot.core.GeminiWork.FLASH_LITE[0]); shown.add(dev.jun.gyeot.core.GeminiWork.FLASH_LITE[1]); shown.add(dev.jun.gyeot.core.GeminiProtocol.FILE_TRANSCRIBE); shown.add(dev.jun.gyeot.core.GeminiProtocol.FILE_TRANSCRIBE_35);
         return shown.toArray(new String[0]);
     }
     /** Groq's: 잡일 (GPT OSS), 퍼레's brain (the newest Qwen the key lists), web search and Whisper, then the models chosen elsewhere. */
@@ -493,7 +514,7 @@ final class UsageUi {
      */
     static List<String> groqShown(AppStore store, boolean all) {
         List<String> fixed = new ArrayList<>(List.of(GroqWork.CHORES));
-        String qwen = BuddyTalk.qwen(store); if (!fixed.contains(qwen)) fixed.add(qwen);
+        String quick = BuddyTalk.quickModel(store); if (!fixed.contains(quick)) fixed.add(quick);
         fixed.add(GroqWork.SEARCH); fixed.add(GroqWork.WHISPER);
         List<String> chosen = new ArrayList<>();
         try { ScopedModels v = ScopedModels.voiceControlIfSet(store); if (v != null && WorkBook.GROQ.equals(v.engine())) chosen.add(v.model(WorkBook.GROQ)); } catch (Exception unknown) {}
@@ -557,10 +578,10 @@ final class UsageUi {
     }
     /** What the app has a model do, in a word or two ("" for one only used now and then). */
     private String job(String model) {
-        if (GroqWork.CHORES.equals(model)) return "잡일";
+        if (GroqWork.CHORES.equals(model)) return GroqWork.CHORES.equals(BuddyTalk.quickModel(store)) ? "잡일 · 퍼레" : "잡일";
         if (GroqWork.SEARCH.equals(model)) return "웹 검색";
-        if (GroqWork.WHISPER.equals(model) || dev.jun.gyeot.core.GeminiProtocol.FILE_TRANSCRIBE.equals(model)) return "받아쓰기";
-        if (model.startsWith("qwen/") && model.equals(BuddyTalk.qwen(store))) return "퍼레 대화";
+        if (GroqWork.WHISPER.equals(model) || dev.jun.gyeot.core.GeminiProtocol.FILE_TRANSCRIBE.equals(model) || dev.jun.gyeot.core.GeminiProtocol.FILE_TRANSCRIBE_35.equals(model)) return "받아쓰기";
+        if (model.equals(BuddyTalk.quickModel(store))) return "퍼레 대화";
         if (model.startsWith("gemma-4-")) return "잡일 예비";
         if (java.util.List.of(dev.jun.gyeot.core.GeminiWork.FLASH_LITE).contains(model)) return "검색 · 요약";
         return "";

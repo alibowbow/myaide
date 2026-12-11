@@ -82,6 +82,24 @@ public final class SavedPlaces {
         }
         return null;
     }
+    /**
+     * Whether words say the saved place: one of its words (or its name) as a word of theirs, whatever the particle, or, for a word
+     * of three syllables or more, anywhere in them ("엄마 집 가자" for 엄마집). "사천역 간이역" does not say 사천집, nor "사천중학교" 학교.
+     */
+    public static boolean says(String words, Saved place) {
+        if (words == null || place == null) return false;
+        String all = key(words).replaceAll("(으로|로|에|까지)", "");
+        List<String> said = new ArrayList<>();
+        for (String w : words.split("[\\s,.!?~]+")) { String k = key(w); if (!k.isEmpty()) said.add(k); }
+        List<String> its = new ArrayList<>(place.words()); if (!place.name().isBlank()) its.add(place.name());
+        for (String w : its) {
+            String k = key(w); if (k.isEmpty()) continue;
+            for (String one : said) if (one.equals(k) || mine(one).equals(mine(k))) return true;
+            if (k.codePointCount(0, k.length()) >= 3 && key(words).contains(k)) return true;
+            if (mine(k).codePointCount(0, mine(k).length()) >= 3 && all.contains(mine(k))) return true;
+        }
+        return false;
+    }
     private static String mine(String key) { String v = key.replaceFirst("^(우리|내|저희|나의|울)", ""); return v.isEmpty() ? key : v; }
     /** Words for a place of the user's own (집, 회사, 엄마집 …): never a place to search for by that word. */
     public static boolean own(String destination) {
@@ -101,7 +119,8 @@ public final class SavedPlaces {
     public static String instructions(List<Saved> places) {
         if (places == null || places.isEmpty()) return "";
         StringBuilder text = new StringBuilder("\n\nThe user saved places for 길찾기 (자주 가는 곳). When they ask to go to one by any of its words "
-            + "(\"집으로 가자\", \"회사까지 안내해 줘\"), call navigate at once with that word as destination, as said, without asking:\n<saved_places>");
+            + "(\"집으로 가자\", \"회사까지 안내해 줘\"), call navigate at once with that word as destination, as said, without asking. A place that only shares some letters with one "
+            + "(사천역 for 사천집) is not it: pass the place as the user said it:\n<saved_places>");
         for (Saved one : places) {
             text.append("\n- ").append(String.join(", ", one.words())).append(" → ").append(one.name().isEmpty() ? one.address() : one.name());
             if (!one.via().isEmpty()) text.append(" (경유: ").append(String.join(", ", one.via().stream().map(NaverPlaces.Place::name).toList())).append(")");

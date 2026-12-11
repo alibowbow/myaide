@@ -177,22 +177,53 @@ final class AntigravityAccount {
         }, "agy-models").start();
     }
     /** One answer from agy on the chosen model: the instructions and the input in one message, no tools. Blocking. */
-    String ask(String model, String instructions, String input, AtomicReference<Runnable> cancel) throws Exception {
+    String ask(String model, String instructions, String input, AtomicReference<Runnable> cancel) throws Exception { return ask(model, "", instructions, input, cancel); }
+    /** As above at a depth chosen where it is asked (a screen's own choice, ScopedModels), else the one in 설정. */
+    String ask(String model, String effort, String instructions, String input, AtomicReference<Runnable> cancel) throws Exception {
         String prompt = (instructions == null || instructions.isBlank() ? "" : instructions.strip() + "\n\n") + (input == null ? "" : input.strip());
-        return AgyRunner.run(context, slug(model, effort(model)), flag(model, effort(model)), "", prompt, null, null, null, null, cancel, 300_000).text();
+        String depth = effort == null || effort.isBlank() ? effort(model) : effort;
+        return AgyRunner.run(context, slug(model, depth), flag(model, depth), "", prompt, null, null, null, null, cancel, 300_000).text();
+    }
+    /** The model of agy's list whose name is words ("Gemini 4 Hydrogen"), its slug; null when agy has not listed one by it. */
+    String named(String words) {
+        String want = words.toLowerCase(java.util.Locale.ROOT).replaceAll("[^a-z0-9]", "");
+        for (Group g : groups()) if (g.name().toLowerCase(java.util.Locale.ROOT).replaceAll("[^a-z0-9]", "").equals(want)) return g.base();
+        return null;
     }
 
     // ── a room's own agy conversation (--conversation), so a turn sends only what is new ──
-    record Session(String id, int sent, String first, String model) {}
+    /**
+     * setup: a digest of what the room's tools told agy when this conversation started (WorkTools.setup: the GitHub repository
+     * and permission), "" for one kept before it was recorded; a conversation is continued only on the same (resumes).
+     */
+    record Session(String id, int sent, String first, String model, String setup) {
+        Session(String id, int sent, String first, String model) { this(id, sent, first, model, ""); }
+    }
+    /** The digest kept for a room's WorkTools.setup(): its text never leaves the phone and the repository's name is not kept twice. */
+    static String setupDigest(String setup) {
+        if (setup == null || setup.isEmpty()) return "-";
+        try { byte[] d = java.security.MessageDigest.getInstance("SHA-256").digest(setup.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+            StringBuilder hex = new StringBuilder(); for (int i = 0; i < 8; i++) hex.append(String.format("%02x", d[i])); return hex.toString(); }
+        catch (Exception e) { return Integer.toHexString(setup.hashCode()); }
+    }
+    /**
+     * Whether a turn continues kept (only the messages since agy last answered) instead of starting a new conversation with
+     * the whole room: the same first message, model and setup, and agy has not read past the room (an edited history).
+     * A conversation kept before setup was recorded starts again once, as the room's repository may have changed under it.
+     */
+    static boolean resumes(Session kept, boolean fresh, String first, String model, String setup, int count) {
+        return !fresh && kept != null && kept.first().equals(first) && !kept.id().isEmpty() && kept.model().equals(model)
+            && kept.setup().equals(setupDigest(setup)) && kept.sent() > 0 && kept.sent() < count;
+    }
     /** The conversation kept for key, or null. */
     Session session(String key) {
         try { JSONObject all = new JSONObject(settings.getString("agySessions", "{}")); JSONObject s = all.optJSONObject(key); if (s == null) return null;
-            return new Session(s.optString("id"), s.optInt("sent"), s.optString("first"), s.optString("model")); } catch (Exception e) { return null; }
+            return new Session(s.optString("id"), s.optInt("sent"), s.optString("first"), s.optString("model"), s.optString("setup")); } catch (Exception e) { return null; }
     }
-    void remember(String key, Session s) {
+    synchronized void remember(String key, Session s) {
         try {
             JSONObject all = new JSONObject(settings.getString("agySessions", "{}"));
-            if (s == null) all.remove(key); else all.put(key, new JSONObject().put("id", s.id()).put("sent", s.sent()).put("first", s.first()).put("model", s.model()).put("at", System.currentTimeMillis()));
+            if (s == null) all.remove(key); else all.put(key, new JSONObject().put("id", s.id()).put("sent", s.sent()).put("first", s.first()).put("model", s.model()).put("setup", s.setup()).put("at", System.currentTimeMillis()));
             // At most the 60 newest rooms are remembered.
             while (all.length() > 60) { String oldest = null; long at = Long.MAX_VALUE;
                 for (java.util.Iterator<String> k = all.keys(); k.hasNext();) { String name = k.next(); long t = all.optJSONObject(name).optLong("at"); if (t < at) { at = t; oldest = name; } }

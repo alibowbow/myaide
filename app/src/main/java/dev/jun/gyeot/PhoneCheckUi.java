@@ -84,6 +84,23 @@ final class PhoneCheckUi {
             }
             sheet.body.addView(item(activity, ui, sheet, finding, files));
         }
+        var categories=priorityOptions(findings);
+        if(categories.size()>1) {
+            var store=((GyeotApp)activity.getApplication()).store();
+            var config=Decisions.resolveQuiet(store);
+            if(config.on()) {
+                Button priority=SecurityControls.button(ui,"디시전으로 점검 순서 보기",false,()->{});
+                priority.setContentDescription("같은 위험도 항목의 일반 분류만 보내 점검 순서를 물어요");
+                priority.setOnClickListener(v->{
+                    priority.setEnabled(false);
+                    runner.execute(()->{
+                        String selected=priority(store,config,categories);
+                        activity.runOnUiThread(()->{if(sheet.isShowing())priority.setText(selected);});
+                    });
+                });
+                sheet.body.addView(SecurityControls.bar(ui,priority));
+            }
+        }
         if (passed != null) {
             TextView heading = ui.text("통과한 항목 " + passes + "개", FOOTNOTE, 650, MUTED); heading.setAccessibilityHeading(true); heading.setPadding(ui.dp(4), ui.dp(14), ui.dp(4), ui.dp(4));
             sheet.body.addView(heading); sheet.body.addView(passed);
@@ -98,6 +115,32 @@ final class PhoneCheckUi {
                 MainNavigation.open(activity, "chat");
             });
         }
+    }
+    static java.util.Map<String,String> priorityOptions(List<PhoneRisk.Finding> findings) {
+        var options=new java.util.LinkedHashMap<String,String>();
+        var top=findings.stream().anyMatch(f->f.level()==PhoneRisk.Level.DANGER)?PhoneRisk.Level.DANGER:PhoneRisk.Level.CAUTION;
+        for(var f:findings)if(f.level()==top) {
+            // Only these fixed category labels leave the device, never app IDs, paths or finding text.
+            String act=f.action();
+            String category=act.startsWith("app:")?"앱 권한":act.startsWith("install:")?"외부 앱 설치 권한":
+                act.equals("files")?"설치 파일":act.endsWith("SYSTEM_UPDATE_SETTINGS")?"보안 업데이트":
+                act.endsWith("APPLICATION_DEVELOPMENT_SETTINGS")?"개발자 설정":act.endsWith("SECURITY_SETTINGS")?"화면 잠금 및 저장소 보호":"기기 보안";
+            if(!options.containsValue(category))options.put("c"+options.size(),category);
+        }
+        return options;
+    }
+    private static String priority(AppStore store,dev.jun.gyeot.core.DecisionChoice.Resolved config,java.util.Map<String,String> categories) {
+        try {
+            var body=dev.jun.gyeot.core.Jsons.obj("model",dev.jun.gyeot.core.DecisionPhone.MODEL,
+                "input","같은 위험도로 분류된 항목 중 사용자가 먼저 점검할 범주를 고르세요.",
+                "questions",dev.jun.gyeot.core.Jsons.obj("next",dev.jun.gyeot.core.Jsons.obj("type","choice","criteria",new org.json.JSONObject(categories))));
+            var task=dev.jun.gyeot.core.DecisionTaskContext.from("security_classification",body,0,"");
+            var answer=store.intelligence.dispatch(task,config.id(),body,UsageLedger.WORK,"보안 점검",null,java.util.UUID.randomUUID().toString());
+            var next=answer.getJSONObject("answers").getJSONObject("next");
+            if(next.optDouble("confidence",0)>=dev.jun.gyeot.core.DecisionPhone.CONFIDENT && categories.containsKey(next.optString("choice")))
+                return "먼저 점검 · "+categories.get(next.optString("choice"));
+        } catch(Exception unavailable) { /* The local findings and their severity stay on screen. */ }
+        return "기본 점검 순서 유지";
     }
     private static View item(Activity activity, Ui ui, Ui.Sheet sheet, PhoneRisk.Finding finding, Runnable files) {
         boolean danger = finding.level() == PhoneRisk.Level.DANGER, caution = finding.level() == PhoneRisk.Level.CAUTION;

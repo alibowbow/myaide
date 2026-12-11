@@ -1,6 +1,6 @@
 package dev.jun.gyeot;
 
-import android.app.Activity;
+import android.content.Context;
 import android.text.SpannableStringBuilder;
 import android.text.TextUtils;
 import android.text.style.ForegroundColorSpan;
@@ -23,11 +23,11 @@ final class ModelLine {
     static final String TAG = "modelLine";
 
     /** The line: single, ending in "…" when long, a chevron after it, at least 36dp tall; tap: the chat's model menu. */
-    static TextView make(Activity activity, Ui ui, View.OnClickListener tap) {
+    static TextView make(Context context, Ui ui, View.OnClickListener tap) {
         TextView line = ui.text("", 13, 500, Ui.TEXT); line.setTag(TAG);
         line.setSingleLine(true); line.setEllipsize(TextUtils.TruncateAt.END);
         line.setGravity(Gravity.CENTER_VERTICAL | Gravity.END); line.setPadding(ui.dp(8), 0, ui.dp(4), 0); line.setMinHeight(ui.dp(36));
-        android.graphics.drawable.Drawable chevron = activity.getDrawable(R.drawable.ic_chevron_down);
+        android.graphics.drawable.Drawable chevron = context.getDrawable(R.drawable.ic_chevron_down);
         if (chevron != null) { chevron = chevron.mutate(); chevron.setTint(Ui.MUTED); chevron.setBounds(0, 0, ui.dp(15), ui.dp(15)); line.setCompoundDrawablesRelative(null, null, chevron, null); line.setCompoundDrawablePadding(ui.dp(4)); }
         if (tap != null) { line.setOnClickListener(tap); Ui.pressable(line, true); }
         return line;

@@ -29,6 +29,8 @@ final class PhoneRecoveryRegression {
         guardAtDispatch();
         enterAsMeant();
         handedBack();
+        decisionDown();
+        reobserve();
         takeover();
         said();
         System.out.println("Phone recovery regression checks passed: " + checked);
@@ -214,6 +216,49 @@ final class PhoneRecoveryRegression {
         };
     }
 
+    /**
+     * 폰 조작 디시전 off (DecisionPhone.off) or not answering (its 8 s, the network, the key's limit): the task is handed back at
+     * the screen, so the talk model (or the takeover) goes on. A failed decision used to end the whole phone_task as an error.
+     */
+    static void decisionDown() throws Exception {
+        DecisionPhone.Model off = new DecisionPhone.Model(DecisionPhone.off("폰 조작 디시전이 꺼져 있어요"), "유튜브에서 한로로 입춘 틀어 줘", "한로로 입춘", line -> {});
+        String text = new PhoneAgent().run("유튜브에서 한로로 입춘 틀어 줘", opening(off), phone(new ArrayList<>()), () -> {}, false);
+        check(text.startsWith(DecisionPhone.HANDED_BACK) && text.contains("폰 조작 디시전이 꺼져 있어요"), "off: handed back with why: " + text);
+        check(off.handedBack() != null && off.handedBack().screen() != null, "off: with the screen to go on from");
+        List<String> logged = new ArrayList<>();
+        DecisionPhone.Model silent = new DecisionPhone.Model(body -> { throw new java.io.IOException("timeout after 8000 ms"); }, "유튜브에서 한로로 입춘 틀어 줘", "한로로 입춘", logged::add);
+        text = new PhoneAgent().run("유튜브에서 한로로 입춘 틀어 줘", opening(silent), phone(new ArrayList<>()), () -> {}, false);
+        check(text.startsWith(DecisionPhone.HANDED_BACK) && text.contains("디시전이 답하지 못했어요"), "no answer: handed back, not an error: " + text);
+        check(logged.stream().anyMatch(l -> l.startsWith("디시전 · 답 없음 · timeout")), "and the phone log says why: " + logged);
+        check(silent.handedBack() != null, "kept for the takeover");
+    }
+    /**
+     * DecisionPolicy.REOBSERVE: a screen step close to sure but not sure enough for this model's record is not handed on at once.
+     * The screen is read again (it may still have been loading) and the step asked once more, marked so the router does not ask
+     * for a third look; whatever comes back then is used.
+     */
+    static void reobserve() throws Exception {
+        List<JSONObject> asked = new ArrayList<>();
+        List<String> logged = new ArrayList<>(), order = new ArrayList<>();
+        DecisionPhone.Model looking = new DecisionPhone.Model(body -> {
+            asked.add(new JSONObject(body.toString()));
+            order.add("ask");
+            return answer("back", 0.45).put("_policy", "reobserve");
+        }, "유튜브에서 한로로 입춘 틀어 줘", "한로로 입춘", logged::add);
+        List<String> ran = new ArrayList<>();
+        PhoneAgent.Tools phone = phone(ran);
+        PhoneAgent.Tools counting = (name, args) -> {
+            if ("phone_screen".equals(name)) order.add("screen");
+            return phone.run(name, args);
+        };
+        String text = new PhoneAgent().run("유튜브에서 한로로 입춘 틀어 줘", opening(looking), counting, () -> {}, false);
+        check(asked.size() == 2, "asked twice, not handed on at the first unsure answer: " + asked.size());
+        check(!asked.get(0).has(DecisionPolicy.REOBSERVED), "the first ask is not marked");
+        check(asked.get(1).optBoolean(DecisionPolicy.REOBSERVED), "the second ask says the screen was read again");
+        same(List.of("ask", "screen", "ask"), order, "the screen was read again between the two asks");
+        check(logged.contains("디시전 · 확신이 조금 부족해 화면을 다시 봄"), "the phone log says so: " + logged);
+        check(text.startsWith(DecisionPhone.HANDED_BACK), "a second unsure answer is handed on, not looked at a third time: " + text);
+    }
     static void handedBack() throws Exception {
         List<JSONObject> asked = new ArrayList<>();
         DecisionPhone.Model stuck = new DecisionPhone.Model(body -> { asked.add(body); return answer("stuck", 0.52); }, "유튜브에서 한로로 입춘 틀어 줘", "한로로 입춘", line -> {});

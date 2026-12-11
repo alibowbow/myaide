@@ -33,8 +33,12 @@ public final class SpokenModels {
     /** Korean readings and spellings → the tokens model names use (longest first, so 하이쿠 is not 하이). */
     private static final String[][] READINGS = {
         {"챗지피티", " gpt "}, {"쳇지피티", " gpt "}, {"지피티", " gpt "}, {"쥐피티", " gpt "}, {"지피트", " gpt "}, {"chatgpt", " gpt "},
-        {"오픈에이아이", " openai "}, {"클로드", " claude "}, {"클라우드", " claude "}, {"클로우드", " claude "},
+        {"오픈에이아이", " openai "}, {"에이피아이", " api "}, {"에이피 아이", " api "}, {"클로드", " claude "}, {"클라우드", " claude "}, {"클로우드", " claude "},
         {"오퍼스", " opus "}, {"오푸스", " opus "}, {"오프스", " opus "}, {"소네트", " sonnet "}, {"소넷", " sonnet "}, {"하이쿠", " haiku "},
+        {"재민이 디시전", " gemini decision "}, {"제민이 디시전", " gemini decision "}, {"재미니 디시전", " gemini decision "},
+        {"오픈라우터", " openrouter "}, {"오픈 라우터", " openrouter "}, {"오픈루터", " openrouter "},
+        {"리퀴드", " liquid "}, {"리퀴트", " liquid "}, {"리끼드", " liquid "}, {"리쿼드", " liquid "},
+        {"디시전", " decision "}, {"디시젼", " decision "}, {"아스트라", " astra "},
         {"제미나이", " gemini "}, {"재미나이", " gemini "}, {"잼미나이", " gemini "}, {"제미니", " gemini "}, {"제미나", " gemini "},
         {"플래시", " flash "}, {"플레시", " flash "}, {"라이트", " lite "}, {"프로", " pro "},
         {"그로크", " grok "}, {"그록", " grok "}, {"그락", " grok "}, {"니모트론", " nemotron "}, {"네모트론", " nemotron "}, {"니모트롬", " nemotron "},
@@ -51,13 +55,15 @@ public final class SpokenModels {
         {"맥스", " max "}, {"최대", " max "}, {"미니멀", " minimal "}, {"최소", " minimal "},
     };
     /** Names that make words a model's (a qualifier alone, "플래시 켜 줘", is the torch). */
-    private static final Set<String> FAMILIES = Set.of("gpt", "openai", "claude", "opus", "sonnet", "haiku", "gemini", "grok", "nemotron", "nvidia",
+    private static final Set<String> FAMILIES = Set.of("gpt", "openai", "api", "claude", "opus", "sonnet", "haiku", "gemini", "decision", "grok", "nemotron", "nvidia",
         "qwen", "llama", "deepseek", "kimi", "codex", "oss", "antigravity", "mistral", "groq", "gemma", "glm", "o3", "o4");
     public static final Set<String> EFFORTS = Set.of("minimal", "low", "medium", "high", "xhigh", "max");
     /** Each AI's own words, so "클로드로" or "안티그래비티 제미나이 3" picks among that AI's models. */
     private static Set<String> engineWords(String engine) {
         return switch (engine == null ? "" : engine) {
             case WorkBook.CHATGPT -> Set.of("gpt", "chatgpt", "openai");
+            // OpenAI API: GPT on the key; "API" said picks it over ChatGPT's plan for a model both have.
+            case WorkBook.OPENAI -> Set.of("gpt", "openai", "api");
             case WorkBook.CLAUDE -> Set.of("claude", "anthropic");
             case WorkBook.GEMINI -> Set.of("gemini", "google");
             case WorkBook.GROK -> Set.of("grok", "xai");
@@ -71,6 +77,7 @@ public final class SpokenModels {
     private static String home(Set<String> spoken) {
         if (spoken.contains("antigravity")) return WorkBook.ANTIGRAVITY;
         if (spoken.contains("groq")) return WorkBook.GROQ;
+        if (spoken.contains("api")) return WorkBook.OPENAI;
         if (spoken.contains("gpt") && !spoken.contains("oss")) return WorkBook.CHATGPT;
         if (spoken.contains("claude") || spoken.contains("opus") || spoken.contains("sonnet") || spoken.contains("haiku")) return WorkBook.CLAUDE;
         if (spoken.contains("gemini")) return WorkBook.GEMINI;
@@ -88,8 +95,8 @@ public final class SpokenModels {
         + "|로\\s*(?:해|하자|가자|갈게|부탁)|로\\s*$|로요\\s*$");
     /** A thinking level is also set with "낮게 해 줘", "깊게 해". */
     private static final Pattern LEVEL_CHANGE = Pattern.compile("게\\s*해");
-    private static final Pattern THINKING = Pattern.compile("생각\\s*깊이|생각|추론|리즈닝|reasoning|effort|사고");
-    private static final Pattern MODEL_WORD = Pattern.compile("모델|model|버전");
+    private static final Pattern THINKING = Pattern.compile("생각\\s*깊이|생각|추론|출원|리즈닝|reasoning|effort|사고");
+    private static final Pattern MODEL_WORD = Pattern.compile("모델|model|버전", Pattern.CASE_INSENSITIVE);
     private static final Pattern NUMERALS = Pattern.compile("^[영공일이삼사오육륙칠팔구점]+$");
 
     /**
@@ -188,6 +195,9 @@ public final class SpokenModels {
         if (!asked(words)) return new Result(Kind.NOT_ASKED, null, "", List.of(), "");
         List<String> t = tokens(words);
         Set<String> spoken = named(t);
+        // A model's own name the recognizer wrote in Hangul ("지피티 6.1테라로": 테라 is Terra): its label's word, by how it sounds.
+        // Without it only "gpt 6.1" was heard, both GPT-6.1 Terra and GPT-6.1 Sol fit, and every try asked "… 중 어느 거요?".
+        spoken.addAll(heard(t, offers));
         String effort = effortOf(t);
         boolean family = false; for (String s : spoken) if (FAMILIES.contains(s) || engineWords(WorkBook.GROQ).contains(s)) family = true;
         if (!family && spoken.stream().noneMatch(SpokenModels::version) && !effort.isEmpty()) {
@@ -233,12 +243,102 @@ public final class SpokenModels {
             return new Result(Kind.AMBIGUOUS, null, "", close, names(close) + " 중 어느 거요?");
         }
         Offer o = best.get(0);
+        return changed(o, effort);
+    }
+    /** The model chosen, with the level said when it has it. */
+    private static Result changed(Offer o, String effort) {
         if (effort.isEmpty()) return new Result(Kind.CHANGED, o, "", List.of(), name(o) + VoiceControl.ro(name(o)) + " 바꿨어요");
         String level = level(o, effort);
         if (level.isEmpty()) return new Result(Kind.CHANGED, o, "", List.of(), name(o) + VoiceControl.ro(name(o)) + " 바꿨어요 · 그 생각 깊이는 없어요");
         String both = name(o) + " · " + label(o, level);
         return new Result(Kind.CHANGED, o, level, List.of(), both + VoiceControl.ro(both) + " 바꿨어요");
     }
+    // ── names said in Hangul, by how they sound ─────────────────────────────────────
+
+    private static final String[] FIRST = {"g", "kk", "n", "d", "tt", "r", "m", "b", "pp", "s", "ss", "", "j", "jj", "ch", "k", "t", "p", "h"};
+    private static final String[] MIDDLE = {"a", "ae", "ya", "yae", "eo", "e", "yeo", "ye", "o", "wa", "wae", "oe", "yo", "u", "wo", "we", "wi", "yu", "eu", "ui", "i"};
+    private static final String[] LAST = {"", "g", "kk", "gs", "n", "nj", "nh", "d", "l", "lg", "lm", "lb", "ls", "lt", "lp", "lh", "m", "b", "bs", "s", "ss", "ng", "j", "ch", "k", "t", "p", "h"};
+    /** Hangul in Latin letters (Revised Romanization, syllable by syllable); other letters as they are. */
+    static String romanize(String hangul) {
+        StringBuilder out = new StringBuilder();
+        for (char c : hangul.toCharArray()) {
+            if (c < 0xAC00 || c > 0xD7A3) { out.append(c); continue; }
+            int i = c - 0xAC00;
+            out.append(FIRST[i / 588]).append(MIDDLE[(i % 588) / 28]).append(LAST[i % 28]);
+        }
+        return out.toString();
+    }
+    /**
+     * A spelling reduced to how it sounds to a Korean ear: voiced and voiceless alike (g k, d t, b p f, j ch z), r and l alike, c q
+     * as k, v as b, sh as s, ㅡ's inserted eu gone (아스트라 → astra), eo as o, ae as e, doubled letters once (terra → tera).
+     */
+    static String sound(String word) {
+        String w = word.toLowerCase(Locale.ROOT).replaceAll("[^a-z]", "");
+        w = w.replace("ph", "p").replace("th", "t").replace("sh", "s").replace("ch", "j").replace("eu", "").replace("eo", "o").replace("ae", "e").replace("ui", "i");
+        StringBuilder out = new StringBuilder();
+        for (char c : w.toCharArray()) {
+            char k = switch (c) { case 'g', 'c', 'q' -> 'k'; case 'd' -> 't'; case 'b', 'f' -> 'p'; case 'v' -> 'p'; case 'z' -> 'j'; case 'l' -> 'r'; case 'x' -> 'k'; default -> c; };
+            if (out.length() == 0 || out.charAt(out.length() - 1) != k) out.append(k);
+        }
+        return out.toString();
+    }
+    /** Whether a word said in Hangul sounds like a label's Latin word (one letter off for longer words). */
+    static boolean soundsLike(String hangul, String latin) {
+        String a = sound(romanize(hangul)), b = sound(latin);
+        if (a.length() < 2 || b.length() < 2) return false;
+        if (a.equals(b)) return true;
+        // a vowel Korean puts after a last consonant (플래시 for flash, 소네트 for sonnet): one letter more
+        String bare = a.length() >= 4 && a.matches(".*[^aeiou][iu]$") ? a.substring(0, a.length() - 1) : a;
+        return Math.min(a.length(), b.length()) >= 4 && (distance(a, b) <= 1 || distance(bare, b) <= 1);
+    }
+    static int distance(String a, String b) {
+        int[] row = new int[b.length() + 1];
+        for (int j = 0; j <= b.length(); j++) row[j] = j;
+        for (int i = 1; i <= a.length(); i++) {
+            int diagonal = row[0]; row[0] = i;
+            for (int j = 1; j <= b.length(); j++) { int up = row[j]; row[j] = Math.min(Math.min(row[j] + 1, row[j - 1] + 1), diagonal + (a.charAt(i - 1) == b.charAt(j - 1) ? 0 : 1)); diagonal = up; }
+        }
+        return row[b.length()];
+    }
+    private static final String PARTICLE = "(?:으로요|으로|로요|로|이요|요|를|을|는|은|이|가|랑|이랑|하고|모델|버전|거|꺼|것)+$";
+    /** The models' own name words (Terra, Sol, Astra …: Latin, no digits, not the AI's or a family's word) the Hangul tokens sound like. */
+    private static Set<String> heard(List<String> tokens, List<Offer> offers) {
+        Set<String> out = new LinkedHashSet<>();
+        for (String t : tokens) {
+            if (!t.matches("[가-힣]{1,8}")) continue;
+            // "테라로", "솔로요", "루나 모델": the word and the word without what follows a name
+            Set<String> forms = new LinkedHashSet<>(List.of(t, t.replaceAll(PARTICLE, "")));
+            for (String f : forms) for (Offer o : offers) for (String w : nameWords(o)) if (soundsLike(f, w)) out.add(w);
+        }
+        return out;
+    }
+    private static Set<String> nameWords(Offer o) {
+        Set<String> out = new LinkedHashSet<>();
+        for (String k : named(tokens(o.label()))) if (k.matches("[a-z]{2,}") && !FAMILIES.contains(k) && !engineWords(o.engine()).contains(k) && !EFFORTS.contains(k)) out.add(k);
+        return out;
+    }
+    /**
+     * The answer to "… 중 어느 거요?" (close: the models it named), said within a little while with or without 바꿔: one of them by
+     * a word of its own name ("테라", "솔로", "Sol"), or by its place ("첫 번째", "두 번째", "앞에 거", "뒤에 거"). NOT_ASKED otherwise.
+     */
+    public static Result pick(String words, List<Offer> close) {
+        if (words == null || close == null || close.size() < 2) return new Result(Kind.NOT_ASKED, null, "", List.of(), "");
+        String w = words.replaceAll("\\s+", "");
+        int place = w.matches(".*(?:첫\\s*번째|첫번째|1번|일번|앞에|앞의|앞엣|처음).*") ? 0 : w.matches(".*(?:두\\s*번째|두번째|2번|뒤에|뒤의|뒤엣|마지막|나중).*") ? close.size() - 1
+            : w.matches(".*(?:세\\s*번째|세번째|3번).*") && close.size() >= 3 ? 2 : -1;
+        List<String> t = tokens(words);
+        Set<String> said = named(t); said.addAll(heard(t, close));
+        List<Offer> hit = new ArrayList<>();
+        for (Offer o : close) {
+            Set<String> own = new LinkedHashSet<>(nameWords(o));
+            for (Offer other : close) if (other != o) own.removeAll(nameWords(other));
+            for (String k : own) if (said.contains(k)) { hit.add(o); break; }
+        }
+        Offer o = hit.size() == 1 ? hit.get(0) : hit.isEmpty() && place >= 0 ? close.get(place) : null;
+        if (o == null) return new Result(Kind.NOT_ASKED, null, "", List.of(), "");
+        return changed(o, effortOf(t));
+    }
+
     /** The model as the bubble names it: its menu name, with its AI's name when the name does not say it. */
     static String name(Offer o) { return o.label(); }
     private static String names(List<Offer> offers) {

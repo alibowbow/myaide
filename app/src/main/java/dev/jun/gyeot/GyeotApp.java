@@ -26,6 +26,7 @@ public final class GyeotApp extends Application {
     }
     @Override public void onCreate() {
         super.onCreate();
+        FrontAgent.started(this); RadarEngine.started(); PhoneNets.started();
         // Gecko also starts Android child processes. They must not restore/cancel the main app's work journal.
         if (getPackageName().equals(Application.getProcessName())) {
             // The browser's saved logins (비밀번호 관리자), given to its runtime when it is made.
@@ -57,6 +58,15 @@ public final class GyeotApp extends Application {
             WorkScheduleAlarm.refresh(this, store);
             // 조건 알림 (사건 트리거): read once and listened for as the triggers need, off the main thread.
             TriggerWatch.start(this);
+            // 들퍼레 하이파이: a stop kept for YouTube Music (this song, n songs, n minutes) goes on after the process came back (read off the main thread).
+            HiFiRunner.restore(this);
+            // The home screen's pages by name for the words ("트레이딩 들어가죠": core/VoiceWords.homePage): read when asked (prefs in memory).
+            dev.jun.gyeot.core.VoiceWords.homePages = () -> {
+                java.util.List<String> titles = new java.util.ArrayList<>();
+                for (dev.jun.gyeot.core.HomeBoard.Slot slot : dev.jun.gyeot.core.HomeBoard.slots(getSharedPreferences(HomeActivity.PREFS, MODE_PRIVATE).getString(HomeActivity.PAGES, ""), "", ""))
+                    if (slot.web() && !slot.title().isBlank()) titles.add(slot.title());
+                return titles;
+            };
             // Pictures and videos saved by an older version were never registered with Android's media index; do it once, off the main thread.
             AppStore saved = store; Thread index = new Thread(() -> {
                 MediaIndex.registerExisting(this, saved);
@@ -65,7 +75,14 @@ public final class GyeotApp extends Application {
                 // 미니앱 알림 set for later by a page: alarms do not survive a restart, so each is set again here.
                 try { PageNotices.rearm(this); } catch (RuntimeException ignored) {}
                 // 남는 한도로 한 일 (SpareWork): its job set for the hours before the free day starts again.
-                try { SpareWork.schedule(this, saved); } catch (RuntimeException ignored) {}
+                try { SpareWork.keep(this, saved); } catch (RuntimeException ignored) {}
+                // 메타 레이더's schedule (RadarJob), once the user has started the radar: a job that is kept is left as it is
+                // (this process may have been started to run it, and setting it again would stop that run).
+                try { RadarJob.keep(this); } catch (RuntimeException ignored) {}
+                // Every decision call counted (DecisionLog), and OpenRouter's model list: its job as the settings say, and a sync now
+                // when the last good list is older than its interval (OpenRouterModels.started).
+                saved.decisionLog.load();
+                try { saved.openrouterModels.started(this); } catch (RuntimeException ignored) {}
             }, "media-index"); index.setDaemon(true); index.start();
         }
     }

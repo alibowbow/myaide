@@ -1,5 +1,7 @@
 package dev.jun.gyeot;
 
+import dev.jun.gyeot.core.GeminiProtocol;
+
 import android.app.Activity;
 import android.content.Intent;
 import android.graphics.Insets;
@@ -424,6 +426,7 @@ public final class SchoolActivity extends Activity {
         bar.addView(model, new LinearLayout.LayoutParams(0, -2, 1));
         bar.addView(ui.bareIcon(R.drawable.ic_mic, TEXT, "음성 입력 · 입력창에만 넣기", this::dictate), new LinearLayout.LayoutParams(ui.dp(44), ui.dp(44)));
         send = ui.sendButton("질문 보내기", () -> { if (t.id().equals(thinkingFor)) stop(); else submit(t); });
+        FrontAgent.put(this, "선생님", input, () -> submit(t), () -> thinkingFor != null, this::stop);
         bar.addView(send, new LinearLayout.LayoutParams(ui.dp(44), ui.dp(44)));
         box.addView(bar, new LinearLayout.LayoutParams(-1, -2));
         return composer;
@@ -435,7 +438,7 @@ public final class SchoolActivity extends Activity {
         store.stopReading(null);
         if (dictation != null) dictation.pause();
         dictation = new ComposerDictation(this, input, () -> "school", message -> Toast.makeText(this, message, Toast.LENGTH_LONG).show());
-        dictation.begin(() -> new GeminiComposerSession(store.secrets.workKey()), "Gemini 3.5 Transcribe Live");
+        dictation.begin(() -> new GeminiComposerSession(store.secrets.workKey()), GeminiProtocol.transcribeLabel());
     }
     private void modelLabel(SchoolBook.Teacher t) {
         if (model == null) return;
@@ -541,9 +544,10 @@ public final class SchoolActivity extends Activity {
         // and words only.
         boolean groq = dev.jun.gyeot.core.WorkBook.GROQ.equals(scope.engine());
         String transcript = SchoolBook.transcript(SchoolBook.history(all, groq ? 3000 : 16000));
+        String last = ""; for (int i = all.size() - 1; i >= 0; i--) if (all.get(i).mine()) { last = all.get(i).text(); break; }
         if (groq) {
             String[] by = {""};
-            String text = MyTubeClient.askScoped(store, scope, system, transcript, cancel, b -> by[0] = b);
+            String text = MyTubeClient.askScoped(store, scope, system + SchoolBook.webGuide(false), transcript, cancel, b -> by[0] = b);
             return new String[]{text, by[0]};
         }
         // A teacher that reaches for tools when they help (준: "툴을 자유자재로 다루는 선생님이 필요"): Python, the connectors, 마이튜브,
@@ -552,8 +556,26 @@ public final class SchoolActivity extends Activity {
         java.util.function.BooleanSupplier stopped = () -> !id.equals(thinkingFor);
         Runnable guard = () -> { if (stopped.getAsBoolean()) throw new java.util.concurrent.CancellationException("답을 멈췄어요."); };
         WorkTools tools = TeacherTools.build(this, store, id, stopped);
-        MainAdapters.Reply reply = MainAdapters.send(store, scope.snapshot(), dev.jun.gyeot.core.MainRequest.of(system + TeacherTools.GUIDE + dev.jun.gyeot.core.RichBlocks.FORMAT, transcript), tools, guard, cancel);
-        return new String[]{reply.text(), appParts(t)[0]};
+        dev.jun.gyeot.core.MainRequest request = request(system, transcript, scope.engine(), last);
+        MainAdapters.Reply reply = MainAdapters.send(store, scope.snapshot(), request, tools, guard, cancel);
+        return new String[]{shown(reply, request, SchoolBook.searchAsked(last)), appParts(t)[0]};
+    }
+    /**
+     * The teacher's request: the lesson's rules, tools and visuals, and the provider's web search where the connection has it
+     * (the same hosted search as 메인 대화, and page reading where it is a tool of its own), made when the student asks for it
+     * (forced where the provider can force it). An engine without it answers without it, told to say so when asked.
+     */
+    static dev.jun.gyeot.core.MainRequest request(String system, String transcript, String engine, String last) {
+        boolean search = dev.jun.gyeot.core.MainRequest.supported(engine).contains(dev.jun.gyeot.core.MainRequest.Option.SEARCH);
+        return dev.jun.gyeot.core.MainRequest.of(system + TeacherTools.GUIDE + SchoolBook.webGuide(engine) + dev.jun.gyeot.core.RichBlocks.FORMAT, transcript)
+            .tools(search, search && dev.jun.gyeot.core.MainSearch.reads(engine))
+            .searchAlways(search && SchoolBook.searchAsked(last) && dev.jun.gyeot.core.MainSearch.forces(engine));
+    }
+    /** The answer as kept in the lesson: with the pages its search used, and a line when a search asked for did not happen. */
+    static String shown(MainAdapters.Reply reply, dev.jun.gyeot.core.MainRequest request, boolean asked) {
+        String text = SchoolBook.withSources(reply.text(), dev.jun.gyeot.core.MainSearch.strip(reply.sources()));
+        if (asked && request.search() && reply.unsearched()) text += "\n\n" + SchoolBook.UNSEARCHED;
+        return text;
     }
     private boolean ticketStopped() { return thinkingFor == null; }
 
@@ -633,6 +655,7 @@ public final class SchoolActivity extends Activity {
         try { ModelLine.show(setupModel, modelParts(ScopedModels.schoolSetup(store)), "세팅에 쓰는"); } catch (Exception unavailable) { ModelLine.show(setupModel, new String[]{"AI 연결·선택", ""}, "세팅에 쓰는"); }
         TextView[] filling = {null};
         Runnable[] redrawMethod = {null};
+        AtomicReference<Runnable> fillCancel = new AtomicReference<>();
         filling[0] = ui.pill("AI로 세팅", R.drawable.ic_sparkle, true, () -> {
             boolean again = false; boolean any = false; boolean[] fill = new boolean[fields.length];
             for (int i = 0; i < fields.length; i++) {
@@ -647,7 +670,7 @@ public final class SchoolActivity extends Activity {
             SETTING_UP.incrementAndGet(); RunningWork.poke();
             work.execute(() -> {
                 String[] got = null; String why = null;
-                try { got = SchoolBook.parseFill(MyTubeClient.askScoped(store, ScopedModels.schoolSetup(store), SchoolBook.FILL, asked, null, null)); }
+                try { got = SchoolBook.parseFill(MyTubeClient.askScoped(store, ScopedModels.schoolSetup(store), SchoolBook.FILL, asked, fillCancel, null)); }
                 catch (Exception e) { why = e.getMessage() == null ? "세팅하지 못했어요." : e.getMessage(); }
                 String[] filled = got; String failed = why;
                 SETTING_UP.decrementAndGet(); RunningWork.poke();
@@ -701,6 +724,10 @@ public final class SchoolActivity extends Activity {
                 sheet.dismiss();
                 openId = saved.id(); failure = null; draw();
             } catch (Exception e) { Toast.makeText(this, e.getMessage(), Toast.LENGTH_LONG).show(); }
+        });
+        sheet.setOnDismissListener(d -> {
+            Runnable abort = fillCancel.getAndSet(null);
+            if (abort != null) try { abort.run(); } catch (RuntimeException ignored) {}
         });
         sheet.show();
     }

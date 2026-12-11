@@ -27,11 +27,20 @@ public final class Notices {
             return json == null ? null : new Notice(json.optString("app"), json.optString("label"), json.optString("title"), json.optString("text"), json.optLong("at"));
         }
     }
+    private static final Pattern TIKTOK_APP = Pattern.compile("(?i)(?:com\\.zhiliaoapp\\.musically(?:\\.go)?|com\\.ss\\.android\\.ugc\\.(?:trill|tiktok(?:\\.lite)?)|(?:TikTok|틱톡)(?:\\s*(?:Lite|라이트))?)");
+    private static final Pattern TIKTOK_RECOMMENDATION = Pattern.compile("(?i)(?:님\\s*을\\s*위한\\s*추천|(?:추천|인기)\\s*(?:동영상|영상|크리에이터)|\\b(?:recommended|suggested)\\s+(?:for\\s+you|videos?|creators?)\\b|\\bfor\\s+you\\s*[:：])");
+    /** Social feed recommendations are not an assistant event, even when a video title sounds like a parcel or a booking. */
+    public static boolean feedRecommendation(String pkg, String label, String words) {
+        boolean tiktok = TIKTOK_APP.matcher(pkg == null ? "" : pkg.strip()).matches()
+            || TIKTOK_APP.matcher(label == null ? "" : label.strip()).matches();
+        return tiktok && words != null && TIKTOK_RECOMMENDATION.matcher(words).find();
+    }
+
     /** Whether a notification may be kept: something to read in it, and nothing secret. */
     public static boolean keep(Notice notice) {
         if (notice == null || (notice.title().isBlank() && notice.text().isBlank())) return false;
         String all = notice.title() + " " + notice.text();
-        return !secret(all) && !Memory.sensitive(all);
+        return !feedRecommendation(notice.app(), notice.label(), all) && !secret(all) && !Memory.sensitive(all);
     }
     /**
      * A verification code, a password or the like in the words: such a notification is never read (NoticeActions too). Also the
@@ -56,7 +65,10 @@ public final class Notices {
         List<Notice> out = new ArrayList<>();
         try {
             JSONArray list = new JSONArray(json == null || json.isBlank() ? "[]" : json);
-            for (int i = 0; i < list.length(); i++) { Notice one = Notice.of(list.optJSONObject(i)); if (one != null && now - one.at() <= KEEP_MS) out.add(one); }
+            for (int i = 0; i < list.length(); i++) {
+                Notice one = Notice.of(list.optJSONObject(i));
+                if (one != null && now - one.at() <= KEEP_MS && !feedRecommendation(one.app(), one.label(), one.title() + " " + one.text())) out.add(one);
+            }
         } catch (Exception broken) { /* None. */ }
         return out;
     }
@@ -69,7 +81,7 @@ public final class Notices {
     public static boolean noise(Notice notice) {
         if (notice == null) return true;
         String all = notice.title() + " " + notice.text(), app = notice.label() + " " + notice.app();
-        return AD.matcher(all).find() || CAPTURE_TEXT.matcher(all).find() && (CAPTURE_APP.matcher(app).find() || app.contains("systemui"));
+        return feedRecommendation(notice.app(), notice.label(), all) || AD.matcher(all).find() || CAPTURE_TEXT.matcher(all).find() && (CAPTURE_APP.matcher(app).find() || app.contains("systemui"));
     }
     /** The notices worth showing first: the list without ads and the phone's own news, in the same order. */
     public static List<Notice> worth(List<Notice> list) { List<Notice> out = new ArrayList<>(); for (Notice one : list) if (!noise(one)) out.add(one); return out; }

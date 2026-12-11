@@ -217,8 +217,9 @@ final class TriggerWatch {
         boolean chat = call || NoticeActions.messenger(pkg, label) || Notification.CATEGORY_MESSAGE.equals(n.category);
         String[] words = NoticeListener.actWords(posted, chat);
         if (words == null) return;
-        // Codes and passwords are never read into anything.
-        if (Notices.secret(words[0] + " " + words[1])) return;
+        // Feed recommendations and secrets are not assistant events.
+        String all = words[0] + " " + words[1];
+        if (Notices.feedRecommendation(pkg, label, all) || Notices.secret(all)) return;
         NoticeActions.Act a = call ? null : NoticeListener.actOf(c, posted);
         if (a != null && NoticeActions.PARCEL.equals(a.kind())) { handle(c, Triggers.Event.notice(pkg, label, Triggers.PARCEL, words[0], words[1], a.stage(), a.key(), at)); return; }
         handle(c, Triggers.Event.notice(pkg, label, chat ? Triggers.MESSAGE : Triggers.APP, words[0], words[1], "", "", at));

@@ -38,6 +38,10 @@ final class AppStore {
     final SharedPreferences settings;
     /** The analysis LLM connection (ChatGPT sign-in or OpenAI API key). */
     final OpenAiAccount openai;
+    /** OpenAI API (WorkBook.OPENAI): GPT on the user's API key, an AI of its own beside ChatGPT's plan sign-in. */
+    final OpenAiAccount openaiApi;
+    /** The OpenAI connection of a GPT engine: OpenAI API's for WorkBook.OPENAI, else ChatGPT's. */
+    OpenAiAccount gpt(String engine) { return WorkBook.OPENAI.equals(engine) ? openaiApi : openai; }
     /** Codex's own OAuth client for image generation with a ChatGPT plan. */
     final CodexImageAccount codexImages;
     final GrokAccount grok;
@@ -50,6 +54,14 @@ final class AppStore {
     final GroqAccount groq;
     /** Typecast's API key and 퍼레's chosen voice (TypecastAccount). */
     final TypecastAccount typecast;
+    /** ElevenLabs: Scribe speech to text for 음성조작 모드 (core/Scribe). */
+    final ElevenLabsAccount elevenlabs;
+    final LiquidAccount liquid;
+    final OpenRouterAccount openrouter;
+    /** Every decision call counted (DecisionLog), and OpenRouter's model list with OpenRouter 디시전 (OpenRouterModels). */
+    final DecisionLog decisionLog;
+    final DecisionIntelligence intelligence;
+    final OpenRouterModels openrouterModels;
     /** 퍼레's voice talk on the home screen is on (BuddyVoice): the edge handle hides meanwhile, so a touch near 퍼레 never starts the assistant. */
     volatile boolean buddyTalking;
     final GeminiKeyRing geminiKeys;
@@ -183,7 +195,38 @@ final class AppStore {
             if (!settings.contains("liveModel")) edit.putString("liveModel", GeminiProtocol.DEFAULT_LIVE);
             edit.apply();
         }
+        // Gemini 4 Live takes the place of 3.8 Live and 3.8 Extended Thinking (the step above saved Extended Thinking as the
+        // choice): move to it once; the 3.8 two stay in the list for anyone who picks them again.
+        if (!settings.getBoolean("live4Default", false)) {
+            String saved = settings.getString("liveModel", "");
+            SharedPreferences.Editor edit = settings.edit().putBoolean("live4Default", true);
+            if (saved.isEmpty() || GeminiProtocol.EXTENDED.equals(saved) || GeminiProtocol.LIVE.equals(saved)) edit.putString("liveModel", GeminiProtocol.LIVE_4);
+            edit.apply();
+        }
+        // Gemini Transcribe Live 1 (2026-12-10) is every speech-to-text's default: 음성조작, 퍼레 음성 대화 and 받아쓰기 move back to
+        // it once, whatever was picked before (준: "음성조작 퍼레 음성대화 받아쓰기 등 기본을 다 1 라이브로 하자"); any of the
+        // others can be picked again afterwards.
+        if (!settings.getBoolean("transcribeLive1", false)) {
+            settings.edit().putBoolean("transcribeLive1", true)
+                .remove(VoiceControlService.STT).remove(BuddyTalk.EAR).remove(DICTATION_ENGINE).apply();
+        }
+        // 음성조작 받아쓰기 is Gemini, the rest its backups (준, 2026-12-10: "기본을 제미나이로 하고 나머지는 백업요원으로 하자"): a
+        // recognizer chosen before becomes the first backup, once.
+        if (!settings.getBoolean("sttBackups", false)) {
+            String was = settings.getString(VoiceControlService.STT, "");
+            SharedPreferences.Editor e = settings.edit().putBoolean("sttBackups", true).remove(VoiceControlService.STT);
+            if (dev.jun.gyeot.core.VoiceControl.BACKUPS.contains(was)) e.putString(VoiceControlService.STT_FIRST, was);
+            e.apply();
+        }
         openai = new OpenAiAccount(context, secrets, settings, this::changed);
+        openaiApi = new OpenAiAccount(context, secrets, settings, this::changed, true);
+        // A ChatGPT connection made with an API key before ChatGPT and OpenAI API were two AIs: its key (and the model and levels
+        // chosen with it) goes to OpenAI API once, so ChatGPT is the plan sign-in alone. A sign-in is left as it is.
+        if (!settings.getBoolean("openaiSplit", false)) {
+            String old = openai.takeOldKey();
+            if (!old.isBlank()) openaiApi.takeOver(old, settings.getString("openaiModel", ""), settings.getString("openaiReasoning", ""));
+            settings.edit().putBoolean("openaiSplit", true).apply();
+        }
         codexImages = new CodexImageAccount(context, secrets, this::changed);
         grok = new GrokAccount(context, secrets, this::changed);
         drive = new GoogleDriveAccount(context, settings, this::changed);
@@ -191,6 +234,17 @@ final class AppStore {
         nim = new NimAccount(secrets, settings, this::changed);
         groq = new GroqAccount(secrets, settings, this::changed);
         typecast = new TypecastAccount(secrets, settings, this::changed);
+        elevenlabs = new ElevenLabsAccount(secrets, settings, this::changed);
+        elevenlabs.log = this::phoneLog;
+        liquid = new LiquidAccount(secrets, this::changed);
+        openrouter = new OpenRouterAccount(secrets, this::changed);
+        decisionLog = new DecisionLog(root, this::changed);
+        openrouterModels = new OpenRouterModels(this, root, this::changed);
+        intelligence = new DecisionIntelligence(this, context.getApplicationContext());
+        // A key saved: the sync job set and the list read now; a key removed: the job goes (the list kept: it is OpenRouter's public catalog).
+        Context app = context.getApplicationContext();
+        openrouter.afterSave = () -> { openrouterModels.schedule(app); openrouterModels.sync("키를 넣어서"); };
+        openrouter.afterRemove = () -> openrouterModels.schedule(app);
         // The files the browser's AI may attach (fetched by the app for the user): kept across restarts and updates.
         dev.jun.gyeot.core.BrowserUploads.persistWith(settings.getString("browserUploads", ""), json -> settings.edit().putString("browserUploads", json).apply(), System.currentTimeMillis());
         geminiKeys = new GeminiKeyRing(secrets);
@@ -293,14 +347,22 @@ final class AppStore {
         }
         return null;
     }
-    /** Declarations of all connectors' tools for the voice assistant, up to Mcp.TOOLS_TOTAL. */
+    /**
+     * Declarations of all connectors' tools, every one (the voice and the main chat fit them beside their own: Mcp.room). Read
+     * tools first, then those that may change data, each in its connector's order, so a request that has room for only part of
+     * them keeps the reads of every connector rather than one connector's writes.
+     */
     JSONArray connectorDeclarations() {
-        JSONArray result = new JSONArray(), list = connectors();
+        JSONArray reads = new JSONArray(), writes = new JSONArray(), list = connectors();
         for (int i = 0; i < list.length(); i++) {
             JSONArray tools = list.optJSONObject(i) == null ? null : list.optJSONObject(i).optJSONArray("tools");
-            if (tools != null) for (int t = 0; t < tools.length() && result.length() < Mcp.TOOLS_TOTAL; t++) if (tools.optJSONObject(t) != null) result.put(tools.optJSONObject(t).optJSONObject("declaration"));
+            if (tools != null) for (int t = 0; t < tools.length(); t++) {
+                JSONObject tool = tools.optJSONObject(t);
+                if (tool != null && tool.optJSONObject("declaration") != null) (Mcp.readOnlyTarget(tool) ? reads : writes).put(tool.optJSONObject("declaration"));
+            }
         }
-        return result;
+        for (int i = 0; i < writes.length(); i++) reads.put(writes.opt(i));
+        return reads;
     }
     /** 마이아카이브 is connected when its address is saved; the address itself stays in SecretStore. */
     boolean archiveConnected() { return secrets.has(SecretStore.ARCHIVE); }
@@ -311,7 +373,7 @@ final class AppStore {
     }
     String voice() { return settings.getString("voice", ""); }
     /**
-     * 음성 비서 엔진 (설정 → 목소리와 대화): the realtime voice the assistant's calls run on, GPT (OpenAI Realtime) or Grok
+     * 음성 비서 엔진 (설정 → 음성 대화 · 조작): the realtime voice the assistant's calls run on, GPT (OpenAI Realtime) or Grok
      * (xAI Voice Agent), or null for Gemini Live, the default. Interpretation and dictation always run on Gemini.
      */
     dev.jun.gyeot.core.RealtimeVoice.Kind assistantRealtime() { return dev.jun.gyeot.core.RealtimeVoice.Kind.of(settings.getString(ASSISTANT_ENGINE, GEMINI_ENGINE)); }
@@ -352,14 +414,29 @@ final class AppStore {
      * its own date first, so this is a few settings reads, and at most one small request per AI a day on its own thread.
      */
     void refreshModelListsIfDue() {
+        // The lists kept before 0.4.797 were cut (five, eight or six models, known names only) and their voice models thrown
+        // away: read every one again once, at once (준: "항상 모델 고르는 메뉴들을 보면 모델들이 다 누락되고 있어").
+        if (settings.getInt("modelListsVersion", 0) < MODEL_LISTS) {
+            settings.edit().putInt("modelListsVersion", MODEL_LISTS).putLong("openaiModelsAt", 0).putLong("openaiApiModelsAt", 0).putLong("geminiWorkModelsAt", 0)
+                .putLong("nimModelsAt", 0).putLong("groqModelsAt", 0).apply();
+            diagnosticsContext.getSharedPreferences("grok-work", Context.MODE_PRIVATE).edit().putLong("modelsAt", 0).apply();
+        }
         try { if (openai.connected()) openai.refreshModelsIfDue(); } catch (RuntimeException ignored) {}
+        try { if (openaiApi.connected()) openaiApi.refreshModelsIfDue(); } catch (RuntimeException ignored) {}
         try { if (claude.connected()) claude.models(); } catch (RuntimeException ignored) {}
         try { gemini.refreshModelsIfDue(); } catch (RuntimeException ignored) {}
         try { grok.refreshModelsIfDue(); } catch (RuntimeException ignored) {}
         try { nim.refreshModelsIfDue(); } catch (RuntimeException ignored) {}
         try { antigravity.refreshModelsIfDue(); } catch (RuntimeException ignored) {}
+        try { groq.refreshModelsIfDue(); } catch (RuntimeException ignored) {}
     }
-    String liveThinkingLevel() { return GeminiProtocol.thinkingLevel(settings.getString("liveThinkingLevel", "MEDIUM")); }
+    /** The model lists' shape: read again once when it changes (refreshModelListsIfDue). */
+    static final int MODEL_LISTS = 2;
+    /** The saved Live thinking level: LOW · MEDIUM · HIGH, or MINIMAL (Gemini 4 Live's fast mode; Extended Thinking reads it as LOW). */
+    String liveThinkingLevel() {
+        String saved = settings.getString("liveThinkingLevel", "MEDIUM");
+        return GeminiProtocol.MINIMAL.equalsIgnoreCase(saved) ? GeminiProtocol.MINIMAL : GeminiProtocol.thinkingLevel(saved);
+    }
     /** 내비게이션 → 자주 가는 곳 (core/SavedPlaces): the words for places and where they are. */
     java.util.List<dev.jun.gyeot.core.SavedPlaces.Saved> savedPlaces() { return dev.jun.gyeot.core.SavedPlaces.load(settings.getString("savedPlaces", "[]")); }
     void savedPlaces(java.util.List<dev.jun.gyeot.core.SavedPlaces.Saved> places) { settings.edit().putString("savedPlaces", dev.jun.gyeot.core.SavedPlaces.save(places)).apply(); changed(); }
@@ -398,10 +475,66 @@ final class AppStore {
     void clearExhausted(String model) { if (settings.contains("exhaustedAt:" + model)) { settings.edit().remove("exhaustedAt:" + model).apply(); changed(); } }
     /** "GPT 음성" (its newest voices on GPT-Live, the others realtime), "Grok 실시간 음성": the voice assistant on that engine. */
     static String realtimeLabel(dev.jun.gyeot.core.RealtimeVoice.Kind kind) { return kind == dev.jun.gyeot.core.RealtimeVoice.Kind.GPT ? "GPT 음성" : kind.label + " 실시간 음성"; }
+    /**
+     * GPT 실시간 음성's model (gpt-realtime-2.1, or the cheaper -mini: core/OpenAiVoice) and what it connects with: the ChatGPT
+     * plan's Codex sign-in (the default, as before) or an OpenAI API key 준 picked (준: "이런걸 해당기능에서 선택할 수는 없어?", "Api").
+     * On the key the newest voices (GPT-Live) are not offered: they open on the Codex sign-in only.
+     */
+    static final String GPT_REALTIME_MODEL = "gptRealtimeModel", GPT_VOICE_LINK = "gptVoiceLink",
+        INTERPRETER_ENGINE = "interpreterEngine", INTERPRETER_MODEL = "interpreterModel", DICTATION_ENGINE = "dictationEngine";
+    String gptRealtimeModel() { return dev.jun.gyeot.core.OpenAiVoice.realtimeModel(settings.getString(GPT_REALTIME_MODEL, "")); }
+    boolean gptVoiceOnApi() { return dev.jun.gyeot.core.OpenAiVoice.LINK_API.equals(dev.jun.gyeot.core.OpenAiVoice.link(settings.getString(GPT_VOICE_LINK, ""))); }
+    /** The model a realtime voice connects to: GPT's chosen one, Grok's own. */
+    String realtimeModel(dev.jun.gyeot.core.RealtimeVoice.Kind kind) { return kind == dev.jun.gyeot.core.RealtimeVoice.Kind.GPT ? gptRealtimeModel() : grokVoiceModel(); }
+    String realtimeUrl(dev.jun.gyeot.core.RealtimeVoice.Kind kind) { return kind == dev.jun.gyeot.core.RealtimeVoice.Kind.GPT ? dev.jun.gyeot.core.OpenAiVoice.realtimeUrl(gptRealtimeModel()) : kind.url(grokVoiceModel()); }
+    /** Grok's voice model (one xAI's list offered: 음성 대화 · 조작 → 음성 모델), else grok-voice-latest. */
+    static final String GROK_VOICE_MODEL = "grokVoiceModel";
+    String grokVoiceModel() {
+        String saved = settings.getString(GROK_VOICE_MODEL, "");
+        return saved.matches("grok-[a-z0-9.-]{1,80}") ? saved : dev.jun.gyeot.core.RealtimeVoice.Kind.GROK.model;
+    }
+    /** Whether GPT-Live (the newest GPT voices) can open: the Codex sign-in, and the GPT voice not set to an API key. */
+    boolean gptLiveOpens() { return codexImages.connected() && !gptVoiceOnApi(); }
+    /** The interpreter's engine: Gemini Live Translate (the default) or GPT Realtime Translate on an OpenAI key (core/OpenAiVoice). */
+    String interpreterEngine() { return dev.jun.gyeot.core.OpenAiVoice.engine(settings.getString(INTERPRETER_ENGINE, "")); }
+    /** The Gemini Live Translate model chosen by the user (4 Live Translate by default, or 3.5 Live Translate). */
+    String interpreterGeminiModel() {
+        String saved = settings.getString(INTERPRETER_MODEL, "");
+        return GeminiProtocol.TRANSLATE_35.equals(saved) ? GeminiProtocol.TRANSLATE_35 : GeminiProtocol.translateModel();
+    }
+    /** The interpreter model shown on the main screen (respects both engine and chosen Gemini version). */
+    String interpreterDisplayModel() {
+        return dev.jun.gyeot.core.OpenAiVoice.ENGINE_GPT.equals(interpreterEngine())
+            ? dev.jun.gyeot.core.OpenAiVoice.TRANSLATE_MODEL : interpreterGeminiModel();
+    }
+    /** The dictation engine chosen on the main screen (Gemini Transcribe Live by default, or Whisper / Scribe / GPT Transcribe). */
+    String dictationEngine() {
+        String saved = settings.getString(DICTATION_ENGINE, dev.jun.gyeot.core.VoiceControl.STT_GEMINI);
+        if (dev.jun.gyeot.core.VoiceControl.STT_WHISPER.equals(saved)
+            || dev.jun.gyeot.core.VoiceControl.STT_SCRIBE.equals(saved)
+            || dev.jun.gyeot.core.VoiceControl.STT_GPT.equals(saved)) return saved;
+        return dev.jun.gyeot.core.VoiceControl.STT_GEMINI;
+    }
+    /** Model identifier for the chosen main-screen dictation engine (used by modelLabel and latency logs). */
+    String dictationModelId() {
+        return switch (dictationEngine()) {
+            case dev.jun.gyeot.core.VoiceControl.STT_WHISPER -> "groq-whisper";
+            case dev.jun.gyeot.core.VoiceControl.STT_SCRIBE -> "elevenlabs-scribe";
+            case dev.jun.gyeot.core.VoiceControl.STT_GPT -> dev.jun.gyeot.core.OpenAiVoice.TRANSCRIBE_MODEL;
+            default -> GeminiProtocol.transcribeModel();
+        };
+    }
     static String modelLabel(String model) {
-        if (GeminiProtocol.TRANSLATE.equals(model)) return "Gemini 3.5 Live Translate";
-        if (GeminiProtocol.TRANSCRIBE.equals(model)) return "Gemini 3.5 Transcribe Live";
+        if (GeminiProtocol.TRANSLATE.equals(model)) return "Gemini 4 Live Translate";
+        if (GeminiProtocol.TRANSLATE_35.equals(model)) return "Gemini 3.5 Live Translate";
+        if (GeminiProtocol.TRANSCRIBE.equals(model)) return "Gemini Transcribe Live 1";
+        if (GeminiProtocol.TRANSCRIBE_35.equals(model)) return "Gemini 3.5 Transcribe Live";
+        if ("groq-whisper".equals(model)) return "Groq Whisper Large v3";
+        if ("elevenlabs-scribe".equals(model)) return "ElevenLabs Scribe v3";
+        if (dev.jun.gyeot.core.OpenAiVoice.TRANSCRIBE_MODEL.equals(model)) return "GPT Transcribe";
         if (dev.jun.gyeot.core.RealtimeVoice.LIVE_MODEL.equals(model)) return "GPT 최신 음성 (GPT-Live)";
+        if (dev.jun.gyeot.core.OpenAiVoice.REALTIME_MINI.equals(model)) return "GPT 음성 · Realtime 2.1 mini";
+        if (dev.jun.gyeot.core.OpenAiVoice.TRANSLATE_MODEL.equals(model)) return "GPT Realtime Translate";
         for (String[] offered : GeminiProtocol.LIVE_MODELS) if (offered[0].equals(model)) return offered[1].replaceAll("\\s*\\(.*\\)$", "");
         // A realtime voice assistant's model (never a Live model id: GeminiProtocol.liveModel would take it for the default).
         for (dev.jun.gyeot.core.RealtimeVoice.Kind kind : dev.jun.gyeot.core.RealtimeVoice.Kind.values()) if (kind.model.equals(model)) return realtimeLabel(kind);
@@ -468,29 +601,25 @@ final class AppStore {
     String analystChoice() { return settings.contains("analyst") ? WorkBook.engine(settings.getString("analyst", "chatgpt")) : analyst(); }
     /** That engine is connected for 작업창 and analysis. */
     boolean ready(String engine) {
-        return WorkBook.CLAUDE.equals(engine) ? claude.connected() : WorkBook.GEMINI.equals(engine) ? gemini.connected() : WorkBook.GROK.equals(engine) ? grok.connected() : WorkBook.NIM.equals(engine) ? nim.connected() : WorkBook.ANTIGRAVITY.equals(engine) ? antigravity.connected() : WorkBook.GROQ.equals(engine) ? groq.connected() : WorkBook.CHATGPT.equals(engine) && openai.connected();
+        return WorkBook.CLAUDE.equals(engine) ? claude.connected() : WorkBook.GEMINI.equals(engine) ? gemini.connected() : WorkBook.GROK.equals(engine) ? grok.connected() : WorkBook.NIM.equals(engine) ? nim.connected() : WorkBook.ANTIGRAVITY.equals(engine) ? antigravity.connected() : WorkBook.GROQ.equals(engine) ? groq.connected() : WorkBook.OPENAI.equals(engine) ? openaiApi.connected() : WorkBook.CHATGPT.equals(engine) && openai.connected();
     }
     /** Web search for that engine: on unless turned off, or refused by its connection during this run. */
     boolean webSearch(String engine) {
         if (WorkBook.NIM.equals(engine) || WorkBook.ANTIGRAVITY.equals(engine) || WorkBook.GROQ.equals(engine)) return false;
-        boolean refused = WorkBook.CLAUDE.equals(engine) ? claudeSearchRefused : WorkBook.GEMINI.equals(engine) ? geminiSearchRefused : WorkBook.GROK.equals(engine) ? grokSearchRefused : chatgptSearchRefused;
+        boolean refused = WorkBook.CLAUDE.equals(engine) ? claudeSearchRefused : WorkBook.GEMINI.equals(engine) ? geminiSearchRefused : WorkBook.GROK.equals(engine) ? grokSearchRefused : WorkBook.OPENAI.equals(engine) ? openaiSearchRefused : chatgptSearchRefused;
         return settings.getBoolean("chatgptSearch", true) && !refused;
     }
-    volatile boolean claudeSearchRefused, geminiSearchRefused, grokSearchRefused;
+    volatile boolean claudeSearchRefused, geminiSearchRefused, grokSearchRefused, openaiSearchRefused;
     /** 작업창 runs code in ChatGPT's, Claude's or Gemini's sandbox; ChatGPT's and Claude's files are saved to Downloads. */
     boolean workCode() { return settings.getBoolean("workCode", true); }
     final java.util.Map<String, JSONArray> workAgents = new java.util.concurrent.ConcurrentHashMap<>();
     final java.util.Map<String, JSONArray> workSwitches = new java.util.concurrent.ConcurrentHashMap<>();
-    boolean teamEnabled() { return settings.getBoolean("workTeamEnabled", false); }
-    boolean teamFallback() { return settings.getBoolean("workTeamFallback", false); }
-    boolean teamAutomatic() { return settings.getBoolean("workTeamAutomatic", false); }
-    int teamParallel() { return dev.jun.gyeot.core.TeamPlan.parallel(settings.getInt("workTeamParallel", 4)); }
+    /** Each room's team members from its earlier turns (TeamTools.export), so a tag goes on with what it read; this process only. */
+    final java.util.Map<String, JSONArray> teamMembers = new java.util.concurrent.ConcurrentHashMap<>();
+    /** The team list from before the team was rebuilt (core/TeamCrew): read once, to seat its models on roles (TeamSeats.migrate). */
     JSONArray teamProfiles() {
         try { return dev.jun.gyeot.core.TeamPlan.profiles(new JSONArray(settings.getString("workTeamProfiles", "[]"))); }
         catch (Exception e) { return new JSONArray(); }
-    }
-    void teamProfiles(JSONArray profiles) {
-        settings.edit().putString("workTeamProfiles", dev.jun.gyeot.core.TeamPlan.profiles(profiles).toString()).apply(); changed();
     }
 
     /** 작업창 lets ChatGPT draw and edit pictures with OpenAI's image generation tool (only when asked). */
@@ -558,17 +687,18 @@ final class AppStore {
     /** Gemini always operates the phone (the voice and the hands); GPT, when it is the brain, only plans and writes. */
     String phoneProvider() { return PhoneTools.GEMINI; }
     /**
-     * Gemini Decision runs voice phone tasks of several steps: off until the user turns it on in
-     * 설정 → 폰 조작, and only with a Gemini API key, which it uses.
+     * A Decisions model picks the phone steps of work with no voice (퍼레's and 음성조작's phone jobs, a macro's repair): 폰 조작
+     * 디시전 (설정 → 음성 대화·조작, core/DecisionChoice) as it comes out with the keys there. A talk reads it with its voice
+     * (Decisions.resolve) when its phone_task runs.
      */
-    boolean phoneDecisions() { return settings.getBoolean("phoneDecisions", false) && secrets.has(SecretStore.GEMINI); }
+    boolean phoneDecisions() { return Decisions.resolveQuiet(this).on(); }
     /**
      * Gemini Decision picks the AI browser's clicks, scrolls and backs before its selected AI:
      * off until the user turns it on in the browser's model sheet, and only with a Gemini API key, which it uses.
      */
     /** 유튜브 대본을 Gemini 홈페이지에서 받아 오기: on unless the user turned it off (YouTubeGeminiWeb). */
     boolean youtubeGeminiWeb() { return settings.getBoolean("youtubeGeminiWeb", true); }
-    boolean browserDecisions() { return settings.getBoolean("browserDecisions", false) && secrets.has(SecretStore.GEMINI); }
+    boolean browserDecisions() { return settings.getBoolean("browserDecisions", false); }
     String persona() { return settings.getString("persona", ""); }
     /** 한마디 루틴 (설정 → 한마디 루틴), in the order they were made. */
     JSONArray routines() { return dev.jun.gyeot.core.Routines.parse(settings.getString("routines", "")); }
@@ -577,15 +707,16 @@ final class AppStore {
     String assistantName() { return AssistantProfile.readName(diagnosticsContext); }
     /** The settings a live call is shaped by (voice, its style, persona, interpreter language), to tell when a call is behind them. */
     String sessionSettings() {
-        if (GeminiProtocol.INTERPRETER.equals(voiceMode)) return interpreterConfig().fingerprint();
+        if (GeminiProtocol.INTERPRETER.equals(voiceMode)) return interpreterConfig().fingerprint() + "\u0000" + interpreterEngine() + "\u0000" + interpreterGeminiModel();
+        if (GeminiProtocol.DICTATION.equals(voiceMode)) return dictationEngine();
         dev.jun.gyeot.core.RealtimeVoice.Kind realtime = assistantRealtime();
-        return brain() + "\u0000" + liveModel() + "\u0000" + liveThinkingLevel() + "\u0000" + voice() + "\u0000" + voiceStyle(styleVoice()) + "\u0000" + persona() + "\u0000" + settings.getString("routines", "") + "\u0000" + phoneDecisions()
+        return brain() + "\u0000" + liveModel() + "\u0000" + liveThinkingLevel() + "\u0000" + voice() + "\u0000" + voiceStyle(styleVoice()) + "\u0000" + persona() + "\u0000" + settings.getString("routines", "")
             + "\u0000" + assistantEngine() + "\u0000" + (realtime == null ? "" : pickedVoice(realtime));
     }
     /** sessionSettings() as the current call was connected with; set by the voice service. */
     volatile String appliedSettings = "";
-    /** A call is on and was connected before the latest change to its voice, style, persona or language. */
-    boolean settingsBehind() { return voiceActive && !GeminiProtocol.DICTATION.equals(voiceMode) && !sessionSettings().equals(appliedSettings); }
+    /** A call is on and was connected before the latest change to its model, voice, style, persona or language. */
+    boolean settingsBehind() { return voiceActive && !sessionSettings().equals(appliedSettings); }
     /** Opening the app from its icon or by Bixby ("들퍼레 열어 줘") starts the voice assistant at once; off by default. */
     boolean voiceOnOpen() { return settings.getBoolean("voiceOnOpen", false); }
     /** Make quiet speech easier to catch (sensitive microphone and voice detection); on by default. */
@@ -628,7 +759,9 @@ final class AppStore {
         options.clock = GeminiProtocol.clock(ZonedDateTime.now()); options.inputTranscription = inputTranscription; options.chatgpt = !analyst().isEmpty(); options.chatgptSearch = webSearch(analyst()); options.analyst = analystName(); options.think = thinkWanted(); options.brain = brainName(); options.thinkAsync = !thinkAsyncRefused; options.quickAnswer = !quickAnswerRefused;
         options.searchDelegate = searchWanted() && !options.search;
         options.browserDelegate = !BrowserModels.LIVE.equals(BrowserModels.brain(this));
-        options.phoneProvider = phoneProvider(); options.phoneDecisions = phoneDecisions();
+        // phone_task is always offered: plain commands are done at once on the phone (TalkHands), steps go to the 폰 조작 디시전
+        // chosen for this voice (Decisions, read when the task runs, so a change needs no new connection).
+        options.phoneProvider = phoneProvider(); options.phoneDecisions = true;
         options.screenView = screenView();
         options.archive = archiveConnected(); options.connectorTools = connectorDeclarations();
         options.memory = memoryOn(); options.memoryPhone = phoneControl(); options.memoryNotes = memoryOn() ? dev.jun.gyeot.core.Memory.prompt(memories(), phoneControl()) : "";
@@ -870,9 +1003,12 @@ final class AppStore {
     /** The last phone-control steps (calls, results, nudges), in memory only, so a failure can be read in settings. */
     final dev.jun.gyeot.core.PhoneLogBook phoneLogs = new dev.jun.gyeot.core.PhoneLogBook();
     synchronized void phoneLog(String line) {
-        phoneLogs.add(java.time.LocalTime.now().withNano(0) + " " + (line.length() > 160 ? line.substring(0, 160) + "…" : line));
+        // HH:mm:ss always: LocalTime's own text drops ":00" ("21:42 · …" in 준's 21:42:00 log).
+        phoneLogs.add(java.time.LocalTime.now().format(LOG_TIME) + " " + (line.length() > 160 ? line.substring(0, 160) + "…" : line));
     }
+    private static final java.time.format.DateTimeFormatter LOG_TIME = java.time.format.DateTimeFormatter.ofPattern("HH:mm:ss");
     synchronized String phoneLogText() { return phoneLogs.text(); }
+    synchronized String recentPhoneLogText() { return phoneLogs.recentText(); }
     synchronized void clearPhoneLog() {
         phoneLogs.clear("manual:" + java.util.UUID.randomUUID(),phoneLogs.snapshot(),android.os.SystemClock.elapsedRealtime());
     }
@@ -1075,7 +1211,7 @@ final class AppStore {
             : WorkBook.NIM.equals(engine) ? secrets.get(SecretStore.NIM)
             : WorkBook.ANTIGRAVITY.equals(engine) ? (antigravity.connected() ? "antigravity-cli-signed-in" : "")
             : WorkBook.GROQ.equals(engine) ? secrets.get(SecretStore.GROQ)
-            : WorkBook.GROK.equals(engine) ? secrets.get(SecretStore.GROK) : secrets.get(SecretStore.OPENAI);
+            : WorkBook.GROK.equals(engine) ? secrets.get(SecretStore.GROK) : WorkBook.OPENAI.equals(engine) ? secrets.get(SecretStore.OPENAI_API) : secrets.get(SecretStore.OPENAI);
     }
     /**
      * The connection behind engine for the usage ledger: 16 hex characters of a SHA-256 over the account or key without its
@@ -1106,13 +1242,13 @@ final class AppStore {
             : WorkBook.NIM.equals(engine) ? secrets.stamp(SecretStore.NIM)
             : WorkBook.ANTIGRAVITY.equals(engine) ? "agy:" + antigravity.connected()
             : WorkBook.GROQ.equals(engine) ? secrets.stamp(SecretStore.GROQ)
-            : WorkBook.GROK.equals(engine) ? secrets.stamp(SecretStore.GROK) : secrets.stamp(SecretStore.OPENAI);
+            : WorkBook.GROK.equals(engine) ? secrets.stamp(SecretStore.GROK) : WorkBook.OPENAI.equals(engine) ? secrets.stamp(SecretStore.OPENAI_API) : secrets.stamp(SecretStore.OPENAI);
     }
     /** How engine's requests are paid: a subscription sign-in (ChatGPT plan, Grok) or an API key. */
     String usageRoute(String engine) {
         return switch (WorkBook.engine(engine)) {
             case WorkBook.GROK, WorkBook.ANTIGRAVITY -> UsageLedger.PLAN;
-            case WorkBook.GEMINI, WorkBook.CLAUDE, WorkBook.NIM, WorkBook.GROQ -> UsageLedger.KEY;
+            case WorkBook.GEMINI, WorkBook.CLAUDE, WorkBook.NIM, WorkBook.GROQ, WorkBook.OPENAI -> UsageLedger.KEY;
             default -> openai.usesPlan() ? UsageLedger.PLAN : UsageLedger.KEY;
         };
     }

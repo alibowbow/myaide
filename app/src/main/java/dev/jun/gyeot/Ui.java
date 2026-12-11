@@ -536,6 +536,11 @@ final class Ui {
         LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(-1, -2); p.bottomMargin = dp(10); sheet.body.addView(field, p);
         sheet.primary.setText(action);
         sheet.primary.setOnClickListener(v -> save.accept(sheet, field));
+        // Phone control never types or presses in a key's sheet while it is shown (SelfGuard).
+        field.addOnAttachStateChangeListener(new View.OnAttachStateChangeListener() {
+            @Override public void onViewAttachedToWindow(View v) { SelfGuard.hold(sheet); }
+            @Override public void onViewDetachedFromWindow(View v) { SelfGuard.release(sheet); }
+        });
         return sheet;
     }
     /** A choice as one row of a group: its name, the current value quiet at the end and a chevron; a tap opens the choices. */
@@ -607,14 +612,17 @@ final class Ui {
     }
 
     /** Image controls edit the next chat message's mode; the chat composer is the only prompt editor. */
-    Sheet imageOptions(String aspect, boolean edit, java.util.function.BiConsumer<String, Boolean> apply) {
-        Sheet sheet = selectionSheet("이미지 옵션", "그릴 내용은 대화 입력창에 적어 주세요");
+    interface ImageChoice { void apply(String aspect, boolean edit, boolean antigravity); }
+    Sheet imageOptions(String aspect, boolean edit, boolean antigravity, ImageChoice apply) {
+        Sheet sheet = selectionSheet("이미지 옵션", "Antigravity는 계정에 제공되는 Nano Banana 모델을 사용해요");
+        boolean[] useAgy = {antigravity};
+        sheet.body.addView(switcher(new String[]{"GPT 이미지", "Antigravity"}, antigravity ? 1 : 0, i -> useAgy[0] = i == 1));
         RatioPicker ratios = new RatioPicker(context, this, aspect, null); sheet.body.addView(ratios);
         boolean[] editing = {edit};
         View editingSwitch = toggle("기존 이미지로 편집하기", edit, value -> editing[0] = value); editingSwitch.setPadding(dp(2), dp(18), dp(2), dp(8)); sheet.body.addView(editingSwitch);
         TextView note = label("옵션을 적용한 뒤 대화창에서 내용을 적고 보내세요.", 12, MUTED); note.setPadding(dp(2), dp(8), dp(2), 0); sheet.body.addView(note);
         sheet.primary.setText("대화창에 적용");
-        sheet.primary.setOnClickListener(v -> { String selected = ratios.aspect(); sheet.dismiss(); apply.accept(selected, editing[0]); });
+        sheet.primary.setOnClickListener(v -> { String selected = ratios.aspect(); sheet.dismiss(); apply.apply(selected, editing[0], useAgy[0]); });
         return sheet;
     }
 
@@ -910,6 +918,11 @@ final class Ui {
         }
         /** Closed without a pick (outside, back, ✕): the sheet's OnCancelListener. */
         Menu onCancel(Runnable act) { sheet.setOnCancelListener(d -> act.run()); return this; }
+        /** A small name over a group of rows (음성 모델's "API" and "구독"): not a row, nothing to press. */
+        Menu section(String name) {
+            TextView label = text(name, 12, 600, MUTED); label.setSingleLine(true); label.setPadding(dp(16), dp(8), dp(16), dp(2));
+            label.setAccessibilityHeading(true); rows.addView(label, new LinearLayout.LayoutParams(-1, -2)); return this;
+        }
         /** A thin line between groups of rows (e.g. before 지우기). */
         Menu line() {
             View line = new View(context); line.setBackgroundColor(SEPARATOR);

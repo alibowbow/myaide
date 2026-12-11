@@ -283,6 +283,7 @@ public final class GeminiQuota {
     }
     /** A model's name as people say it. */
     public static String label(String model) {
+        if ("gemini-transcribe-1".equals(model)) return "Gemini Transcribe 1";
         if ("gemini-3.5-transcribe".equals(model)) return "Gemini 3.5 Transcribe";
         if (model != null && (model.contains("/") || model.startsWith("whisper-"))) return "Groq " + model.replaceFirst("^[^/]+/", "");
         String named = GeminiThink.label(model);

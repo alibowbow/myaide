@@ -75,14 +75,16 @@ public final class MainActivity extends Activity {
     static final String START_VOICE = "startVoice";
     /** Words for 퍼레 from the home screen's search (HomeActivity's "퍼레에게 묻기"): put in 메인 대화's message box, never sent. */
     static final String ASK = "gyeot.ask";
-    private static final String[] HOME_MODE_NAMES = {"음성 비서 ▾", "통역", "받아쓰기", "녹음"}, MODE_IDS = {ASSISTANT, INTERPRETER, DICTATION};
+    private static final String[] HOME_MODE_NAMES = {"음성 비서 ▾", "통역 ▾", "받아쓰기 ▾", "녹음"}, MODE_IDS = {ASSISTANT, INTERPRETER, DICTATION};
     /** GeminiProtocol.VOICES as the picker shows them: Google's one-word characteristic of each, in Korean. */
-    private static final String[] VOICE_LABELS = {"기본 (모델 선택)", "Aoede · 산뜻한 여성", "Leda · 젊고 밝은 여성", "Zephyr · 밝은 여성", "Kore · 단단한 여성", "Sulafat · 따뜻한 여성", "Achernar · 부드러운 여성", "Vindemiatrix · 다정한 여성", "Despina · 매끄러운 여성", "Callirrhoe · 느긋한 여성", "Autonoe · 밝은 여성", "Erinome · 맑은 여성", "Laomedeia · 경쾌한 여성", "Gacrux · 성숙한 여성", "Pulcherrima · 당찬 여성", "Puck · 경쾌한 남성", "Charon · 또렷한 남성", "Fenrir · 들뜬 남성", "Orus · 단단한 남성", "Enceladus · 숨결 섞인 남성", "Iapetus · 맑은 남성", "Umbriel · 느긋한 남성", "Algieba · 매끄러운 남성", "Algenib · 걸걸한 남성", "Rasalgethi · 또렷한 남성", "Alnilam · 단단한 남성", "Schedar · 차분한 남성", "Achird · 친근한 남성", "Zubenelgenubi · 편한 남성", "Sadachbia · 활기찬 남성", "Sadaltager · 박식한 남성"};
     private static final int[] AUTO_STOP = {0, 5, 10, 20, 30};
     private static final DateTimeFormatter WHEN = DateTimeFormatter.ofPattern("M월 d일 HH:mm", Locale.KOREAN);
+    private static final DateTimeFormatter WORK_DAY = DateTimeFormatter.ofPattern("yyyy년 M월 d일 EEEE", Locale.KOREAN);
+    private static final DateTimeFormatter WORK_TIME = DateTimeFormatter.ofPattern("a h:mm", Locale.KOREAN);
+    private View.OnLayoutChangeListener workBottomPin;
     private AppStore store;
-    private LinearLayout grokBox, nimBox;
-    private String lastGrok = "", lastNim = "";
+    private LinearLayout grokBox, nimBox, openAiApiBox;
+    private String lastGrok = "", lastNim = "", lastOpenAiApi = "";
     /** 설정 → 사용량 · 남은 한도 while it shows, and what it last drew (UsageUi.fingerprint). */
     private LinearLayout usageBox; private String lastUsage = "";
     /** 설정 → 타입캐스트's month row (UsageUi.typecast) and 설정's 타입캐스트 row, drawn again when Typecast answers or a minute passes. */
@@ -110,6 +112,11 @@ public final class MainActivity extends Activity {
     private String settingsPage = "";
     /** 설정 home's search: what is typed (kept while a result is open, not across a restart) and the columns showResults() swaps. */
     private String settingsQuery = "";
+    /**
+     * A searched setting to bring into view once its page is drawn (준: "그걸 찾을 수가 없네 설정할수가 없다": 내 목소리만 듣기
+     * sits at the foot of 음성조작 모드, below the fold): its name, then its path's last part; "" opens the page where it was.
+     */
+    private String settingsJump = "";
     private LinearLayout settingsResults, settingsSections;
     /** Set when the app is left (onStop); onStart then draws settings again, so a grant made in Android's settings shows at once. */
     private boolean settingsLeft;
@@ -126,6 +133,7 @@ public final class MainActivity extends Activity {
     private LinearLayout workTeamView, workLeadView;
     private String teamDrawn = "", leadDrawn = "";
     /** 작업창's composer, docked over the page; it lives across redraws, so typed text survives a streaming answer. */
+    private boolean composerAgyImage;
     private String composerImageAspect = ""; private boolean composerImageEdit;
     private boolean composerVideo; private String composerVideoSource = "";
     private int galleryMedia; private long workGalleryDrawn = -1;
@@ -233,7 +241,7 @@ public final class MainActivity extends Activity {
         super.onCreate(state); store = ((GyeotApp) getApplication()).store(); ui = new Ui(this);
         sessionMode = Math.max(0, Math.min(Sessions.MODES.length - 1, store.settings.getInt("sessionMode", 0)));
         galleryView = Math.max(0, Math.min(Gallery.VIEWS.length - 1, store.settings.getInt("galleryView", 0)));
-        if (state != null) { recordingPage = state.getBoolean("recordingPage", false); mode = state.getString("mode", mode); query = state.getString("query", ""); tab = state.getInt("tab"); recordsView = state.getInt("records"); settingsPage = state.getString("page", ""); workId = state.getString("work", ""); composerImageAspect = state.getString("imageAspect", ""); composerImageEdit = state.getBoolean("imageEdit", false); }
+        if (state != null) { recordingPage = state.getBoolean("recordingPage", false); mode = state.getString("mode", mode); query = state.getString("query", ""); tab = state.getInt("tab"); recordsView = state.getInt("records"); settingsPage = state.getString("page", ""); workId = state.getString("work", ""); composerImageAspect = state.getString("imageAspect", ""); composerImageEdit = state.getBoolean("imageEdit", false); composerAgyImage = state.getBoolean("imageAntigravity", false); }
         else if (fromSignIn(getIntent())) { tab = 2; settingsPage = signInPage(getIntent()); }
         else if (PhoneCalendar.PAGE.equals(getIntent().getStringExtra(PhoneCalendar.PAGE_EXTRA))) { tab = 2; settingsPage = PhoneCalendar.PAGE; }
         else if (settingsPageAsked(getIntent()) != null) { tab = 2; settingsPage = settingsPageAsked(getIntent()); updateNowAsked(getIntent()); }
@@ -337,8 +345,8 @@ public final class MainActivity extends Activity {
             send(AssistantService.WORK_RECOVER, "", ""); break;
         }
     }
-    @Override protected void onPause() { hostResumed=false;if(mainChat!=null)mainChat.pause(); if (composerDictation != null) composerDictation.pause(); if (videoDialog != null) videoDialog.background(); super.onPause(); }
-    @Override protected void onResume() { super.onResume();hostResumed=true;AppNavigator.inFront("main");store.refreshModelListsIfDue();SemanticIndex.catchUpIfDue(this, store);Briefing.catchUp(this, store);WorkScheduleAlarm.refresh(this, store);if(showingMainChat&&mainChat!=null)mainChat.resume(); if (videoDialog != null) videoDialog.foreground(); BrowserRuntime.prepareWhenIdle(this);
+    @Override protected void onPause() { SelfGuard.release(this); hostResumed=false;if(mainChat!=null)mainChat.pause(); if (composerDictation != null) composerDictation.pause(); if (videoDialog != null) videoDialog.background(); super.onPause(); }
+    @Override protected void onResume() { super.onResume();hostResumed=true;SelfGuard.hold(this, () -> tab == 2 && !showingMainChat && "phone".equals(settingsPage));AppNavigator.inFront("main");store.refreshModelListsIfDue();SemanticIndex.catchUpIfDue(this, store);Briefing.catchUp(this, store);WorkScheduleAlarm.refresh(this, store);if(showingMainChat&&mainChat!=null)mainChat.resume(); if (videoDialog != null) videoDialog.foreground(); BrowserRuntime.prepareWhenIdle(this);
         if(isLauncher(getIntent())&&StorageSetupActivity.maybeOffer(this))return;
         if(pendingLaunchVoice){pendingLaunchVoice=false;if(store.voiceOnOpen()&&!store.voiceActive){mode=ASSISTANT;recordingPage=false;showTab(0);startVoice();}}
     }
@@ -355,7 +363,7 @@ public final class MainActivity extends Activity {
         state.putBoolean("pendingLaunchVoice",pendingLaunchVoice);
         state.putBoolean("mainChatShown",showingMainChat);state.putInt("chatReturnTab",chatReturnTab);
         if(mainChat!=null){Bundle chat=new Bundle();mainChat.save(chat);state.putBundle("mainChatPage",chat);}else if(mainChatSaved!=null)state.putBundle("mainChatPage",mainChatSaved);
-        state.putBoolean("recordingPage", recordingPage); state.putString("mode", mode); state.putString("query", query); state.putInt("tab", tab); state.putInt("records", recordsView); state.putString("page", settingsPage); state.putString("work", workId); state.putString("imageAspect", composerImageAspect); state.putBoolean("imageEdit", composerImageEdit); state.putString("composerText", composerInput == null ? "" : composerInput.getText().toString());
+        state.putBoolean("recordingPage", recordingPage); state.putString("mode", mode); state.putString("query", query); state.putInt("tab", tab); state.putInt("records", recordsView); state.putString("page", settingsPage); state.putString("work", workId); state.putString("imageAspect", composerImageAspect); state.putBoolean("imageEdit", composerImageEdit); state.putBoolean("imageAntigravity", composerAgyImage); state.putString("composerText", composerInput == null ? "" : composerInput.getText().toString());
         state.putBoolean("videoMode", composerVideo); state.putString("videoSource", composerVideoSource); state.putInt("galleryMedia", galleryMedia);
         if (videoDialog != null && videoDialog.isShowing()) state.putBundle("videoPlayer", videoDialog.snapshot());
         super.onSaveInstanceState(state);
@@ -558,13 +566,15 @@ public final class MainActivity extends Activity {
     private void showTab(int selected) {
         // A screen that is new (another tab, another settings page, another room) arrives with a short fade; a redraw of the same one does not move.
         String cameFrom = shownPage;
+        boolean wasNearBottom = scroll != null && body != null && (body.getHeight() <= scroll.getHeight() || scroll.getScrollY() + scroll.getHeight() >= body.getHeight() - ui.dp(180));
+        clearWorkBottomPin();
         View menuFocus=navigation==null?null:navigation.rail.findFocus();
         if (composerDictation != null) { if (selected != 3) composerDictation.cancel(); else composerDictation.validateScope(); }
         if (selected == 5) { openBrowser(); return; }
         hideMainChat();
         if(hostStarted)recoverLegacyWork();
         if (!shownPage.isEmpty()) pageScroll.put(shownPage, scroll.getScrollY());
-        grokBox = null; nimBox = null; usageBox = null; typecastUsageBox = null; typecastListRow = null;
+        grokBox = null; nimBox = null; openAiApiBox = null; usageBox = null; typecastUsageBox = null; typecastListRow = null; elevenLabsBox = null; liquidBox = null; decisionsBox = null; openRouterBox = null;
         // A search box keeps its focus when the page is drawn again (searchBox looks for this tag).
         View focused = getCurrentFocus();
         searchFocus = focused != null && focused.getTag() instanceof String key && key.startsWith("search:") ? key : "";
@@ -590,7 +600,15 @@ public final class MainActivity extends Activity {
         releaseWorkSuggestions();
         layoutDock(); updateComposer();
         shownPage = tab + ":" + (tab == 3 ? workId : tab == 2 ? settingsPage : "");
-        String restoredPage = shownPage; int restoreY = pageScroll.getOrDefault(restoredPage, 0); scroll.post(() -> { if (restoredPage.equals(shownPage)) scroll.scrollTo(0, restoreY); syncBarTitle(); }); syncBarTitle(); refresh();
+        String restoredPage = shownPage; int restoreY = pageScroll.getOrDefault(restoredPage, 0); String jump = tab == 2 ? settingsJump : ""; settingsJump = "";
+        boolean stickWorkBottom = inThread && (!restoredPage.equals(cameFrom) || !pageScroll.containsKey(restoredPage) || wasNearBottom);
+        if (stickWorkBottom) {
+            scrollWorkToBottom(restoredPage);
+            scroll.post(this::syncBarTitle);
+        } else {
+            scroll.post(() -> { if (restoredPage.equals(shownPage) && !jumpTo(jump)) scroll.scrollTo(0, restoreY); syncBarTitle(); });
+        }
+        syncBarTitle(); refresh();
         if(menuFocus!=null)menuFocus.requestFocus();
         if (!cameFrom.isEmpty() && !shownPage.equals(cameFrom)) ui.arrive(body);
     }
@@ -735,7 +753,10 @@ public final class MainActivity extends Activity {
         homeGreeting.setLineSpacing(ui.dp(3), 1); add(homeGreeting, 16); homeIntro = homeGreeting;
         int selectedMode = recordingPage ? 3 : Math.max(0, java.util.Arrays.asList(MODE_IDS).indexOf(mode));
         View homeModes = ui.pills(HOME_MODE_NAMES, selectedMode, this::selectHomeMode);
-        assistantArrow((TextView) ((ViewGroup) ((ViewGroup) homeModes).getChildAt(0)).getChildAt(0));
+        ViewGroup modeStrip = (ViewGroup) ((ViewGroup) homeModes).getChildAt(0);
+        modeArrow((TextView) modeStrip.getChildAt(0), "음성 비서");
+        modeArrow((TextView) modeStrip.getChildAt(1), "통역");
+        modeArrow((TextView) modeStrip.getChildAt(2), "받아쓰기");
         // Keep the selected tab reachable on narrow phones, large text and folded screens.
         homeModes.post(() -> {
             View selected = ((ViewGroup) ((ViewGroup) homeModes).getChildAt(0)).getChildAt(selectedMode);
@@ -948,17 +969,17 @@ public final class MainActivity extends Activity {
         add(ui.listRow(R.drawable.ic_sparkle, ACCENT, "녹음 요약 모델 · 생각 깊이",
             WorkBook.author(models.engine()) + " · " + modelChip(models, models.engine()), ui.chevron(), this::pickRecordingModel), 8);
     }
-    /** Whether the touch on 음성 비서 landed on its ▾ (the voice settings) rather than its name (just the mode). */
+    /** Whether the touch on a home mode pill landed on its ▾ (model settings) rather than its name (just the mode). */
     private boolean arrowTapped;
     /**
-     * 음성 비서's ▾ as a touch area of its own: the name selects the mode, the larger ▾ a little apart from it opens the voice
-     * settings (a long press opens them too).
+     * A mode pill's ▾ as a touch area of its own: the name selects the mode, the larger ▾ a little apart from it opens that
+     * mode's model sheet (a long press opens it too).
      */
-    private void assistantArrow(TextView pill) {
+    private void modeArrow(TextView pill, String label) {
         android.graphics.drawable.Drawable arrow = getDrawable(R.drawable.ic_chevron_down); if (arrow == null) return;
         int size = ui.dp(20), gap = ui.dp(8);
         arrow = arrow.mutate(); arrow.setBounds(0, 0, size, size);
-        pill.setText("음성 비서"); pill.setCompoundDrawablesRelative(null, null, arrow, null); pill.setCompoundDrawablePadding(gap);
+        pill.setText(label); pill.setCompoundDrawablesRelative(null, null, arrow, null); pill.setCompoundDrawablePadding(gap);
         pill.setCompoundDrawableTintList(new android.content.res.ColorStateList(new int[][] {{android.R.attr.state_selected}, {}}, new int[] {Ui.BG, Ui.TEXT}));
         pill.setPaddingRelative(pill.getPaddingStart(), pill.getPaddingTop(), ui.dp(13), pill.getPaddingBottom());
         View.OnTouchListener press = Ui.press(false);
@@ -976,7 +997,10 @@ public final class MainActivity extends Activity {
         boolean unchanged = chosen.equals(mode) && (!store.voiceActive || chosen.equals(store.voiceMode));
         selectMode(chosen);
         if (unchanged) showTab(0);
-        if (ASSISTANT.equals(chosen) && settings) voiceModeSheet();
+        if (!settings) return;
+        if (ASSISTANT.equals(chosen)) voiceModeSheet();
+        else if (INTERPRETER.equals(chosen)) interpreterModeSheet();
+        else if (DICTATION.equals(chosen)) dictationModeSheet();
     }
     private void voiceModeSheet() {
         Ui.Sheet sheet = ui.selectionSheet("음성 비서", "음성 엔진 · 모델 · 생각 깊이");
@@ -984,15 +1008,83 @@ public final class MainActivity extends Activity {
         voiceModelChoices(choices, sheet);
         sheet.primary.setText("완료"); sheet.setOnDismissListener(d -> { if (tab == 0) showTab(0); }); sheet.show();
     }
-    /** 음성 비서 엔진 (AppStore.assistantRealtime): the stored value and its name, Gemini Live first, as the default. */
-    private static final String[] ENGINE_IDS = {AppStore.GEMINI_ENGINE, RealtimeVoice.Kind.GPT.name(), RealtimeVoice.Kind.GROK.name()};
-    private String[] engineLabels() {
-        String[] labels = new String[ENGINE_IDS.length];
-        for (int i = 0; i < labels.length; i++) {
-            RealtimeVoice.Kind kind = RealtimeVoice.Kind.of(ENGINE_IDS[i]);
-            labels[i] = kind == null ? "Gemini Live" : AppStore.realtimeLabel(kind) + (VoiceCredentials.usable(store, kind) ? "" : " · 로그인 필요");
+    private void interpreterModeSheet() {
+        Ui.Sheet sheet = ui.selectionSheet("통역", "통역 엔진 · 모델");
+        LinearLayout choices = ui.column(); sheet.body.addView(choices);
+        interpreterModelChoices(choices, sheet);
+        sheet.primary.setText("완료"); sheet.setOnDismissListener(d -> { if (tab == 0) showTab(0); }); sheet.show();
+    }
+    private void interpreterModelChoices(LinearLayout choices, Ui.Sheet sheet) {
+        choices.removeAllViews();
+        boolean gpt = dev.jun.gyeot.core.OpenAiVoice.ENGINE_GPT.equals(store.interpreterEngine());
+        choices.addView(ui.label("선택한 모델 · " + AppStore.modelLabel(store.interpreterDisplayModel()), 13, MUTED));
+        choices.addView(ui.sectionHeader("통역 엔진"));
+        choices.addView(voiceChoice("Gemini Live Translate (기본)", !gpt, () -> {
+            if (gpt) { store.settings.edit().putString(AppStore.INTERPRETER_ENGINE, dev.jun.gyeot.core.OpenAiVoice.ENGINE_GEMINI).apply(); store.changed(); }
+            interpreterModelChoices(choices, sheet);
+        }), new LinearLayout.LayoutParams(-1, -2));
+        choices.addView(voiceChoice("GPT Realtime Translate" + (OpenAiVoices.usable(store) ? "" : " · OpenAI API 키 필요"), gpt, () -> {
+            if (!gpt) { store.settings.edit().putString(AppStore.INTERPRETER_ENGINE, dev.jun.gyeot.core.OpenAiVoice.ENGINE_GPT).apply(); store.changed(); }
+            if (!OpenAiVoices.usable(store)) { sheet.dismiss(); OpenAiApiUi.keySheet(this, ui, store); return; }
+            interpreterModelChoices(choices, sheet);
+        }), new LinearLayout.LayoutParams(-1, -2));
+        if (!gpt) {
+            choices.addView(ui.sectionHeader("Gemini 통역 모델"));
+            String picked = store.interpreterGeminiModel();
+            String[][] models = {{GeminiProtocol.TRANSLATE, "Gemini 4 Live Translate (기본)"}, {GeminiProtocol.TRANSLATE_35, "Gemini 3.5 Live Translate"}};
+            for (String[] m : models) {
+                choices.addView(voiceChoice(m[1], m[0].equals(picked), () -> {
+                    if (!m[0].equals(store.interpreterGeminiModel())) {
+                        store.settings.edit().putString(AppStore.INTERPRETER_MODEL, m[0]).apply(); store.changed();
+                    }
+                    interpreterModelChoices(choices, sheet);
+                }), new LinearLayout.LayoutParams(-1, -2));
+            }
+            choices.addView(ui.label("통역 중 모델을 바꾸면 완료 후 ‘지금 적용’을 눌러 주세요.", 12, MUTED));
+        } else {
+            choices.addView(ui.label("OpenAI API 키로 GPT Realtime Translate가 통역해요(13개 언어 지원 · 태국어·아랍어는 Gemini로 전환). 통역 중 바꾸면 완료 후 ‘지금 적용’을 눌러 주세요.", 12, MUTED));
         }
-        return labels;
+    }
+    private void dictationModeSheet() {
+        Ui.Sheet sheet = ui.selectionSheet("받아쓰기", "받아쓰기 모델");
+        LinearLayout choices = ui.column(); sheet.body.addView(choices);
+        dictationModelChoices(choices, sheet);
+        sheet.primary.setText("완료"); sheet.setOnDismissListener(d -> { if (tab == 0) showTab(0); }); sheet.show();
+    }
+    private void dictationModelChoices(LinearLayout choices, Ui.Sheet sheet) {
+        choices.removeAllViews();
+        String picked = store.dictationEngine();
+        choices.addView(ui.label("선택한 모델 · " + AppStore.modelLabel(store.dictationModelId()), 13, MUTED));
+        choices.addView(ui.sectionHeader("받아쓰기 모델"));
+        String[][] models = {
+            {dev.jun.gyeot.core.VoiceControl.STT_GEMINI, "Gemini Transcribe Live 1 (기본 · 실시간)"},
+            {dev.jun.gyeot.core.VoiceControl.STT_SCRIBE, "ElevenLabs Scribe v3" + (store.elevenlabs.connected() ? "" : " · API 키 필요")},
+            {dev.jun.gyeot.core.VoiceControl.STT_WHISPER, "Groq Whisper Large v3" + (store.groq.connected() ? "" : " · API 키 필요")},
+            {dev.jun.gyeot.core.VoiceControl.STT_GPT, "GPT Transcribe" + (OpenAiVoices.usable(store) ? "" : " · OpenAI API 키 필요")}
+        };
+        for (String[] m : models) {
+            choices.addView(voiceChoice(m[1], m[0].equals(picked), () -> {
+                if (!m[0].equals(store.dictationEngine())) {
+                    store.settings.edit().putString(AppStore.DICTATION_ENGINE, m[0]).apply(); store.changed();
+                }
+                dictationModelChoices(choices, sheet);
+            }), new LinearLayout.LayoutParams(-1, -2));
+        }
+        boolean missingKey = (dev.jun.gyeot.core.VoiceControl.STT_SCRIBE.equals(picked) && !store.elevenlabs.connected())
+            || (dev.jun.gyeot.core.VoiceControl.STT_WHISPER.equals(picked) && !store.groq.connected())
+            || (dev.jun.gyeot.core.VoiceControl.STT_GPT.equals(picked) && !OpenAiVoices.usable(store));
+        if (missingKey) {
+            LinearLayout go = ui.group();
+            ui.addRow(go, ui.listRow(0, 0, "API 키 넣으러 가기", dev.jun.gyeot.core.VoiceControl.STT_SCRIBE.equals(picked) ? "설정 → AI 연결 → ElevenLabs" : "설정 → AI 연결", ui.chevron(), () -> {
+                sheet.dismiss();
+                if (dev.jun.gyeot.core.VoiceControl.STT_GPT.equals(picked)) OpenAiApiUi.keySheet(this, ui, store);
+                else openSettings(dev.jun.gyeot.core.VoiceControl.STT_SCRIBE.equals(picked) ? "elevenlabs" : "ai");
+            }), false);
+            choices.addView(go);
+        }
+        choices.addView(ui.label(dev.jun.gyeot.core.VoiceControl.STT_GEMINI.equals(picked)
+            ? "말하는 동안 실시간으로 글자가 올라와요. 받아쓰기 중 바꾸면 완료 후 ‘지금 적용’을 눌러 주세요."
+            : "문장 단위로 받아 적어요. 받아쓰기 중 바꾸면 완료 후 ‘지금 적용’을 눌러 주세요.", 12, MUTED));
     }
     /** One choice of the voice mode sheet. */
     private android.widget.RadioButton voiceChoice(String label, boolean selected, Runnable pick) {
@@ -1009,12 +1101,15 @@ public final class MainActivity extends Activity {
         choices.removeAllViews();
         RealtimeVoice.Kind realtime = store.assistantRealtime();
         choices.addView(ui.label(realtime == null ? "선택한 모델 · " + AppStore.modelLabel(store.liveModel()) : "선택한 음성 · " + AppStore.realtimeLabel(realtime) + " · " + RealtimeVoice.shown(realtime, store.pickedVoice(realtime)), 13, MUTED));
-        choices.addView(ui.sectionHeader("음성 엔진"));
-        String[] engines = engineLabels(); String engine = store.assistantEngine();
-        for (int i = 0; i < ENGINE_IDS.length; i++) {
-            String id = ENGINE_IDS[i];
-            choices.addView(voiceChoice(engines[i], id.equals(engine), () -> {
-                if (!id.equals(store.assistantEngine())) { store.settings.edit().putString(AppStore.ASSISTANT_ENGINE, id).apply(); store.changed(); }
+        // Every voice model, by how it is paid for (VoiceModelMenu): API (Gemini's free key, GPT's paid key) and 구독 (GPT, Grok).
+        java.util.List<dev.jun.gyeot.core.VoiceModels.Pick> picks = VoiceModelMenu.all(store);
+        dev.jun.gyeot.core.VoiceModels.Pick now = VoiceModelMenu.current(store);
+        for (dev.jun.gyeot.core.VoiceModels.Group group : dev.jun.gyeot.core.VoiceModels.Group.values()) {
+            String need = VoiceModelMenu.missing(store, group);
+            choices.addView(ui.sectionHeader((group.api ? "API · " : "구독 · ") + group.label + (need.isEmpty() ? "" : " · " + (group.api ? "키 필요" : "로그인 필요"))));
+            for (dev.jun.gyeot.core.VoiceModels.Pick p : picks) if (p.group() == group) choices.addView(voiceChoice(p.name(), now.group() == group && now.id().equals(p.id()), () -> {
+                String failed = VoiceModelMenu.pick(store, p);
+                if (!failed.isEmpty()) store.error(failed);
                 voiceModelChoices(choices, sheet);
             }), new LinearLayout.LayoutParams(-1, -2));
         }
@@ -1022,30 +1117,26 @@ public final class MainActivity extends Activity {
             // GPT·Grok: its voices and its sign-in instead of the Live models and depth. GPT's newest (GPT-Live) come first.
             choices.addView(ui.sectionHeader(realtime.label + " 목소리"));
             String chosen = store.pickedVoice(realtime);
-            for (String[] option : RealtimeVoice.voiceChoices(realtime)) choices.addView(voiceChoice(option[1], option[0].equals(chosen), () -> {
+            // On an OpenAI API key GPT-Live does not open: its newest voices are not offered (core/OpenAiVoice).
+            boolean onApi = realtime == RealtimeVoice.Kind.GPT && store.gptVoiceOnApi();
+            for (String[] option : RealtimeVoice.voiceChoices(realtime)) if (!onApi || !RealtimeVoice.live(option[0])) choices.addView(voiceChoice(option[1], option[0].equals(chosen), () -> {
                 if (!option[0].equals(store.pickedVoice(realtime))) { store.settings.edit().putString(AppStore.ASSISTANT_VOICE + realtime.name(), option[0]).apply(); store.changed(); }
                 voiceModelChoices(choices, sheet);
             }), new LinearLayout.LayoutParams(-1, -2));
-            if (realtime == RealtimeVoice.Kind.GPT) choices.addView(ui.label("‘최신’ 목소리는 GPT-Live로 말해요(Codex 로그인 필요). 열리지 않으면 다른 목소리로 바꾸지 않고 이유를 알려 줘요.", 12, MUTED));
+            if (realtime == RealtimeVoice.Kind.GPT) choices.addView(ui.label(onApi ? "OpenAI API 키로 " + dev.jun.gyeot.core.OpenAiVoice.realtimeName(store.gptRealtimeModel()) + "가 말해요. ‘최신’ 목소리(GPT-Live)는 ChatGPT 구독 연결에서만 써요."
+                : "‘최신’ 목소리는 GPT-Live로 말해요(Codex 로그인 필요). 열리지 않으면 다른 목소리로 바꾸지 않고 이유를 알려 줘요.", 12, MUTED));
             choices.addView(ui.sectionHeader("연결"));
             LinearLayout sign = ui.group(); realtimeSignIn(sign, realtime, sheet::dismiss); choices.addView(sign);
-            choices.addView(ui.label("API 키는 설정 → 목소리와 대화에서 넣을 수 있어요. 대화 중 바꾸면 완료 후 ‘지금 적용’을 눌러 주세요.", 12, MUTED));
+            choices.addView(ui.label("API 키는 설정 → 음성 대화 · 조작에서 넣을 수 있어요. 대화 중 바꾸면 완료 후 ‘지금 적용’을 눌러 주세요.", 12, MUTED));
             return;
         }
-        choices.addView(ui.sectionHeader("음성 비서 모델"));
-        for (String[] option : GeminiProtocol.LIVE_MODELS) {
-            String id = option[0];
-            choices.addView(voiceChoice(option[1], id.equals(store.liveModel()), () -> {
-                if (!id.equals(store.liveModel())) {
-                    store.settings.edit().putString("liveModel", id).apply(); store.changed();
-                }
-                voiceModelChoices(choices, sheet);
-            }), new LinearLayout.LayoutParams(-1, -2));
-        }
         choices.addView(ui.label("대화 중 모델을 바꾸면 완료 후 ‘지금 적용’을 눌러 주세요.", 12, MUTED));
-        if (GeminiProtocol.extended(store.liveModel())) {
-            choices.addView(ui.sectionHeader("Live 생각 깊이"));
-            choices.addView(ui.reasoningChoices(Reasoning.Profile.of(java.util.List.of("low", "medium", "high"), "medium"), store.liveThinkingLevel().toLowerCase(Locale.ROOT), value -> {
+        if (GeminiProtocol.thinks(store.liveModel())) {
+            choices.addView(ui.sectionHeader("생각 깊이"));
+            java.util.List<String> levels = new java.util.ArrayList<>();
+            for (String level : GeminiProtocol.thinkingLevels(store.liveModel())) levels.add(level.toLowerCase(Locale.ROOT));
+            String shown = GeminiProtocol.thinkingLevel(store.liveThinkingLevel(), store.liveModel()).toLowerCase(Locale.ROOT);
+            choices.addView(ui.reasoningChoices(Reasoning.Profile.of(levels, "medium"), shown, value -> {
                 store.settings.edit().putString("liveThinkingLevel", (value.isEmpty() ? "medium" : value).toUpperCase(Locale.ROOT)).apply(); store.changed();
             }));
         }
@@ -1220,8 +1311,29 @@ public final class MainActivity extends Activity {
         if (store.secrets.hasKey()) return true;
         store.error("설정에서 Gemini API 키를 입력해 주세요."); openSettings("key"); return false;
     }
-    /** What this voice call needs: the assistant on GPT or Grok its sign-in or key, anything else (Gemini Live) the Gemini key. */
+    /** What this voice call needs: the assistant, interpreter or dictation engine's chosen credentials. */
     private boolean voiceUsable() {
+        if (INTERPRETER.equals(mode) && dev.jun.gyeot.core.OpenAiVoice.ENGINE_GPT.equals(store.interpreterEngine())) {
+            if (OpenAiVoices.usable(store)) return true;
+            return hasKey();
+        }
+        if (DICTATION.equals(mode)) {
+            return switch (store.dictationEngine()) {
+                case dev.jun.gyeot.core.VoiceControl.STT_WHISPER -> {
+                    if (store.groq.connected()) yield true;
+                    store.error("Groq API 키가 없어요. 설정 → AI 연결에서 넣어 주세요."); openSettings("ai"); yield false;
+                }
+                case dev.jun.gyeot.core.VoiceControl.STT_SCRIBE -> {
+                    if (store.elevenlabs.connected()) yield true;
+                    store.error("ElevenLabs API 키가 없어요. 설정 → AI 연결 → ElevenLabs에서 넣어 주세요."); openSettings("elevenlabs"); yield false;
+                }
+                case dev.jun.gyeot.core.VoiceControl.STT_GPT -> {
+                    if (OpenAiVoices.usable(store)) yield true;
+                    store.error("OpenAI API 키가 없어요. 설정 → AI 연결에서 넣어 주세요."); openSettings("ai"); yield false;
+                }
+                default -> hasKey();
+            };
+        }
         RealtimeVoice.Kind realtime = ASSISTANT.equals(mode) ? store.assistantRealtime() : null;
         if (realtime == null) return hasKey();
         if (VoiceCredentials.usable(store, realtime)) return true;
@@ -1292,8 +1404,9 @@ public final class MainActivity extends Activity {
             orb.state(VoiceOrb.of(store));
             orbTitle.setText(!store.voiceActive ? "눌러서 말하기" : offline ? "오프라인" : store.muted ? "음소거됨" : connecting ? "연결하는 중…" : !store.outputDraft.isBlank() ? "말하는 중" : thinking ? store.thinkingName() + " · 생각하는 중…" : "듣고 있어요");
             RealtimeVoice.Kind realtime = store.assistantRealtime();
-            String model = AppStore.modelLabel(INTERPRETER.equals(mode) ? GeminiProtocol.TRANSLATE : DICTATION.equals(mode) ? GeminiProtocol.TRANSCRIBE
-                : store.voiceActive && !store.connectedVoiceModel.isEmpty() ? store.connectedVoiceModel : realtime != null ? realtime.model : store.activeModel() == null ? store.liveModel() : store.activeModel());
+            String model = AppStore.modelLabel(INTERPRETER.equals(mode) ? (store.voiceActive && !store.connectedVoiceModel.isEmpty() ? store.connectedVoiceModel : store.interpreterDisplayModel())
+                : DICTATION.equals(mode) ? (store.voiceActive && !store.connectedVoiceModel.isEmpty() ? store.connectedVoiceModel : store.dictationModelId())
+                : store.voiceActive && !store.connectedVoiceModel.isEmpty() ? store.connectedVoiceModel : realtime != null ? store.realtimeModel(realtime) : store.activeModel() == null ? store.liveModel() : store.activeModel());
             orbSub.setText(offline ? "인터넷이 돌아오면 이어서 연결해요" : thinking ? Math.max(0, (System.currentTimeMillis() - store.thinkingStartedAt()) / 1000) + "초째 · 그동안 말을 걸어도 돼요"
                 : store.voiceActive ? "구슬을 누르면 대화를 끝내요" : model + (ASSISTANT.equals(mode) ? " · 검색 " + (store.searchWanted() ? "켜짐" : "꺼짐") : ""));
             orb.setContentDescription(store.voiceActive ? "음성 대화 끝내기" : "음성 대화 시작");
@@ -1415,7 +1528,7 @@ public final class MainActivity extends Activity {
                 boolean armed = PhoneService.gate.armed();
                 phoneRow.addView(ui.label(armed ? "폰 조작 켜짐 · “카톡 열어 줘”처럼 말해 보세요. " + Brand.NAME + " 버튼 위에 뜨는 작은 멈춤 버튼으로 바로 멈출 수 있어요." : "폰 조작이 꺼져 있어요.", 13, armed ? ACCENT : MUTED));
                 // By the user's hand, so the voice assistant hears it (PhoneService.stopByUser / armByUser).
-                phoneRow.addView(ui.actions(armed ? ui.chip("폰 조작 끄기", PhoneService::stopByUser) : ui.chip("폰 조작 켜기", () -> {
+                phoneRow.addView(ui.actions(armed ? ui.chip("폰 조작 끄기", () -> PhoneService.stopByUser("앱의 ‘폰 조작 끄기’")) : ui.chip("폰 조작 켜기", () -> {
                     try { PhoneService.armByUser(); } catch (Exception e) { store.error(e.getMessage()); }
                 })));
             }
@@ -1423,12 +1536,17 @@ public final class MainActivity extends Activity {
         if (tab == 1) refreshRecords(false);
         if (openAiBox != null) refreshOpenAi();
         if (grokBox != null) refreshGrok();
+        if (openAiApiBox != null) refreshOpenAiApi();
         if (nimBox != null) refreshNim();
         if (claudeBox != null) refreshClaude();
         if (geminiWorkBox != null) refreshGeminiWork();
         if (updateBox != null) refreshUpdate();
         if (usageBox != null) refreshUsage();
         if (typecastUsageBox != null || typecastListRow != null) refreshTypecastUsage();
+        if (elevenLabsBox != null) refreshElevenLabs();
+        if (liquidBox != null) refreshLiquid();
+        if (openRouterBox != null) refreshOpenRouter();
+        if (decisionsBox != null) refreshDecisions();
         dev.jun.gyeot.core.UpdateCheck.Update update = store.updater.available;
         updateBanner.setText(update == null ? "" : "새 버전 " + update.version + "이 나왔어요 · 눌러서 업데이트 ›");
         updateBanner.setVisibility(update == null || tab == 2 ? View.GONE : View.VISIBLE);
@@ -1781,6 +1899,10 @@ public final class MainActivity extends Activity {
     private void settings() {
         // A page id this build does not know (a stale saved page, an old link) opens the list, not some other page.
         if (!SETTINGS_PAGES.contains(settingsPage)) settingsPage = "";
+        // A page that moved into another (화면 보기 → 폰 조작, 다른 앱 쓰는 동안 → 바로 부르기): its old id, from a link or a saved
+        // state, opens the page it is on now, at its section.
+        String[] moved = movedTo(settingsPage);
+        if (moved != null) { settingsPage = moved[0]; if (settingsJump.isEmpty()) settingsJump = moved[1]; }
         if (settingsPage.isEmpty()) { settingsList(); return; }
         // Back goes one level up: a sub-page to its page (차에서 호출어 → 바로 부르기, GitHub → 커넥터), a page to the list.
         String parent = settingsParent(settingsPage);
@@ -1793,19 +1915,26 @@ public final class MainActivity extends Activity {
             case "nim" -> pageNim();
             case "groq" -> pageGroq();
             case "typecast" -> pageTypecast();
+            case "elevenlabs" -> { elevenLabsBox = ui.column(); add(elevenLabsBox, 16); lastElevenLabs = null; refreshElevenLabs(); }
+            case "liquid" -> { liquidBox = ui.column(); add(liquidBox, 16); lastLiquid = null; refreshLiquid(); }
+            case "openrouter" -> { openRouterBox = ui.column(); add(openRouterBox, 16); lastOpenRouter = null; refreshOpenRouter(); }
+            case DecisionCenterUi.PAGE -> { decisionsBox = ui.column(); add(decisionsBox, 16); lastDecisions = null; refreshDecisions(); }
+            case ApiMapUi.PAGE -> { apiMapBox = ui.column(); add(apiMapBox, 16); redrawApiMap(); }
+            case OPENAI_API_PAGE -> { openAiApiBox = ui.column(); add(openAiApiBox, 16); lastOpenAiApi = ""; refreshOpenAiApi(); }
             case "antigravity" -> pageAntigravity();
             case "claude" -> pageClaude();
             case "ai" -> pageAi();
             case "connectors" -> pageConnectors();
             case "voice" -> pageVoice();
             case "quick" -> pageQuick();
-            case "control" -> pageControl();
+            case "control" -> pageVoice();
+            case "interpret" -> pageInterpret();
             case "phone" -> pagePhone();
-            case "look" -> pageLook();
             case "persona" -> pagePersona();
             case "routines" -> add(new RoutinesUi(this, ui, store, () -> showTab(2)).page(), 0);
             case "memory" -> pageMemory();
-            case "background" -> pageBackground();
+            case "briefing" -> pageBriefing();
+            case "screens" -> pageScreens();
             case "update" -> pageUpdate();
             case "backup" -> pageBackup();
             case "usage" -> pageUsage();
@@ -1817,6 +1946,21 @@ public final class MainActivity extends Activity {
             case "memories" -> pageMemories();
             default -> pageAbout();
         }
+        fitButtons(body);
+    }
+    /**
+     * On a wide window (the opened fold, a tablet) a page's own button is as wide as its words, 200dp at least, not as wide
+     * as the page: API 키 넣기 was a 750dp bar. A phone keeps them as they were; buttons inside a row are not touched.
+     */
+    private void fitButtons(View v) {
+        if (getResources().getConfiguration().screenWidthDp < 600) return;
+        if (v instanceof Button b) {
+            ViewGroup.LayoutParams p = b.getLayoutParams();
+            boolean inRow = b.getParent() instanceof LinearLayout row && row.getOrientation() == LinearLayout.HORIZONTAL;
+            if (p != null && p.width == ViewGroup.LayoutParams.MATCH_PARENT && !inRow && !(b instanceof android.widget.CompoundButton)) { p.width = ViewGroup.LayoutParams.WRAP_CONTENT; b.setMinWidth(ui.dp(200)); b.setMinimumWidth(ui.dp(200)); b.setLayoutParams(p); }
+            return;
+        }
+        if (v instanceof ViewGroup g) for (int i = 0; i < g.getChildCount(); i++) fitButtons(g.getChildAt(i));
     }
     /** Opens a settings page from outside (the floating bubble's 목소리 설정): its id in this extra. */
     static final String SETTINGS_PAGE = "gyeot.settings_page";
@@ -1857,13 +2001,27 @@ public final class MainActivity extends Activity {
         return page != null && !page.isEmpty() && SETTINGS_PAGES.contains(page) ? page : null;
     }
     /** Every settings page id; anything else opens the list. */
-    private static final java.util.Set<String> SETTINGS_PAGES = java.util.Set.of("", "key", "chatgpt", "grok", "nim", "groq", "typecast", "antigravity", "claude", "ai", "connectors", "voice",
-        "quick", "control", "phone", "look", "persona", "routines", "memory", "background", "update", "usage", "calendar", "wake", "about", "github", "drive", "gmail", "memories", "backup");
+    private static final java.util.Set<String> SETTINGS_PAGES = java.util.Set.of("", "key", "chatgpt", MainActivity.OPENAI_API_PAGE, "grok", "nim", "groq", "typecast", "elevenlabs", "liquid", "openrouter", DecisionCenterUi.PAGE, ApiMapUi.PAGE, "antigravity", "claude", "ai", "connectors", "voice",
+        "quick", "control", "interpret", "phone", "look", "persona", "routines", "memory", "briefing", "background", "update", "usage", "calendar", "wake", "about", "github", "drive", "gmail", "memories", "backup", "screens");
+    /**
+     * A page that now lives inside another one (준: "설정메뉴들 정리 좀 해줘 / 흩어진 메뉴 / 중복되는 메뉴 통합"): the page it
+     * moved to and the section it is there, or null. 화면 보기 was one switch on a page of its own, 다른 앱 쓰는 동안 one switch
+     * and a link; both old ids still open (links, a saved page).
+     */
+    static String[] movedTo(String page) {
+        return switch (page) {
+            case "look" -> new String[]{"phone", "화면 보기"};
+            case "background" -> new String[]{"quick", "다른 앱 쓰는 동안"};
+            // 음성조작 모드 is a part of 음성 대화 · 조작 now (준: "설정메뉴도 음성조작과 음성대화가 한군데서 일괄적으로 정리할 수 있게").
+            case "control" -> new String[]{"voice", "음성조작 모드"};
+            default -> null;
+        };
+    }
     /** The page a sub-page belongs to, "" for the pages listed on the settings home. */
     static String settingsParent(String page) {
         return switch (page) {
             case "wake" -> "quick";
-            case "github", "drive", "gmail" -> "connectors";
+            case "github", "drive", "gmail", "calendar" -> "connectors";
             case "memories" -> "memory";
             default -> "";
         };
@@ -1872,10 +2030,10 @@ public final class MainActivity extends Activity {
         return switch (page) {
             case "grok" -> "Grok";
             case "github" -> "GitHub"; case "drive" -> "Google Drive"; case "gmail" -> "Gmail"; case "memories" -> "기억한 것";
-            case "nim" -> "NVIDIA NIM"; case "groq" -> "Groq"; case "typecast" -> "타입캐스트"; case "antigravity" -> "Antigravity (Gemini)";
-            case "key" -> "Gemini"; case "chatgpt" -> "ChatGPT"; case "claude" -> "Claude"; case "ai" -> "AI 역할"; case "connectors" -> "커넥터"; case "voice" -> "목소리와 대화";
-            case "quick" -> "바로 부르기"; case "control" -> "음성조작 모드"; case "phone" -> "폰 조작"; case "look" -> "화면 보기"; case "persona" -> "나에 대해"; case "routines" -> "한마디 루틴"; case "memory" -> "기억";
-            case "background" -> "다른 앱 쓰는 동안"; case "backup" -> "백업 · 복원"; case "update" -> "업데이트"; case "usage" -> "사용량 · 남은 한도"; case "calendar" -> "캘린더"; case "wake" -> "차에서 호출어"; default -> "정보";
+            case "nim" -> "NVIDIA NIM"; case "groq" -> "Groq"; case "typecast" -> "타입캐스트"; case "elevenlabs" -> "ElevenLabs"; case "liquid" -> "Liquid AI"; case "openrouter" -> "OpenRouter"; case DecisionCenterUi.PAGE -> "디시전"; case ApiMapUi.PAGE -> "API 맵"; case "antigravity" -> "Antigravity (Gemini)";
+            case "key" -> "Gemini"; case "chatgpt" -> "ChatGPT"; case OPENAI_API_PAGE -> "OpenAI API"; case "claude" -> "Claude"; case "ai" -> "AI 역할"; case "connectors" -> "커넥터"; case "voice" -> "음성 대화 · 조작"; case "interpret" -> "통역 · 받아쓰기";
+            case "quick" -> "바로 부르기"; case "control" -> "음성조작 모드"; case "phone" -> "폰 조작"; case "look" -> "화면 보기"; case "persona" -> "나에 대해"; case "routines" -> "한마디 루틴"; case "memory" -> "기억"; case "briefing" -> "먼저 챙기기"; case "screens" -> "화면별 설정";
+            case "background" -> "다른 앱 쓰는 동안"; case "backup" -> "백업 · 복원"; case "update" -> "업데이트"; case "usage" -> "사용량 · 남은 한도"; case "calendar" -> "휴대폰 캘린더"; case "wake" -> "차에서 호출어"; default -> "정보";
         };
     }
     /** Opens settings at one page (or the list for ""). The list opens whole: a search left there would hide the group a caller points at. */
@@ -1898,7 +2056,8 @@ public final class MainActivity extends Activity {
         tools.addView(ui.switcher(new String[]{"대화", "음성·메모 기록"}, 0, index -> { if (index == 1) showTab(1); }));
         tools.addView(new View(this), new LinearLayout.LayoutParams(0, 1, 1));
         tools.addView(ui.smallChip(schedules().chipLabel(), () -> schedules().show()));
-        android.widget.ImageView team = ui.quietIcon(R.drawable.ic_team, "에이전트 팀", () -> teamUi().show()); team.setImageTintList(android.content.res.ColorStateList.valueOf(TEXT));
+        android.widget.ImageView[] teamIcon = {null};
+        android.widget.ImageView team = ui.quietIcon(R.drawable.ic_team, "에이전트 팀", () -> teamUi().show(teamIcon[0])); teamIcon[0] = team; team.setImageTintList(android.content.res.ColorStateList.valueOf(TEXT));
         tools.addView(team, new LinearLayout.LayoutParams(ui.dp(40), ui.dp(40)));
         add(tools, 8); sessions();
     }
@@ -2140,7 +2299,7 @@ public final class MainActivity extends Activity {
             LinearLayout empty = ui.card(); empty.setPadding(ui.dp(20), ui.dp(22), ui.dp(20), ui.dp(20));
             empty.addView(ui.feature(R.drawable.ic_gallery, "장면을 모으는 공간", "그림과 영상, 프롬프트까지", Ui.ORANGE, () -> askDrawing(null)));
             empty.addView(ui.title("첫 장면을 만들어 보세요", 21));
-            empty.addView(ui.label("작업창에서 ChatGPT에게 “봄 느낌 카페 포스터를 그려 줘”처럼 부탁하면, 그린 그림이 여기에 날짜·종류·대화별로 정리돼요. 사진을 첨부해 “배경을 바다로 바꿔 줘”라고 해도 돼요.", 14, MUTED));
+            empty.addView(ui.label("작업창에서 “봄 느낌 카페 포스터를 그려 줘”처럼 부탁하면, 그린 그림이 여기에 날짜·종류·대화별로 정리돼요. 사진을 첨부해 “배경을 바다로 바꿔 줘”라고 해도 돼요.", 14, MUTED));
             empty.addView(ui.button("이미지 만들기", true, () -> askDrawing(null)));
             empty.addView(ui.button("Grok 동영상 만들기", false, () -> { showTab(3); workVideoOptions(); }));
             add(empty, 12); return;
@@ -2160,11 +2319,11 @@ public final class MainActivity extends Activity {
     }
     /** A new conversation with ChatGPT, ready for a drawing request. */
     private void askDrawing(String text) {
-        if (!store.openai.connected()) { store.error("그림은 ChatGPT가 그려요. ChatGPT를 먼저 연결해 주세요."); openSettings("chatgpt"); return; }
-        if (!canDraw()) { store.error(drawingUnavailable()); openSettings("chatgpt"); return; }
-        if (!store.workImages()) store.error("설정 → AI 역할에서 ‘작업창에서 그림 그리기’를 켜야 그려요.");
+        boolean agy = PictureMaker.prefersAntigravity(store, workModels().engine());
+        if (!agy && AssistantProfileUi.route(store).isEmpty()) { store.error("이미지를 만들 계정을 선택해 주세요."); showTab(3); drawInWork(); return; }
+
         workId = "";
-        if (!WorkBook.CHATGPT.equals(workModels().engine())) chooseEngine(WorkBook.CHATGPT);
+        composerAgyImage = agy; composerImageAspect = "square"; composerImageEdit = false;
         showTab(3);
         typeInComposer(text);
     }
@@ -2178,7 +2337,7 @@ public final class MainActivity extends Activity {
         JSONArray sections = Gallery.sections(store.gallery(), view, galleryQuery, System.currentTimeMillis(), ZoneId.systemDefault());
         if (sections.length() == 0) {
             TextView none = ui.text(!galleryQuery.isBlank() ? "‘" + galleryQuery.strip() + "’에 맞는 그림이 없어요."
-                : Gallery.FAVORITE.equals(view) ? "즐겨찾기한 그림이 없어요. 그림을 열어 ☆를 눌러 보세요." : "그림이 없어요.", 14, 450, MUTED);
+                : Gallery.FAVORITE.equals(view) ? "즐겨찾기한 그림이 없어요. 그림을 열어 ♡를 눌러 보세요." : "그림이 없어요.", 14, 450, MUTED);
             none.setGravity(android.view.Gravity.CENTER); none.setPadding(ui.dp(16), ui.dp(28), ui.dp(16), 0);
             ui.add(galleryBox, none, 0); return;
         }
@@ -2252,7 +2411,7 @@ public final class MainActivity extends Activity {
         ui.menu(Gallery.prompt(current).isBlank() ? "그림" : Gallery.prompt(current))
             .item(favorite ? R.drawable.ic_heart_filled : R.drawable.ic_heart, favorite ? "즐겨찾기 빼기" : "즐겨찾기", () -> { changePicture(list -> Gallery.favorite(list, id, !favorite)); if (done != null) done.run(); })
             .item(R.drawable.ic_folder, "앨범에 넣기", () -> pickAlbum(current, done, anchor))
-            .item(R.drawable.ic_pen, "이어서 고치기 (ChatGPT)", () -> editPicture(current, null))
+            .item(R.drawable.ic_pen, "이어서 고치기", () -> editPicture(current, null))
             .item(R.drawable.ic_share, "공유", () -> sharePicture(current))
             .danger(R.drawable.ic_close, "지우기", () -> deletePicture(current, done, anchor))
             .show(anchor);
@@ -2281,8 +2440,7 @@ public final class MainActivity extends Activity {
     }
     /** Attaches a copy of the picture to the next message for ChatGPT, in the conversation it came from when that is still there. */
     private void editPicture(JSONObject entry, Runnable done) {
-        if (!store.openai.connected()) { store.error("그림은 ChatGPT가 고쳐요. ChatGPT를 먼저 연결해 주세요."); openSettings("chatgpt"); return; }
-        if (!canDraw()) { store.error(drawingUnavailable()); openSettings("chatgpt"); return; }
+        boolean agy = AgyPictures.LABEL.equals(entry.optString("model")) || PictureMaker.prefersAntigravity(store, workModels().engine());
         if (store.workFiles.length() >= WorkBook.ATTACHMENTS) { store.error("한 번에 " + WorkBook.ATTACHMENTS + "개까지 첨부할 수 있어요."); return; }
         String id = entry.optString("id"), name = entry.optString("name", "그림.png"), thread = entry.optString("thread");
         try {
@@ -2293,7 +2451,7 @@ public final class MainActivity extends Activity {
                         if (store.workFiles.length() >= WorkBook.ATTACHMENTS) { store.attachmentFile(copy.optString("id")).delete(); return; }
                         store.workFiles.put(copy); if (!composerImageAspect.isEmpty()) composerImageEdit = true; refreshFiles();
                         workId = WorkBook.find(store.works(), thread) != null ? thread : "";
-                        if (!WorkBook.CHATGPT.equals(workModels().engine())) chooseEngine(WorkBook.CHATGPT);
+                        composerAgyImage = agy; composerImageAspect = entry.optString("aspect", "square"); composerImageEdit = true;
                         if (done != null) done.run();
                         showTab(3); typeInComposer(null);
                         store.status("그림을 첨부했어요 · 어떻게 고칠지 적어 주세요");
@@ -2411,7 +2569,7 @@ public final class MainActivity extends Activity {
             animate.setOnClickListener(v -> videoOptions(entry, false));
             counter.setText((index[0] + 1) + " / " + pictures[0].size()); date.setText(entry.optLong("at") > 0 ? WHEN.format(Instant.ofEpochMilli(entry.optLong("at")).atZone(ZoneId.systemDefault())) : "");
             boolean favorite = entry.optBoolean("favorite"); star.setImageResource(favorite ? R.drawable.ic_heart_filled : R.drawable.ic_heart);
-            star.setImageTintList(android.content.res.ColorStateList.valueOf(favorite ? 0xffff647c : white)); star.setContentDescription(favorite ? "즐겨찾기 해제" : "즐겨찾기에 추가");
+            star.setImageTintList(android.content.res.ColorStateList.valueOf(favorite ? 0xffff647c : white)); star.setContentDescription(favorite ? "즐겨찾기 빼기" : "즐겨찾기");
             star.setOnClickListener(v -> { changePicture(all -> Gallery.favorite(all, id, !favorite)); render[0].run(); });
             menu.setOnClickListener(v -> {
                 ui.menu(Gallery.prompt(entry).isBlank() ? "그림" : Gallery.prompt(entry)).items(new String[]{"앨범에 넣기", "편집 기록 보기", "원본 열기", "대화로 가기", "이미지 지우기"}, which -> {
@@ -2480,7 +2638,7 @@ public final class MainActivity extends Activity {
                 TextView original = ui.text("요청 원문 보기 ›", 12, 550, coral); original.setPadding(0, ui.dp(10), 0, ui.dp(6));
                 original.setOnClickListener(v -> Ui.dialog(this).setTitle("요청 원문").setMessage(entry.optString("prompt")).setPositiveButton("닫기", null).setNeutralButton("복사", (d, w) -> copy(entry.optString("prompt"))).show()); info.addView(original);
             }
-            actions.removeAllViews(); Button share = ui.button("공유하기", false, () -> sharePicture(entry)), edit = ui.button("이어서 편집", false, () -> editPicture(entry, dialog::dismiss));
+            actions.removeAllViews(); Button share = ui.button("공유", false, () -> sharePicture(entry)), edit = ui.button("이어서 고치기", false, () -> editPicture(entry, dialog::dismiss));
             for (Button action : new Button[]{share, edit}) { action.setTextColor(white); action.setBackground(ui.shape(surface, 16)); action.setTextSize(14); }
             LinearLayout.LayoutParams ap = new LinearLayout.LayoutParams(0, ui.dp(48), 1); actions.addView(share, ap); LinearLayout.LayoutParams ep = new LinearLayout.LayoutParams(0, ui.dp(48), 1); ep.leftMargin = ui.dp(8); actions.addView(edit, ep);
             share.setEnabled(!entry.optString("uri").isBlank()); share.setAlpha(share.isEnabled() ? 1 : 0.4f); infoScroll.scrollTo(0, 0);
@@ -2695,18 +2853,28 @@ public final class MainActivity extends Activity {
         }
         JSONArray messages = thread.optJSONArray("messages");
         String lastUser = "";
+        String prevDay = "";
         if (messages != null) for (int i = 0; i < messages.length(); i++) {
             JSONObject message = messages.optJSONObject(i); if (message == null) continue;
+            long at = message.optLong("at");
+            if (at > 0) {
+                String day = workDayLabel(at);
+                if (!day.equals(prevDay)) { add(workDateDivider(day), 14); prevDay = day; }
+            }
             String role = message.optString("role"), text = message.optString("text");
             if (WorkBook.USER.equals(role)) { lastUser = text; add(userBubble(message), 16); }
             else if (WorkBook.ERROR.equals(role)) {
                 LinearLayout failed = ui.column();
-                failed.addView(speaker(engineOf(thread, message)));
+                failed.addView(speaker(withWorkTime(engineOf(thread, message), at)));
                 TextView reason = ui.text(WorkBook.errorText(text), 14, 450, ERROR); reason.setTextIsSelectable(true); failed.addView(reason);
                 if (message.has("agents") || message.has("switches")) failed.addView(teamUi().reports(message.optJSONArray("agents"), message.optJSONArray("switches")));
                 // Its actions in one line of compact pills: send it again (the one it leads to), the unfinished answer.
                 String retry = lastUser, unfinished = message.optString("interruptedDraft");
                 TextView again = retry.isBlank() ? null : ui.pill("같은 지시 다시 보내기", R.drawable.ic_refresh, true, () -> { composerInput.setText(retry); composerInput.setSelection(retry.length()); composerInput.requestFocus(); });
+                if (dev.jun.gyeot.core.WorkCheckpoint.canFinishAnswer(thread, message)) {
+                    again = ui.pill("답변 이어받기", R.drawable.ic_play, true, () -> send(new Intent(this, AssistantService.class)
+                        .setAction(AssistantService.WORK_FINISH_ANSWER).putExtra("thread", id).putExtra("at", at)));
+                }
                 TextView draft = unfinished.isBlank() ? null : ui.pill("미완성 답변 보기", R.drawable.ic_file, false, () -> showDocument("중단 전 미완성 답변", unfinished, null));
                 if (again != null || draft != null) failed.addView(ui.pills(again, draft));
                 add(failed, 24);
@@ -2737,10 +2905,19 @@ public final class MainActivity extends Activity {
             stop.setCompoundDrawablesRelative(square, null, null, null); stop.setCompoundDrawablePadding(ui.dp(4)); stop.setContentDescription(STOP_WORK); stop.setTooltipText(STOP_WORK); stop.setFocusable(true);
             line.addView(stop, new LinearLayout.LayoutParams(-2, -2));
             live.addView(line);
-            workLog = ui.column(); workLog.setPadding(0, 0, 0, ui.dp(6));
-            workTimelineView = ui.text("", 12.5f, 400, MUTED); workTimelineView.setLineSpacing(ui.dp(4), 1); workLog.addView(workTimelineView);
+            workLog = ui.column();
+            android.graphics.drawable.GradientDrawable logBg = ui.shape(CARD, 16);
+            logBg.setStroke(ui.dp(1), Ui.SEPARATOR);
+            workLog.setBackground(logBg);
+            workLog.setPadding(ui.dp(14), ui.dp(12), ui.dp(14), ui.dp(12));
+            workTimelineView = ui.text("", 13.5f, 450, TEXT);
+            workTimelineView.setLineSpacing(ui.dp(6), 1);
+            workTimelineView.setTextIsSelectable(true);
+            workLog.addView(workTimelineView);
             savedDraftRows(workLog, savedDrafts);
-            live.addView(workLog);
+            LinearLayout.LayoutParams logParams = new LinearLayout.LayoutParams(-1, -2);
+            logParams.topMargin = ui.dp(4); logParams.bottomMargin = ui.dp(10);
+            live.addView(workLog, logParams);
             fold.setOnClickListener(v -> { workLogOpen = id.equals(workLogOpen) ? "" : id; showWorkLog(fold); refreshWorkProgress(); }); Ui.pressable(fold, true);
             showWorkLog(fold);
             workTeamView = ui.column(); live.addView(workTeamView); refreshTeamProgress();
@@ -2774,7 +2951,7 @@ public final class MainActivity extends Activity {
             boolean immediate = liveDelivery && interrupt != null && interrupt.available();
             boolean interrupting = liveDelivery && interrupt != null && interrupt.requested();
             boolean recovering = checkpoint != null && checkpoint.optBoolean("readOnly");
-            add(ui.text("추가 지시 " + pending + "개 · " + (recovering ? "복구 중 보관" : interrupting ? "지금 전달 중" : liveDelivery ? "현재 응답·도구가 끝나면 전달" : "다음 작업으로 실행 대기"), 13, 600, TEXT), 12);
+            add(ui.text("추가 지시 " + pending + "개 · " + (recovering ? "복구 중 보관" : interrupting ? "지금 전달 중" : liveDelivery ? "다음 단계에서 바로 전달" : "다음 작업으로 실행 대기"), 13, 600, TEXT), 12);
             JSONArray queue = thread.optJSONArray("pendingInstructions");
             for (int q = 0; q < queue.length(); q++) {
                 JSONObject item = queue.optJSONObject(q);
@@ -2788,7 +2965,7 @@ public final class MainActivity extends Activity {
                 add(ui.text("Claude의 현재 응답만 멈추고 추가 지시로 이어가요. 이미 끝난 도구 결과는 보존해요.", 12, 400, MUTED), 8);
             } else if (WorkBook.RUNNING.equals(thread.optString("state"))) {
                 add(ui.text(recovering ? "읽기 전용 복구 중에는 추가 지시를 전달하거나 자동 실행하지 않아요." : interrupting ? "현재 응답을 멈추고 추가 지시를 반영하고 있어요." : liveDelivery
-                    ? "현재 요청은 바로 끊지 않아요. 다른 AI, 검색·코드 실행을 포함한 Claude 요청, 실행 중인 도구·팀 작업은 응답이나 처리가 끝난 뒤 반영해요."
+                    ? "지금 요청을 끊지 않고 AI가 다음 도구를 쓰기 전이나 지금 답을 마치면 바로 전해요. 실행 중인 도구·팀 작업은 그 처리가 끝난 뒤예요."
                     : "현재 실행과 모델·설정이 다르거나 음성·영상 첨부가 있어 다음 작업으로 보관해요.", 12, 400, MUTED), 8);
             }
             // 이어서 실행 (when nothing runs) and 모두 취소 side by side, the note on why it waits just above them.
@@ -2800,8 +2977,47 @@ public final class MainActivity extends Activity {
             add(ui.pills(runNext, clearQueue), 4);
         }
         refreshWorkProgress();
-        // Plain scrolling: fullScroll would move focus to the composer and raise the keyboard.
-        scroll.post(() -> scroll.scrollTo(0, body.getHeight()));
+    }
+    private void clearWorkBottomPin() {
+        if (workBottomPin != null && body != null) body.removeOnLayoutChangeListener(workBottomPin);
+        workBottomPin = null;
+    }
+    private void scrollWorkToBottom(String targetPage) {
+        clearWorkBottomPin();
+        Runnable snap = () -> {
+            if (!targetPage.equals(shownPage) || scroll == null || body == null) return;
+            scroll.scrollTo(0, Math.max(0, body.getHeight()));
+        };
+        scroll.post(snap);
+        View.OnLayoutChangeListener pin = (v, l, t, r, b, ol, ot, or_, ob) -> {
+            if (!targetPage.equals(shownPage)) { clearWorkBottomPin(); return; }
+            if (b - t != ob - ot) scroll.post(snap);
+        };
+        workBottomPin = pin;
+        body.addOnLayoutChangeListener(pin);
+        scroll.setOnTouchListener((v, e) -> {
+            if (workBottomPin != null && e.getActionMasked() == android.view.MotionEvent.ACTION_DOWN) clearWorkBottomPin();
+            return false;
+        });
+        scroll.postDelayed(() -> { if (workBottomPin == pin) clearWorkBottomPin(); }, 1200);
+    }
+    static String workDayLabel(long millis) {
+        return millis <= 0 ? "" : WORK_DAY.format(Instant.ofEpochMilli(millis).atZone(ZoneId.systemDefault()));
+    }
+    static String workTimeLabel(long millis) {
+        return millis <= 0 ? "" : WORK_TIME.format(Instant.ofEpochMilli(millis).atZone(ZoneId.systemDefault()));
+    }
+    private static String withWorkTime(String label, long at) {
+        String time = workTimeLabel(at);
+        return time.isEmpty() ? label : label + " · " + time;
+    }
+    private View workDateDivider(String day) {
+        LinearLayout row = ui.row(); row.setGravity(android.view.Gravity.CENTER);
+        TextView pill = ui.text(day, 11.5f, 600, MUTED);
+        pill.setBackground(ui.shape(FILL, Ui.PILL));
+        pill.setPadding(ui.dp(12), ui.dp(4), ui.dp(12), ui.dp(4));
+        row.addView(pill, new LinearLayout.LayoutParams(-2, -2));
+        return row;
     }
     /** What the progress line says before the run's own summary arrives ("생각하는 중…"). */
     private static String stageLine(String stage) { return stage + "…"; }
@@ -2865,6 +3081,13 @@ public final class MainActivity extends Activity {
             bubble.setMaxWidth(Math.round(readingWidth() * 0.85f));
             LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(-2, -2); p.gravity = android.view.Gravity.END; column.addView(bubble, p);
         }
+        String time = workTimeLabel(message.optLong("at"));
+        if (!time.isEmpty()) {
+            TextView stamp = ui.text(time, 11, 500, MUTED);
+            LinearLayout.LayoutParams tp = new LinearLayout.LayoutParams(-2, -2);
+            tp.gravity = android.view.Gravity.END; tp.topMargin = ui.dp(4);
+            column.addView(stamp, tp);
+        }
         return column;
     }
     /** The small name over an answer: who wrote it (and with which model). */
@@ -2879,7 +3102,7 @@ public final class MainActivity extends Activity {
         return WorkBook.author(WorkBook.engine(message.optString("by", thread.optString("engine", WorkBook.CHATGPT))));
     }
     /** The engine behind a name WorkBook.author gave. */
-    private static String engineNamed(String name) { return "Claude".equals(name) ? WorkBook.CLAUDE : "Gemini".equals(name) ? WorkBook.GEMINI : "Grok".equals(name) ? WorkBook.GROK : "NVIDIA NIM".equals(name) ? WorkBook.NIM : "Antigravity".equals(name) ? WorkBook.ANTIGRAVITY : "Groq".equals(name) ? WorkBook.GROQ : WorkBook.CHATGPT; }
+    private static String engineNamed(String name) { return "Claude".equals(name) ? WorkBook.CLAUDE : "Gemini".equals(name) ? WorkBook.GEMINI : "Grok".equals(name) ? WorkBook.GROK : "NVIDIA NIM".equals(name) ? WorkBook.NIM : "Antigravity".equals(name) ? WorkBook.ANTIGRAVITY : "Groq".equals(name) ? WorkBook.GROQ : "OpenAI API".equals(name) ? WorkBook.OPENAI : WorkBook.CHATGPT; }
     /** One answer in the chat: who wrote it, the formatted text, notes, the files it made, cited pages, and a few actions. */
     private LinearLayout workAnswer(JSONObject thread, JSONObject message) {
         // A spoken conversation's answer (VoiceTargets.work): what the voice said, under its name; nothing to act on.
@@ -2897,7 +3120,7 @@ public final class MainActivity extends Activity {
         // text is the answer as it is copied, kept and shown as a document: without the requests it suggests (buttons, not words).
         String text = dev.jun.gyeot.core.RichBlocks.withoutSuggestions(message.optString("text")), by = engineOf(thread, message), model = message.optString("model");
         LinearLayout answer = ui.column();
-        answer.addView(speaker(("browser_result".equals(message.optString("kind")) ? "브라우저 · 원본 파일" : by) + (model.isBlank() ? "" : " · " + modelLabel(engineNamed(by), model))));
+        answer.addView(speaker(withWorkTime(("browser_result".equals(message.optString("kind")) ? "브라우저 · 원본 파일" : by) + (model.isBlank() ? "" : " · " + modelLabel(engineNamed(by), model)), message.optLong("at"))));
         if (message.has("agents") || message.has("switches")) answer.addView(teamUi().reports(message.optJSONArray("agents"), message.optJSONArray("switches")));
         // What the AI noted between its tool calls ("저장소를 읽어 볼게요"), folded above the answer.
         String steps = message.optString("steps");
@@ -2990,22 +3213,70 @@ public final class MainActivity extends Activity {
         labels.add("이 답의 정보"); actions.add(() -> Ui.dialog(this).setTitle("이 답의 정보").setMessage(info).setPositiveButton("닫기", null).show());
         ui.menu(title).items(labels.toArray(new String[0]), which -> actions.get(which).run()).show(anchor);
     }
-    /** "작업 과정 3단계 ▾": the notes the AI wrote while it worked, one per line, shown when tapped. */
+    /** "작업 과정 3단계 ▾": structured step timeline card above a completed answer. */
     private View stepsView(String steps) {
-        String[] lines = steps.split("\n");
-        LinearLayout box = ui.column(); box.setBackground(ui.shape(FILL, 14)); box.setPadding(ui.dp(14), ui.dp(9), ui.dp(14), ui.dp(9));
-        TextView head = ui.text("작업 과정 " + lines.length + "단계  ▾", 13, 600, MUTED);
-        StringBuilder list = new StringBuilder();
-        for (String line : lines) list.append(list.length() > 0 ? "\n" : "").append("·  ").append(line.strip());
-        TextView body = ui.text(list.toString(), 13.5f, 400, MUTED); body.setLineSpacing(ui.dp(4), 1); body.setPadding(0, ui.dp(6), 0, ui.dp(2)); body.setTextIsSelectable(true);
+        String[] raw = steps.split("\n");
+        List<String> lines = new ArrayList<>();
+        for (String line : raw) {
+            String trimmed = line == null ? "" : line.strip();
+            if (!trimmed.isEmpty()) lines.add(trimmed);
+        }
+        int count = Math.max(1, lines.size());
+        LinearLayout box = ui.column();
+        android.graphics.drawable.GradientDrawable bg = ui.shape(CARD, 16);
+        bg.setStroke(ui.dp(1), Ui.SEPARATOR);
+        box.setBackground(bg);
+        box.setPadding(ui.dp(14), ui.dp(10), ui.dp(14), ui.dp(10));
+
+        LinearLayout header = ui.row();
+        header.setGravity(android.view.Gravity.CENTER_VERTICAL);
+        TextView badge = ui.text(count + "단계", 11.5f, 700, ACCENT);
+        badge.setBackground(ui.shape(ACCENT_SOFT, Ui.PILL));
+        badge.setPadding(ui.dp(8), ui.dp(3), ui.dp(8), ui.dp(3));
+        LinearLayout.LayoutParams bp = new LinearLayout.LayoutParams(-2, -2);
+        bp.rightMargin = ui.dp(8);
+        header.addView(badge, bp);
+
+        TextView head = ui.text("작업 과정", 13.5f, 680, TEXT);
+        header.addView(head, new LinearLayout.LayoutParams(0, -2, 1));
+
+        TextView chevron = ui.text("펼치기 ▾", 12, 600, MUTED);
+        header.addView(chevron, new LinearLayout.LayoutParams(-2, -2));
+
+        LinearLayout body = ui.column();
+        body.setPadding(0, ui.dp(10), 0, ui.dp(2));
         body.setVisibility(View.GONE);
-        box.addView(head); box.addView(body);
-        box.setContentDescription("작업 과정 " + lines.length + "단계, 눌러서 펼치기");
+        for (int i = 0; i < lines.size(); i++) {
+            LinearLayout row = ui.row();
+            row.setGravity(android.view.Gravity.TOP);
+            TextView num = ui.text(String.valueOf(i + 1), 11, 700, ACCENT);
+            num.setGravity(android.view.Gravity.CENTER);
+            num.setBackground(ui.shape(ACCENT_SOFT, Ui.PILL));
+            LinearLayout.LayoutParams np = new LinearLayout.LayoutParams(ui.dp(22), ui.dp(22));
+            np.rightMargin = ui.dp(10); np.topMargin = ui.dp(1);
+            row.addView(num, np);
+
+            TextView stepText = ui.text(lines.get(i), 13.5f, 450, TEXT);
+            stepText.setLineSpacing(ui.dp(4), 1);
+            stepText.setTextIsSelectable(true);
+            row.addView(stepText, new LinearLayout.LayoutParams(0, -2, 1));
+
+            LinearLayout.LayoutParams rp = new LinearLayout.LayoutParams(-1, -2);
+            if (i > 0) rp.topMargin = ui.dp(8);
+            body.addView(row, rp);
+        }
+
+        box.addView(header);
+        box.addView(body);
+        box.setContentDescription("작업 과정 " + count + "단계, 눌러서 펼치기");
         box.setOnClickListener(v -> {
             boolean open = body.getVisibility() != View.VISIBLE;
-            body.setVisibility(open ? View.VISIBLE : View.GONE); head.setText("작업 과정 " + lines.length + "단계  " + (open ? "▴" : "▾"));
+            body.setVisibility(open ? View.VISIBLE : View.GONE);
+            chevron.setText(open ? "접기 ▴" : "펼치기 ▾");
+            box.setContentDescription("작업 과정 " + count + "단계, 눌러서 " + (open ? "접기" : "펼치기"));
         });
-        LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(-2, -2); p.bottomMargin = ui.dp(10);
+        LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(-1, -2);
+        p.bottomMargin = ui.dp(12);
         box.setLayoutParams(p);
         return box;
     }
@@ -3040,6 +3311,8 @@ public final class MainActivity extends Activity {
         bar.addView(composerInput, new LinearLayout.LayoutParams(0, -2, 1));
         bar.addView(ui.bareIcon(R.drawable.ic_mic, TEXT, "Gemini 음성 입력 · 초안에만 넣기", this::speakInComposer), new LinearLayout.LayoutParams(ui.dp(48), ui.dp(48)));
         composerSend = ui.sendButton("보내기", this::composerButton);
+        // An agent's words for this 작업창 room (FrontAgent: 음성조작 with the room in front).
+        FrontAgent.put(this, "작업창", composerInput, this::composerAction, this::workRunning, () -> { if (workRunning()) send(AssistantService.WORK_STOP, "thread", workId); });
         composerSend.setOnLongClickListener(v -> { if (!composerOffersVoice() || workVoice == null) return false; workVoice.settings(""); return true; });
         composerInput.addTextChangedListener(new TextWatcher() {
             private boolean blank = true;
@@ -3055,7 +3328,7 @@ public final class MainActivity extends Activity {
         bar.addView(composerSend, new LinearLayout.LayoutParams(ui.dp(48), ui.dp(48)));
         box.addView(bar, new LinearLayout.LayoutParams(-1, -2));
         outer.addView(box, new LinearLayout.LayoutParams(-1, -2));
-        // Under the field, small and quiet: the repository this 작업창 works in (while GitHub is connected, refreshRepo) and
+        // Under the field, small and quiet: this 작업창's repository choice (refreshRepo) and
         // the model that answers the next message.
         composerRepoRow = ui.row(); composerRepoRow.setGravity(android.view.Gravity.CENTER_VERTICAL); composerRepoRow.setPadding(ui.dp(4), ui.dp(2), 0, 0);
         composerRepo = ui.text("", 13, 500, TEXT); composerRepo.setSingleLine(true); composerRepo.setEllipsize(TextUtils.TruncateAt.END);
@@ -3091,29 +3364,20 @@ public final class MainActivity extends Activity {
     private void refreshEngines() {
         if (composerEngines == null) return;
         String engine = workModels().engine();
-        String fingerprint = workModels().teamEnabled() + "|" + workModels().teamFallback() + "|" + workModels().teamAutomatic() + "|" + workModels().teamProfiles() + "|" + composerVideo + "|" + store.grok.connected() + "|" + engine + "\u0000" + store.openai.connected() + store.claude.connected() + store.gemini.connected() + store.nim.connected() + "\u0000" + (engine.isEmpty() ? "" : modelChip(engine));
+        String fingerprint = workModels().autoEffort() + "|" + composerVideo + "|" + store.grok.connected() + "|" + engine + "\u0000" + store.openai.connected() + store.claude.connected() + store.gemini.connected() + store.nim.connected() + "\u0000" + (engine.isEmpty() ? "" : modelChip(engine));
         if (fingerprint.equals(lastEngines)) return;
         lastEngines = fingerprint; composerEngines.removeAllViews();
         if (engine.isEmpty() || !store.ready(engine)) composerEngines.addView(modelText(new String[]{"AI 연결·선택", ""}, "작업 AI 연결하고 고르기", this::pickWorkProvider));
         if (!engine.isEmpty() && store.ready(engine)) {
             ScopedModels selection = workModels();
-            if (selection.teamEnabled() || selection.teamFallback()) {
-                TextView team = ui.text(selection.teamEnabled() && selection.teamAutomatic() ? "자동 팀" : selection.teamEnabled() ? "팀 " + dev.jun.gyeot.core.TeamPlan.enabled(selection.teamProfiles()).size() : "한도 전환", 13, 600, TEXT);
-                team.setGravity(android.view.Gravity.CENTER); team.setBackground(ui.shape(FILL, 99)); team.setPadding(ui.dp(10), 0, ui.dp(10), 0);
-                team.setContentDescription("에이전트 팀과 한도 자동 전환 설정"); team.setOnClickListener(v -> teamUi().show()); Ui.pressable(team, false);
-                LinearLayout.LayoutParams tp = new LinearLayout.LayoutParams(-2, ui.dp(32)); tp.rightMargin = ui.dp(4); composerEngines.addView(team, tp);
-            }
             String[] parts = chipParts(selection, engine);
             composerEngines.addView(modelText(parts, "모델과 생각 깊이 바꾸기, 지금 " + modelChip(engine), () -> modelPopover(composerEngines.getChildAt(composerEngines.getChildCount() - 1))));
         }
     }
-    /**
-     * The repository chip on the line under the field: "▢ name ⌄", or "▢ ⌄" while none is chosen (its tooltip and spoken name
-     * say 저장소 없음). Shown while GitHub is connected and used by 작업창 (설정 → 커넥터 → GitHub); a tap opens the picker.
-     */
+    /** The room's local selection stays visible even when the GitHub connection is off. */
     private void refreshRepo() {
         if (composerRepoRow == null) return;
-        boolean shown = store.githubConnected() && store.settings.getBoolean("githubCoding", true) && !store.scopedModelsUnavailable;
+        boolean shown = !store.scopedModelsUnavailable;
         String repo = "";
         if (shown) { try { repo = workModels().repo(); } catch (Exception e) { shown = false; } }
         String fingerprint = shown + "\u0000" + repo + "\u0000" + workId + "\u0000" + composerOneRow;
@@ -3121,12 +3385,10 @@ public final class MainActivity extends Activity {
         lastRepo = fingerprint;
         composerRepo.setVisibility(shown ? View.VISIBLE : View.GONE);
         if (!shown) return;
-        // Small, on the line under the field: the repository icon alone while none is chosen, else the icon and the
-        // repository's name (its owner left out), cut short past a few words.
         composerRepo.setMaxWidth(ui.dp(composerOneRow ? 220 : 150));
-        String name = repo.substring(repo.indexOf('/') + 1);
+        String name = repo.isEmpty() ? "저장소 없음" : repo.substring(repo.indexOf('/') + 1);
         android.text.SpannableStringBuilder label = new android.text.SpannableStringBuilder(name);
-        if (!name.isEmpty()) label.setSpan(new android.text.style.StyleSpan(android.graphics.Typeface.BOLD), 0, label.length(), 0);
+        if (!repo.isEmpty()) label.setSpan(new android.text.style.StyleSpan(android.graphics.Typeface.BOLD), 0, label.length(), 0);
         composerRepo.setText(label);
         android.graphics.drawable.Drawable icon = getDrawable(R.drawable.ic_repo).mutate(); icon.setTint(MUTED); icon.setBounds(0, 0, ui.dp(16), ui.dp(16));
         android.graphics.drawable.Drawable chevron = getDrawable(R.drawable.ic_chevron_down).mutate(); chevron.setTint(MUTED); chevron.setBounds(0, 0, ui.dp(14), ui.dp(14));
@@ -3142,10 +3404,10 @@ public final class MainActivity extends Activity {
         ScopedModels selection = workModels(); String current;
         try { current = selection.repo(); } catch (Exception e) { store.error(e.getMessage()); return; }
         boolean fresh = workId.isEmpty();
-        new GitHubRepoPicker(this, ui, store, "GitHub 저장소", fresh ? "새 작업창이 일할 저장소예요 · 기본 저장소는 그대로예요" : "이 작업창은 다음 메시지부터 이 저장소에서 일해요", current, () -> openSettings("github"), repo -> {
+        new GitHubRepoPicker(this, ui, store, "GitHub 저장소", fresh ? "새 작업의 저장소를 선택해요" : "다음 메시지부터 적용해요", current, () -> openSettings("github"), repo -> {
             try { selection.repo(repo); } catch (Exception e) { store.error(e.getMessage()); return; }
             lastRepo = ""; updateComposer();
-            store.status(repo.isEmpty() ? "저장소 없이 일해요 · 대화에서 저장소를 말해 주세요" : (fresh ? "새 작업창은 " : "이 작업창은 다음 메시지부터 ") + repo + "에서 일해요");
+            store.status(repo.isEmpty() ? "저장소 없이 작업해요" : (fresh ? "새 작업창은 " : "이 작업창은 다음 메시지부터 ") + repo + "에서 일해요");
         }).show();
     }
     /** "Sonnet 5.5  보통 ⌄": the model in the text color, the depth quieter, a small chevron; no icon, no box (as in Claude's and ChatGPT's apps). */
@@ -3163,9 +3425,11 @@ public final class MainActivity extends Activity {
         Reasoning.Profile profile = engineProfile(engine, model); String effort = selection.effort(engine, model);
         String name = modelLabel(engine, model) + (WorkBook.CHATGPT.equals(engine) && "fast".equals(selection.speed(model)) ? " Fast" : "");
         if (profile.efforts.isEmpty()) return new String[]{name, ""};
+        // 생각 깊이 자동 (core/EffortJudge): a free model picks the level per request.
+        if (selection.autoEffort()) return new String[]{name, ModelPopover.AUTO_DEPTH};
         return new String[]{name, effortWord(engine, effort.isEmpty() ? profile.defaultEffort : effort)};
     }
-    private static String effortWord(String engine, String effort) { return WorkBook.CHATGPT.equals(engine) ? Reasoning.gptShortLabel(effort) : WorkBook.CLAUDE.equals(engine) ? Reasoning.claudeLabel(effort) : effortName(effort); }
+    private static String effortWord(String engine, String effort) { return WorkBook.gpt(engine) ? Reasoning.gptShortLabel(effort) : WorkBook.CLAUDE.equals(engine) ? Reasoning.claudeLabel(effort) : effortName(effort); }
     /** The small menu over the chip (ModelPopover); its 더 많은 모델·설정 opens the full sheet (pickWorkModel). */
     private void modelPopover(View anchor) {
         ScopedModels selection = workModels();
@@ -3175,15 +3439,13 @@ public final class MainActivity extends Activity {
             @Override public Reasoning.Profile profile(String engine, String model) { return engineProfile(engine, model); }
             @Override public String effortLabel(String engine, String effort) { return effortWord(engine, effort); }
             @Override public String effortHint(String effort, String fallback) { return MainActivity.effortHint(effort, fallback); }
-            @Override public String team() {
-                return selection.teamEnabled() ? (selection.teamAutomatic() ? "자동" : dev.jun.gyeot.core.TeamPlan.enabled(selection.teamProfiles()).size() + "명") : selection.teamFallback() ? "한도 전환" : "꺼짐";
-            }
-        }, engine -> chooseEngine(selection, engine), this::pickWorkModel, () -> teamUi().show(), () -> { lastEngines = ""; updateComposer(); store.changed(); }).show(anchor);
+            @Override public String team() { return teamUi().word(); }
+        }, engine -> chooseEngine(selection, engine), this::pickWorkModel, () -> teamUi().show(anchor), () -> { lastEngines = ""; updateComposer(); store.changed(); }).autoDepth().show(anchor);
     }
     private void pickWorkProvider() {
         ScopedModels selection = workModels();
         Ui.Sheet sheet = ui.selectionSheet("이 작업창의 AI", "다른 작업창과 음성·녹음 설정은 바뀌지 않아요");
-        for (String engine : new String[]{WorkBook.CHATGPT, WorkBook.CLAUDE, WorkBook.GEMINI, WorkBook.GROK, WorkBook.NIM, WorkBook.ANTIGRAVITY, WorkBook.GROQ})
+        for (String engine : dev.jun.gyeot.core.TeamPlan.ENGINES)
             sheet.body.addView(ui.listRow(0, ACCENT, WorkBook.author(engine), store.ready(engine) ? modelChip(engine) : "연결 필요", ui.chevron(), () -> { sheet.dismiss(); chooseEngine(selection, engine); }));
         sheet.show();
     }
@@ -3196,17 +3458,26 @@ public final class MainActivity extends Activity {
         if (!store.ready(engine)) {
             boolean gemini = WorkBook.GEMINI.equals(engine);
             store.error(gemini ? "Gemini API 키를 먼저 넣어 주세요." : name + "를 먼저 연결해 주세요.");
-            openSettings(WorkBook.CLAUDE.equals(engine) ? "claude" : gemini ? "key" : WorkBook.GROK.equals(engine) ? "grok" : WorkBook.GROQ.equals(engine) ? "groq" : WorkBook.ANTIGRAVITY.equals(engine) ? "antigravity" : WorkBook.NIM.equals(engine) ? "nim" : "chatgpt"); return;
+            openSettings(settingsPage(engine)); return;
         }
         store.status("다음 메시지부터 답하는 모델: " + name + " · 앞의 대화도 이어서 봐요"); store.changed(); updateComposer();
     }
     // Catalogs are account-wide; selections belong only to this room or recording.
+    /** The settings page that connects engine (설정 → AI 연결). */
+    static String settingsPage(String engine) {
+        return WorkBook.CLAUDE.equals(engine) ? "claude" : WorkBook.GEMINI.equals(engine) ? "key" : WorkBook.GROK.equals(engine) ? "grok" : WorkBook.GROQ.equals(engine) ? "groq"
+            : WorkBook.ANTIGRAVITY.equals(engine) ? "antigravity" : WorkBook.NIM.equals(engine) ? "nim" : WorkBook.OPENAI.equals(engine) ? OPENAI_API_PAGE : "chatgpt";
+    }
+    /** 설정 → OpenAI API (an API key, paid on the OpenAI Platform account; ChatGPT is the plan sign-in). */
+    static final String OPENAI_API_PAGE = "openaiApi";
     private JSONArray engineModels(String engine) {
+        if (WorkBook.OPENAI.equals(engine)) return new TeamRoster(store).catalog(engine);
         return WorkBook.CLAUDE.equals(engine) ? store.claude.models() : WorkBook.GEMINI.equals(engine) ? store.gemini.models() : WorkBook.GROK.equals(engine) ? store.grok.models() : WorkBook.GROQ.equals(engine) ? store.groqModels.models() : WorkBook.ANTIGRAVITY.equals(engine) ? store.antigravity.models() : WorkBook.NIM.equals(engine) ? store.nim.models() : store.openai.models();
     }
     private ScopedModels workModels() { return new ScopedModels(store, workId); }
     private String workEngineName() { return WorkBook.author(workModels().engine()); }
     private Reasoning.Profile engineProfile(String engine, String model) {
+        if (WorkBook.OPENAI.equals(engine)) return new TeamRoster(store).profile(engine, model);
         return WorkBook.CLAUDE.equals(engine) ? store.claude.profile(model) : WorkBook.GEMINI.equals(engine) ? store.gemini.profile(model) : WorkBook.GROK.equals(engine) ? store.grok.profile(model) : WorkBook.GROQ.equals(engine) ? store.groqModels.profile(model) : WorkBook.ANTIGRAVITY.equals(engine) ? store.antigravity.profile(model) : WorkBook.NIM.equals(engine) ? store.nim.profile(model) : store.openai.reasoningProfile(model);
     }
     /** "Opus 5.5 · 중간": the engine's model and its reasoning level as saved for that model. */
@@ -3216,7 +3487,7 @@ public final class MainActivity extends Activity {
         if (model.isBlank()) return "모델 고르기";
         Reasoning.Profile profile = engineProfile(engine, model);
         String effort = selection.effort(engine, model);
-        return modelLabel(engine, model) + (WorkBook.CHATGPT.equals(engine) && "fast".equals(selection.speed(model)) ? " · Fast 요청" : "") + (profile.efforts.isEmpty() ? "" : " · " + (effort.isEmpty() ? "기본" + (profile.defaultEffort.isEmpty() ? "" : "(" + (WorkBook.CHATGPT.equals(engine) ? Reasoning.gptShortLabel(profile.defaultEffort) : effortName(profile.defaultEffort)) + ")") : (WorkBook.CHATGPT.equals(engine) ? Reasoning.gptShortLabel(effort) : effortName(effort))));
+        return modelLabel(engine, model) + (WorkBook.CHATGPT.equals(engine) && "fast".equals(selection.speed(model)) ? " · Fast 요청" : "") + (profile.efforts.isEmpty() ? "" : " · " + (effort.isEmpty() ? "기본" + (profile.defaultEffort.isEmpty() ? "" : "(" + (WorkBook.gpt(engine) ? Reasoning.gptShortLabel(profile.defaultEffort) : effortName(profile.defaultEffort)) + ")") : (WorkBook.gpt(engine) ? Reasoning.gptShortLabel(effort) : effortName(effort))));
     }
     /**
      * A model's name from the engine's catalog, without the "Claude " or "Gemini " the capsule already says. A Gemini model
@@ -3225,7 +3496,7 @@ public final class MainActivity extends Activity {
     private String modelLabel(String engine, String id) {
         boolean claude = WorkBook.CLAUDE.equals(engine), gemini = WorkBook.GEMINI.equals(engine);
         JSONArray models = engineModels(engine);
-        String name = gemini ? GeminiWork.label(id) : id;
+        String name = gemini ? GeminiWork.label(id) : WorkBook.OPENAI.equals(engine) ? dev.jun.gyeot.core.OpenAiApiModels.name(id) : id;
         for (int i = 0; i < models.length(); i++) if (models.optJSONObject(i) != null && id.equals(models.optJSONObject(i).optString("id"))) name = models.optJSONObject(i).optString("name", name);
         return claude && name.startsWith("Claude ") ? name.substring(7) : gemini && name.startsWith("Gemini ") ? name.substring(7) : name;
     }
@@ -3247,6 +3518,13 @@ public final class MainActivity extends Activity {
             case "max", "ultra" -> "할 수 있는 만큼 오래 생각해요. 가장 느리고 사용량이 많아요.";
             default -> fallback.isEmpty() ? "모델이 알아서 깊이를 정해요." : "기본으로 두면 ‘" + effortName(fallback) + "’ 깊이로 생각해요.";
         };
+    }
+    /** OpenAI API: a model's price on the key (core/Prices), and that ChatGPT's plan has it too, where it costs nothing. */
+    static String apiModelLine(JSONObject model) {
+        dev.jun.gyeot.core.Prices.Price price = dev.jun.gyeot.core.Prices.of(model.optString("id"));
+        String paid = price == null ? "" : "100만 토큰 " + price.pair();
+        // What "the plan has it too" means, said whole (준: "구독에도가 뭐야", "너무 이상한 표기법").
+        return model.optBoolean("inPlan") ? (paid.isEmpty() ? "" : paid + " · ") + "ChatGPT 구독으로 쓰면 무료" : paid;
     }
     /** One line on what a model is good at, read from its id; its id when there is nothing sure to say, "" when the name already is the id. */
     private static String modelHint(String engine, String id, String name) {
@@ -3286,9 +3564,9 @@ public final class MainActivity extends Activity {
             String engine = selection.engine();
             if (WorkBook.GEMINI.equals(engine) && !asked[0] && !store.gemini.listed()) { asked[0] = true; store.gemini.refreshModelsAsync(); }
             String current = selection.model(engine); JSONArray models = engineModels(engine);
-            shown[0] = engine + "\u0000" + models + "\u0000" + current + "\u0000" + selection.effort(engine, current) + "\u0000" + store.openai.modelsStatus();
-            providers.removeAllViews(); String[] ids = {WorkBook.CHATGPT, WorkBook.CLAUDE, WorkBook.GEMINI, WorkBook.GROK, WorkBook.NIM, WorkBook.ANTIGRAVITY, WorkBook.GROQ};
-            providers.addView(ui.pills(new String[]{"ChatGPT", "Claude", "Gemini", "Grok", "NIM", "Antigravity", "Groq"}, java.util.Arrays.asList(ids).indexOf(engine), index -> {
+            shown[0] = engine + "\u0000" + models + "\u0000" + current + "\u0000" + selection.effort(engine, current) + "\u0000" + store.gpt(engine).modelsStatus();
+            providers.removeAllViews(); String[] ids = {WorkBook.CHATGPT, WorkBook.CLAUDE, WorkBook.GEMINI, WorkBook.GROK, WorkBook.NIM, WorkBook.ANTIGRAVITY, WorkBook.GROQ, WorkBook.OPENAI};
+            providers.addView(ui.pills(new String[]{"ChatGPT", "Claude", "Gemini", "Grok", "NIM", "Antigravity", "Groq", "OpenAI API"}, java.util.Arrays.asList(ids).indexOf(engine), index -> {
                 if (ids[index].equals(selection.engine())) return;
                 try { selection.chooseEngine(ids[index]); } catch (Exception e) { store.error(e.getMessage()); return; }
                 search.setText(""); fill[0].run();
@@ -3302,7 +3580,7 @@ public final class MainActivity extends Activity {
             sheet.body.removeAllViews();
             if (engine.isEmpty()) { sheet.body.addView(ui.label("위에서 녹음이나 작업을 맡길 AI를 선택해 주세요.", 14, MUTED)); return; }
             if (!store.ready(engine)) sheet.body.addView(ui.button("선택한 AI 연결하기", false, () -> {
-                sheet.dismiss(); openSettings(WorkBook.CLAUDE.equals(engine) ? "claude" : WorkBook.GEMINI.equals(engine) ? "key" : WorkBook.GROK.equals(engine) ? "grok" : WorkBook.GROQ.equals(engine) ? "groq" : WorkBook.ANTIGRAVITY.equals(engine) ? "antigravity" : WorkBook.NIM.equals(engine) ? "nim" : "chatgpt");
+                sheet.dismiss(); openSettings(settingsPage(engine));
             }));
             LinearLayout selected = ui.row(); selected.setPadding(ui.dp(14), ui.dp(12), ui.dp(14), ui.dp(12));
             android.graphics.drawable.GradientDrawable selectedBg = ui.shape(ACCENT_SOFT, 16); selectedBg.setStroke(Math.max(1, ui.dp(0.5f)), ACCENT); selected.setBackground(selectedBg);
@@ -3311,9 +3589,9 @@ public final class MainActivity extends Activity {
             selected.addView(currentWords, new LinearLayout.LayoutParams(0, -2, 1)); selected.addView(ui.text("✓", 19, 700, ACCENT)); sheet.body.addView(selected);
             Reasoning.Profile profile = engineProfile(engine, current);
             if (!current.isBlank() && !profile.efforts.isEmpty()) {
-                TextView heading = ui.text(WorkBook.CHATGPT.equals(engine) ? "추론 레벨" : "생각 깊이", 12, 600, MUTED); heading.setPadding(ui.dp(2), ui.dp(14), 0, ui.dp(8)); sheet.body.addView(heading);
+                TextView heading = ui.text("생각 깊이", 12, 600, MUTED); heading.setPadding(ui.dp(2), ui.dp(14), 0, ui.dp(8)); sheet.body.addView(heading);
                 String[] values = profile.values(), names = new String[values.length]; String saved = selection.effort(engine, current); int chosen = 0;
-                for (int i = 0; i < values.length; i++) { names[i] = i == 0 ? (WorkBook.GEMINI.equals(engine) ? "기본 · " + (WorkBook.CHATGPT.equals(engine) ? Reasoning.gptShortLabel(profile.defaultEffort) : effortName(profile.defaultEffort)) : "기본") : (WorkBook.CHATGPT.equals(engine) ? Reasoning.gptShortLabel(values[i]) : effortName(values[i])); if (values[i].equals(saved)) chosen = i; }
+                for (int i = 0; i < values.length; i++) { names[i] = i == 0 ? (WorkBook.GEMINI.equals(engine) ? "기본 · " + (WorkBook.gpt(engine) ? Reasoning.gptShortLabel(profile.defaultEffort) : effortName(profile.defaultEffort)) : "기본") : (WorkBook.gpt(engine) ? Reasoning.gptShortLabel(values[i]) : effortName(values[i])); if (values[i].equals(saved)) chosen = i; }
                 sheet.body.addView(ui.pills(names, chosen, index -> {
                     if (values[index].equals(selection.effort(engine, current))) return;
                     try { selection.effort(engine, current, values[index]); } catch (Exception e) { store.error(e.getMessage()); }
@@ -3330,6 +3608,7 @@ public final class MainActivity extends Activity {
             for (int i = 0; i < models.length(); i++) {
                 JSONObject model = models.optJSONObject(i); if (model == null) continue;
                 String id = model.optString("id"), name = modelLabel(engine, id), hint = modelHint(engine, id, name); boolean on = id.equals(current);
+                if (WorkBook.OPENAI.equals(engine)) hint = apiModelLine(model) + (hint.isEmpty() ? "" : " · " + hint);
                 if (!(name + " " + id + " " + hint).toLowerCase(Locale.ROOT).contains(query)) continue;
                 found++;
                 LinearLayout row = ui.row(); row.setMinimumHeight(ui.dp(64)); row.setPadding(ui.dp(14), ui.dp(12), ui.dp(14), ui.dp(12));
@@ -3343,9 +3622,12 @@ public final class MainActivity extends Activity {
             if (found > 0) sheet.body.addView(list);
             else { TextView empty = ui.label(query.isEmpty() ? "모델 목록을 불러오는 중이거나 연결을 확인해야 해요." : "일치하는 모델이 없어요.", 14, MUTED); empty.setPadding(ui.dp(8), ui.dp(20), ui.dp(8), ui.dp(20)); sheet.body.addView(empty); }
             TextView note = ui.label(WorkBook.NIM.equals(engine) ? "NVIDIA 기본 생각 설정을 사용해요. 텍스트·이미지를 지원하며, 웹 검색·코드 실행·PDF 원본 전송은 제공하지 않아요." : "생각 깊이는 모델마다 기억해요. 깊을수록 느리고 사용량이 늘어요.", 12, MUTED); note.setPadding(ui.dp(2), ui.dp(14), ui.dp(2), 0); sheet.body.addView(note);
-            if (WorkBook.CHATGPT.equals(engine)) {
-                sheet.body.addView(ui.label(store.openai.modelsStatus(), 12, MUTED));
-                sheet.body.addView(ui.actions(ui.chip("목록 새로고침", store.openai::refreshModelsAsync)));
+            if (WorkBook.gpt(engine)) {
+                OpenAiAccount gpt = store.gpt(engine);
+                // OpenAI API: what the order means (the plan's models after the others, OpenAiApiModels).
+                if (WorkBook.OPENAI.equals(engine)) sheet.body.addView(ui.label(OpenAiApiUi.orderNote(store, new TeamRoster(store).catalog(WorkBook.OPENAI)), 12, MUTED));
+                sheet.body.addView(ui.label(gpt.modelsStatus(), 12, MUTED));
+                sheet.body.addView(ui.actions(ui.chip("목록 새로고침", gpt::refreshModelsAsync)));
             }
             if (WorkBook.GEMINI.equals(engine)) {
                 if (!store.gemini.notice.isBlank()) { TextView notice = ui.label(store.gemini.notice, 12, MUTED); notice.setPadding(0, ui.dp(8), 0, 0); sheet.body.addView(notice); }
@@ -3359,7 +3641,7 @@ public final class MainActivity extends Activity {
         });
         Runnable watch = () -> {
             String engine = selection.engine(), current = selection.model(engine);
-            if (sheet.isShowing() && !(engine + "\u0000" + engineModels(engine) + "\u0000" + current + "\u0000" + selection.effort(engine, current) + "\u0000" + store.openai.modelsStatus()).equals(shown[0])) fill[0].run();
+            if (sheet.isShowing() && !(engine + "\u0000" + engineModels(engine) + "\u0000" + current + "\u0000" + selection.effort(engine, current) + "\u0000" + store.gpt(engine).modelsStatus()).equals(shown[0])) fill[0].run();
         };
         fill[0].run(); store.observe(watch);
         sheet.setOnDismissListener(d -> { store.unobserve(watch); updateComposer(); if (recording && tab == 0 && recordingPage) showTab(0); }); sheet.show();
@@ -3474,7 +3756,7 @@ public final class MainActivity extends Activity {
         if (!composerImageAspect.isEmpty()) {
             LinearLayout mode = ui.row(); mode.setBackground(ui.shape(ACCENT_SOFT, 99));
             String ratio = switch (composerImageAspect) { case "square" -> "1:1"; case "portrait" -> "2:3"; case "landscape" -> "3:2"; default -> composerImageAspect; };
-            TextView label = ui.text((composerImageEdit ? "이미지 편집 · " : "이미지 · ") + ratio, 13, 600, ACCENT); label.setPadding(ui.dp(12), 0, ui.dp(6), 0);
+            TextView label = ui.text((composerAgyImage ? "Antigravity · " : "") + (composerImageEdit ? "이미지 편집 · " : "이미지 · ") + ratio, 13, 600, ACCENT); label.setPadding(ui.dp(12), 0, ui.dp(6), 0);
             label.setGravity(android.view.Gravity.CENTER); label.setMinHeight(ui.dp(40)); label.setOnClickListener(v -> drawInWork()); label.setContentDescription("이미지 옵션 바꾸기, " + ratio); mode.addView(label);
             android.widget.ImageView close = ui.iconButton(R.drawable.ic_close, 0, ACCENT, "이미지 모드 해제", () -> { composerImageAspect = ""; composerImageEdit = false; refreshFiles(); updateComposer(); });
             mode.addView(close, new LinearLayout.LayoutParams(ui.dp(36), ui.dp(40)));
@@ -3551,7 +3833,7 @@ public final class MainActivity extends Activity {
         if (composer == null) return;
         boolean working = tab == 3 && workRunning(), running = working && !composerCreatesMedia();
         refreshEngines(); refreshRepo();
-        composerInput.setHint(composerVideo && !running ? "원하는 장면이나 움직임을 적고 보내세요" : !composerImageAspect.isEmpty() && !running ? "원하는 그림을 적고 보내세요" : workModels().readyEngine().isEmpty() ? store.codexImages.connected() ? "원하는 그림을 적고 ‘그려줘’라고 보내세요" : "모델을 연결하고 메시지를 입력하세요"
+        composerInput.setHint(composerVideo && !running ? "원하는 장면이나 움직임을 적고 보내세요" : !composerImageAspect.isEmpty() && !running ? "원하는 그림을 적고 보내세요" : workModels().readyEngine().isEmpty() ? store.codexImages.connected() ? "원하는 그림을 적고 ‘그려줘’라고 보내세요" : "모델을 연결하면 보낼 수 있어요"
             : running ? "추가 지시 보내기 · 다음 단계에 반영" : workId.isEmpty() ? workEngineName() + "에게 새 일 맡기기" : workEngineName() + "에게 이어서 지시하기");
         composerRunning = running;
         boolean stops = composerWouldStop(), offers = !stops && composerOffersVoice();
@@ -3569,20 +3851,64 @@ public final class MainActivity extends Activity {
         if (progress == null) return;
         workStageView.setText(progress.summary);
         if (workTimelineView != null) {
-            StringBuilder lines = new StringBuilder("실행 단계 요약만 표시하며 비공개 추론은 표시하지 않아요.\n");
-            for (dev.jun.gyeot.core.WorkRunState.Event event : progress.events)
-                lines.append(Math.max(0, (event.timestampMs - progress.startedAtMs) / 1000)).append("초 · ").append(event.label).append('\n');
-            if (progress.stalled) lines.append("최근 통신이 없어요. 완료 여부는 아직 확인되지 않았으며 자동으로 재시도하지 않아요. 멈춤을 누르면 연결을 종료할 수 있어요.");
-            workTimelineView.setText(lines.toString().stripTrailing());
+            android.text.SpannableStringBuilder lines = new android.text.SpannableStringBuilder();
+            int total = progress.events.size();
+            for (int i = 0; i < total; i++) {
+                dev.jun.gyeot.core.WorkRunState.Event event = progress.events.get(i);
+                boolean latest = i == total - 1;
+                if (lines.length() > 0) lines.append('\n');
+                long sec = Math.max(0, (event.timestampMs - progress.startedAtMs) / 1000);
+                String mark = latest ? "● " : "✓ ";
+                int markStart = lines.length();
+                lines.append(mark);
+                lines.setSpan(new android.text.style.ForegroundColorSpan(latest ? ACCENT : Ui.SUCCESS),
+                        markStart, lines.length(), android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+
+                String elapsed = formatWorkElapsed(sec) + "  ";
+                int timeStart = lines.length();
+                lines.append(elapsed);
+                lines.setSpan(new android.text.style.ForegroundColorSpan(MUTED),
+                        timeStart, lines.length(), android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+
+                int labelStart = lines.length();
+                lines.append(event.label);
+                lines.setSpan(new android.text.style.ForegroundColorSpan(latest ? TEXT : MUTED),
+                        labelStart, lines.length(), android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+                if (latest) {
+                    lines.setSpan(new android.text.style.StyleSpan(android.graphics.Typeface.BOLD),
+                            labelStart, lines.length(), android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+                }
+            }
+            if (progress.stalled) {
+                if (lines.length() > 0) lines.append("\n\n");
+                int warnStart = lines.length();
+                lines.append("⚠ 최근 통신이 없어요. 완료 여부는 아직 확인되지 않았으며 자동으로 재시도하지 않아요. 멈춤을 누르면 연결을 종료할 수 있어요.");
+                lines.setSpan(new android.text.style.ForegroundColorSpan(WARNING),
+                        warnStart, lines.length(), android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+            }
+            if (lines.length() > 0) lines.append("\n\n");
+            int footStart = lines.length();
+            lines.append("실행 단계 요약만 표시해요 (비공개 추론 제외)");
+            lines.setSpan(new android.text.style.ForegroundColorSpan(MUTED),
+                    footStart, lines.length(), android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+            lines.setSpan(new android.text.style.RelativeSizeSpan(0.86f),
+                    footStart, lines.length(), android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+            workTimelineView.setText(lines);
         }
         // Gray while it works; amber only when the connection has gone quiet. Red is for real errors.
         int tone = progress.stalled ? WARNING : MUTED;
         if (workStageView.getCurrentTextColor() != tone) { workStageView.setTextColor(tone); ui.foldArrow(workStageView, workId.equals(workLogOpen)); }
     }
+    static String formatWorkElapsed(long seconds) {
+        long s = Math.max(0, seconds);
+        if (s < 60) return s + "초";
+        long m = s / 60, rem = s % 60;
+        return rem == 0 ? m + "분" : m + "분 " + rem + "초";
+    }
 
     /** Keep optional image controls with attachments; ordinary drawing requests use the regular send button. */
     private WorkTeamUi teamUi() {
-        return new WorkTeamUi(this, ui, store, workModels(), this::engineModels, this::modelLabel, this::engineProfile, () -> { lastEngines = ""; updateComposer(); });
+        return new WorkTeamUi(this, ui, store, workModels(), this::modelLabel, () -> { lastEngines = ""; updateComposer(); });
     }
     private void refreshTeamProgress() {
         if (workTeamView == null || workId.isEmpty()) return;
@@ -3593,7 +3919,7 @@ public final class MainActivity extends Activity {
             if (agents != null && agents.length() > 0 || switches != null && switches.length() > 0) {
                 WorkTeamUi team = teamUi();
                 Button capsule = ui.chip(agents == null || agents.length() == 0 ? "모델 전환 기록 보기" : team.summary(agents), () -> {
-                    Ui.Sheet sheet = ui.selectionSheet("팀 진행 상황", "각 작업을 누르면 결과와 모델 전환을 볼 수 있어요");
+                    Ui.Sheet sheet = ui.selectionSheet("팀 진행 상황", "팀원을 누르면 보고와 모델 전환을 볼 수 있어요");
                     String threadId = workId; String[] drawn = {""};
                     Runnable update = () -> {
                         JSONArray rows = store.workAgents.get(threadId), changes = store.workSwitches.get(threadId);
@@ -3619,16 +3945,14 @@ public final class MainActivity extends Activity {
     }
     private void composerOptions() {
         Ui.Sheet sheet = ui.selectionSheet("만들기와 첨부", "내용은 대화 입력창에 적어 주세요");
-        sheet.body.addView(ui.listRow(R.drawable.ic_team, Ui.INDIGO, "에이전트 팀", "병렬 작업과 한도 자동 전환", ui.chevron(), () -> { sheet.dismiss(); teamUi().show(); }));
-        // The repository this 작업창 works in; also the way in before GitHub is connected, when the chip over the field is hidden.
+        sheet.body.addView(ui.listRow(R.drawable.ic_team, Ui.INDIGO, "에이전트 팀", "위임 방식 " + teamUi().word() + " · 역할별 모델", ui.chevron(), () -> { sheet.dismiss(); teamUi().show(null); }));
         String repo = "";
         try { repo = workModels().repo(); } catch (Exception ignored) {}
-        LinearLayout github = ui.listRow(R.drawable.ic_repo, Ui.INDIGO, "GitHub 저장소", !store.githubConnected() ? "연결 안 됨 · 연결하면 저장소를 골라요"
-            : !store.settings.getBoolean("githubCoding", true) ? "꺼져 있어요 · 작업창에서 GitHub를 쓰지 않아요" : repo.isEmpty() ? "저장소 없음" : repo, ui.chevron(), () -> { sheet.dismiss(); pickRepo(); });
+        LinearLayout github = ui.listRow(R.drawable.ic_repo, Ui.INDIGO, "GitHub 저장소", repo.isEmpty() ? "저장소 없음" : repo, ui.chevron(), () -> { sheet.dismiss(); pickRepo(); });
         TextView state = ((Ui.ListRow) github).parts.subtitle(); state.setSingleLine(false); state.setMaxLines(2);
         sheet.body.addView(github);
         sheet.body.addView(ui.listRow(R.drawable.ic_add, Ui.GRAY, "사진·파일 첨부", "사진과 문서를 대화에 첨부", ui.chevron(), () -> { sheet.dismiss(); pickFiles(); }));
-        sheet.body.addView(ui.listRow(R.drawable.ic_gallery, Ui.MINT, "이미지 생성", "ChatGPT · 비율과 편집 옵션", ui.chevron(), () -> { sheet.dismiss(); drawInWork(); }));
+        sheet.body.addView(ui.listRow(R.drawable.ic_gallery, Ui.MINT, "이미지 생성", "GPT 이미지 · Antigravity", ui.chevron(), () -> { sheet.dismiss(); drawInWork(); }));
         sheet.body.addView(ui.listRow(R.drawable.ic_video, Ui.INDIGO, "동영상 생성", "Grok · 720p / 1080p", ui.chevron(), () -> { sheet.dismiss(); workVideoOptions(); })); sheet.show();
     }
     private void workVideoOptions() {
@@ -3669,7 +3993,10 @@ public final class MainActivity extends Activity {
         boolean edit = composerImageEdit;
         if (composerImageAspect.isEmpty()) for (int i = 0; i < store.workFiles.length(); i++)
             if (WorkBook.IMAGE.equals(store.workFiles.optJSONObject(i).optString("kind"))) edit = true;
-        ui.imageOptions(aspect, edit, (chosen, editing) -> {
+        boolean agy = composerImageAspect.isEmpty() ? PictureMaker.prefersAntigravity(store, workModels().engine()) : composerAgyImage;
+        ui.imageOptions(aspect, edit, agy, (chosen, editing, useAgy) -> {
+            if (useAgy && !store.antigravity.connected()) { store.error(AgyPictures.LOGIN); openSettings("antigravity"); return; }
+            composerAgyImage = useAgy;
             composerVideo = false; composerVideoSource = ""; lastEngines = ""; composerImageAspect = chosen; composerImageEdit = editing; refreshFiles(); updateComposer(); typeInComposer(null);
         }).show();
     }
@@ -3729,8 +4056,11 @@ public final class MainActivity extends Activity {
         if (text.isEmpty() && (store.workFiles.length() == 0 || !composerImageAspect.isEmpty())) { input.setError(composerImageAspect.isEmpty() ? "맡길 일을 적어 주세요." : "그릴 내용을 대화 입력창에 적어 주세요."); return; }
         JSONObject picture = null, thread = WorkBook.find(store.works(), threadId);
         if (!composerImageAspect.isEmpty()) {
-            if (!store.codexImages.connected() && (!store.openai.connected() || store.openai.usesPlan())) { store.error("이미지용 Codex 연결이 필요해요. 설정 → ChatGPT에서 연결해 주세요."); openSettings("chatgpt"); return; }
-            try { picture = Drawing.composerArguments(text, thread == null ? null : thread.optJSONArray("messages"), composerImageAspect, composerImageEdit, store.codexImages.connected()); }
+            if (composerAgyImage && !store.antigravity.connected()) { store.error(AgyPictures.LOGIN); openSettings("antigravity"); return; }
+            if (!composerAgyImage && !store.codexImages.connected() && (!store.openai.connected() || store.openai.usesPlan())) { store.error("이미지용 Codex 연결이 필요해요. 설정 → ChatGPT에서 연결해 주세요."); openSettings("chatgpt"); return; }
+            try { picture = Drawing.composerArguments(text, thread == null ? null : thread.optJSONArray("messages"), composerImageAspect, composerImageEdit, !composerAgyImage && store.codexImages.connected());
+                if (composerAgyImage) picture.put("renderer", WorkBook.ANTIGRAVITY);
+            }
             catch (Exception e) { input.setError(e.getMessage()); return; }
         }
         if (picture == null && workModels().readyEngine().isEmpty()) {
@@ -3748,13 +4078,13 @@ public final class MainActivity extends Activity {
                 // Persist admission before clearing the composer. A full queue or disk error preserves the draft and attachments.
                 store.changeWorks(list -> { dev.jun.gyeot.core.WorkQueue.add(WorkBook.find(list, threadId), text, store.workFiles, selection.readyEngine(), selection.model(selection.engine()), selection.effectiveEffort(selection.engine(), selection.model(selection.engine())), selection.snapshot(), System.currentTimeMillis()); return null; });
                 input.setText(""); store.workFiles = new JSONArray(); refreshFiles(); updateComposer();
-                store.status("추가 지시를 저장했어요. 같은 AI의 작업은 현재 처리 뒤 다음 단계에 반영해요.");
+                store.status("추가 지시를 저장했어요. AI가 다음 단계로 넘어갈 때 바로 전해요.");
             } catch (Exception e) { input.setError(e.getMessage() == null ? "지시를 보관하지 못했어요. 입력은 남겨 두었어요." : e.getMessage()); }
             return;
         }
         Intent intent = new Intent(this, AssistantService.class).setAction(AssistantService.WORK_SEND).putExtra("thread", threadId).putExtra("text", text).putExtra("engine", selection.readyEngine()).putExtra("modelSelection", selection.snapshot().toString());
         if (picture != null) {
-            store.settings.edit().putBoolean("workImages", true).apply(); intent.putExtra("picture", picture.toString()).putExtra("engine", WorkBook.CHATGPT);
+            store.settings.edit().putBoolean("workImages", true).apply(); intent.putExtra("picture", picture.toString()).putExtra("engine", composerAgyImage ? WorkBook.ANTIGRAVITY : WorkBook.CHATGPT);
         }
         input.setText("");
         if (store.workFiles.length() > 0) { String key = UUID.randomUUID().toString(); store.workOutbox.put(key, store.workFiles); intent.putExtra("files", key); store.workFiles = new JSONArray(); }
@@ -3952,7 +4282,7 @@ public final class MainActivity extends Activity {
         if (in) actions.add(ui.pill("질문해 보기", 0, false, this::askAntigravity));
         cli.addView(ui.pills(actions.toArray(new View[0])));
         add(cli, 0);
-        add(ui.footer("Google 공식 Antigravity CLI(agy)를 앱 안의 Linux에서 실행해요. 로그인은 CLI가 직접 하고, 로그인 정보는 Linux 안에만 있어요. 메인 대화·작업창·나의학교의 모델 메뉴에서 ‘Antigravity’를 고르면 agy의 Gemini·Claude·GPT 모델로 답해요(앱의 도구·검색·첨부 없이 글로만)."), 16);
+        add(ui.footer("Google 공식 Antigravity CLI(agy)를 앱 안의 Linux에서 실행해요. 로그인은 CLI가 직접 하고, 로그인 정보는 Linux 안에만 있어요. 메인 대화·작업창·나의학교의 모델 메뉴에서 ‘Antigravity’를 고르면 agy의 Gemini·Claude·GPT 모델로 답해요. 이미지 생성·사진 편집은 작업창의 ＋ → 이미지 생성 → Antigravity에서도 쓸 수 있어요."), 16);
         if (st == null && !agyChecking) {
             agyChecking = true;
             new Thread(() -> { AntigravityCli.Status found = store.antigravity.refresh(); agyStatus = found; agyChecking = false;
@@ -4012,8 +4342,9 @@ public final class MainActivity extends Activity {
             add(ui.sectionHeader("앱이 Groq에 맡기는 일 · 오늘"), 0);
             String voiceGroq = ""; try { ScopedModels v = ScopedModels.voiceControlIfSet(store); if (v != null && WorkBook.GROQ.equals(v.engine())) voiceGroq = v.model(WorkBook.GROQ); } catch (Exception unknown) {}
             // 음성조작 모드's Groq model too (GPT OSS 20B chosen there had no row: 준 "Groq gpt oss 20b 한도가 안 나와").
-            String[] work = voiceGroq.isBlank() ? new String[]{GroqWork.CHORES, BuddyTalk.qwen(store), GroqWork.SEARCH, GroqWork.WHISPER} : new String[]{GroqWork.CHORES, BuddyTalk.qwen(store), GroqWork.SEARCH, GroqWork.WHISPER, voiceGroq};
-            String[] what = {"잡일 · 요약·정리·제안·돌아보기 (항상 먼저)", "퍼레 두뇌 · 홈 화면 대화", "웹 검색 · 음성 비서의 검색", "받아쓰기 · 녹음·첨부 음성", "음성조작 모드 · 할 일 고르기"};
+            // 퍼레's quick brain is GPT OSS 120B, 잡일's own (BuddyTalk.quickModel): one row for both.
+            String[] work = voiceGroq.isBlank() ? new String[]{GroqWork.CHORES, GroqWork.SEARCH, GroqWork.WHISPER} : new String[]{GroqWork.CHORES, GroqWork.SEARCH, GroqWork.WHISPER, voiceGroq};
+            String[] what = {"잡일 · 퍼레 두뇌 · 요약·정리·제안·홈 화면 대화", "웹 검색 · 음성 비서의 검색", "받아쓰기 · 녹음·첨부 음성", "음성조작 모드 · 할 일 고르기"};
             LinearLayout uses = ui.group(); long now = System.currentTimeMillis();
             java.util.List<dev.jun.gyeot.core.GeminiQuota.Row> rows = dev.jun.gyeot.core.GeminiQuota.rows(store.geminiQuota(), work, now);
             for (int i = 0; i < work.length; i++) {
@@ -4051,7 +4382,7 @@ public final class MainActivity extends Activity {
                     String age = switch (v.optString("age")) { case "child" -> "어린이"; case "teenager" -> "10대"; case "young_adult" -> "청년"; case "middle_age" -> "중년"; case "elder" -> "어르신"; default -> ""; };
                     String sub = (age.isEmpty() ? "" : age + " · ") + ("female".equals(v.optString("gender")) ? "여성" : "male".equals(v.optString("gender")) ? "남성" : "") + (mine ? " · 지금 퍼레 목소리" : "");
                     ui.addRow(list, ui.listRow(0, 0, (mine ? "✓ " : "") + v.optString("name"), sub.replaceAll("^ · ", ""), v.optString("preview").startsWith("https://") ? ui.smallChip("듣기", () -> BuddyVoice.preview(v.optString("preview"))) : null,
-                        () -> { t.choose(v); android.widget.Toast.makeText(this, "퍼레 목소리를 ‘" + v.optString("name") + "’(으)로 바꿨어요", android.widget.Toast.LENGTH_SHORT).show(); }), i < voices.length() - 1);
+                        () -> { t.choose(v); android.widget.Toast.makeText(this, "퍼레 목소리를 ‘" + v.optString("name") + "’" + dev.jun.gyeot.core.Brand.euro(v.optString("name")).substring(v.optString("name").length()) + " 바꿨어요", android.widget.Toast.LENGTH_SHORT).show(); }), i < voices.length() - 1);
                 }
                 add(list, 0);
             }
@@ -4079,6 +4410,70 @@ public final class MainActivity extends Activity {
         if (typecastListRow instanceof Ui.ListRow row && row.parts.subtitle() != null) {
             String state = typecastListState(); row.parts.subtitle().setText(state); row.setContentDescription("타입캐스트, " + state);
         }
+    }
+    /**
+     * 설정 → ElevenLabs, drawn again when its credits are read or a notice is said (준: "일레븐랩스 남은 크레딧이 안떠": the page
+     * was drawn once, so credits read after it opened, or after the key was saved, never showed until it was opened again).
+     */
+    /** 설정 → OpenRouter, drawn again when its key is checked or read (asked as the page opens, at most once in two minutes). */
+    private LinearLayout openRouterBox; private String lastOpenRouter;
+    private void refreshOpenRouter() {
+        if (openRouterBox == null) return;
+        OpenRouterAccount o = store.openrouter;
+        o.refresh(false);
+        String seen = o.connected() + "|" + o.version + "|" + o.busy + "|" + o.reading + "|" + o.notice;
+        if (seen.equals(lastOpenRouter)) return;
+        lastOpenRouter = seen;
+        openRouterBox.removeAllViews();
+        openRouterBox.addView(new OpenRouterUi(this, ui, store, this::refreshOpenRouter).page());
+    }
+    /** 설정 → 디시전, drawn again when a decision is counted, OpenRouter's list changes or a choice moves (DecisionCenterUi). */
+    private LinearLayout decisionsBox; private String lastDecisions;
+    private void refreshDecisions() {
+        if (decisionsBox == null) return;
+        OpenRouterModels m = store.openrouterModels;
+        String seen = store.decisionLog.version + "|" + m.version + "|" + m.syncing() + "|" + store.openrouter.connected() + "|" + Decisions.chosen(store) + "|" + VoiceControlService.judgeChosen(store)
+            + "|" + store.liquid.connected() + "|" + GptDecisions.usable(store) + "|" + Decisions.geminiKey(store);
+        if (seen.equals(lastDecisions)) return;
+        lastDecisions = seen;
+        int y = scroll == null ? 0 : scroll.getScrollY();
+        decisionsBox.removeAllViews();
+        decisionsBox.addView(new DecisionCenterUi(this, ui, store, () -> { lastDecisions = null; refreshDecisions(); }).page());
+        if (scroll != null) scroll.post(() -> scroll.scrollTo(0, y));
+    }
+    /** 설정 → API 맵 (ApiMapUi), drawn again after a change made from it, at the same place. */
+    private LinearLayout apiMapBox;
+    private void redrawApiMap() {
+        if (apiMapBox == null || !ApiMapUi.PAGE.equals(settingsPage)) return;
+        int y = scroll == null ? 0 : scroll.getScrollY();
+        apiMapBox.removeAllViews();
+        apiMapBox.addView(new ApiMapUi(this, ui, store, (page, jump) -> { settingsJump = jump == null ? "" : jump; openSettings(page); }, this::redrawApiMap).page());
+        if (scroll != null) scroll.post(() -> scroll.scrollTo(0, y));
+    }
+    /** 설정 → Liquid AI, drawn again when its key is checked or a notice is said. */
+    private LinearLayout liquidBox; private String lastLiquid;
+    private void refreshLiquid() {
+        if (liquidBox == null) return;
+        LiquidAccount l = store.liquid;
+        String seen = l.connected() + "|" + l.busy + "|" + l.notice;
+        if (seen.equals(lastLiquid)) return;
+        lastLiquid = seen;
+        liquidBox.removeAllViews();
+        liquidBox.addView(new LiquidUi(this, ui, store, () -> showTab(2)).page());
+    }
+    private LinearLayout elevenLabsBox; private String lastElevenLabs;
+    private void refreshElevenLabs() {
+        if (elevenLabsBox == null) return;
+        ElevenLabsAccount e = store.elevenlabs;
+        // Asked first (at most once in two minutes), so the page below is drawn already asking and its answer draws it again.
+        e.refresh(false);
+        String seen = e.connected() + "|" + e.version + "|" + e.busy + "|" + e.notice;
+        if (seen.equals(lastElevenLabs)) return;
+        // The state the page is drawn from, taken before it is drawn: an answer that comes while it is drawn (the read is on its
+        // own thread and can be quick) differs from it and draws it again. Taken after, it hid that answer for good.
+        lastElevenLabs = seen;
+        elevenLabsBox.removeAllViews();
+        elevenLabsBox.addView(new ElevenLabsUi(this, ui, store, () -> showTab(2)).page());
     }
     /** The typecast rows' minute; refreshTypecastUsage posts it again while one shows. */
     private final Runnable typecastMinute = this::refreshTypecastUsage;
@@ -4167,24 +4562,42 @@ public final class MainActivity extends Activity {
             if (phoneOn && !phoneConnected) ui.addRow(fix, ui.listRow(R.drawable.ic_phone, Ui.RED, "폰 조작 다시 연결하기", "접근성 연결이 끊겼어요", ui.chevron(), () -> openSettings("phone")), true);
             ui.add(sections, fix, 0);
         }
-        ui.add(sections, ui.sectionHeader("AI 연결"), 0);
+        // The groups in one column on a phone; on a wide window (the opened fold, a tablet) in two, so the home is not three
+        // screens of rows as wide as the window: the connections and what the AIs are used for on the left, the rest on the right.
+        LinearLayout left = sections, right = sections;
+        if (getResources().getConfiguration().screenWidthDp >= 700) {
+            LinearLayout columns = ui.row(); columns.setGravity(android.view.Gravity.TOP); columns.setBaselineAligned(false);
+            left = ui.column(); right = ui.column();
+            columns.addView(left, new LinearLayout.LayoutParams(0, -2, 1));
+            LinearLayout.LayoutParams beside = new LinearLayout.LayoutParams(0, -2, 1); beside.leftMargin = ui.dp(16); columns.addView(right, beside);
+            ui.add(sections, columns, 0);
+        }
+        ui.add(left, ui.sectionHeader("AI 연결"), 0);
         LinearLayout connect = ui.group();
         settingsRow(connect, "key", "Gemini", key ? "연결됨 · API 키" : "연결 안 됨 · 음성 비서에 필요해요", null);
         JSONObject gpt = store.openai.describe(); String gptMode = gpt.optString("mode");
         settingsRow(connect, "chatgpt", "ChatGPT", gptMode.equals("key") ? "연결됨 · API 키" : !gptMode.equals("chatgpt") ? "연결 안 됨" : gpt.optBoolean("plan") ? "연결됨 · 구독 로그인" : "확인 필요 · 플랜 사용 허용 안 됨", null);
+        // GPT on an API key is its own AI, apart from the sign-in (OpenAiApiUi).
+        settingsRow(connect, OPENAI_API_PAGE, "OpenAI API", store.openaiApi.connected() ? "연결됨 · " + store.openaiApi.keyShown() + " · 따로 과금" : "연결 안 됨 · 구독과 따로 쓰는 API 키", null);
         settingsRow(connect, "claude", "Claude", store.claude.connected() ? "연결됨 · " + modelName(store.claude.models(), store.claude.model()) : "연결 안 됨", null);
         settingsRow(connect, "grok", "Grok", store.grok.connected() ? "연결됨 · 구독 로그인" : "연결 안 됨", null);
         settingsRow(connect, "nim", "NVIDIA NIM", store.nim.connected() ? "연결됨 · " + NimProtocol.label(store.nim.model()) : "연결 안 됨", null);
         settingsRow(connect, "groq", "Groq", store.groq.connected() ? "연결됨 · 모델 " + store.groq.models().length() + "개 · 무료 한도" : "연결 안 됨", null);
+        // OpenRouter: one key for many companies' models (OpenRouterUi); its key and what is left of it for now.
+        settingsRow(connect, "openrouter", "OpenRouter", store.openrouter.state(), null);
+        // The brains first; then the two services of a voice (퍼레's, 음성조작's ears).
+        settingsRow(connect, "antigravity", "Antigravity (Gemini)", !LinuxRuntime.supported(this) ? "이 휴대폰에서는 쓸 수 없어요" : LinuxRuntime.installed(this) ? (store.antigravity.connected() ? "로그인됨 · " + store.antigravity.label(store.antigravity.model()) : AntigravityCli.installed(this) ? "CLI 설치됨 · 로그인 필요" : "Linux 환경 설치됨 · CLI 설치 필요") : "Linux 환경 설치 필요 · 구독 한도 쓰기", null);
         if (store.typecast.connected()) {
             // Whose number it is, and Typecast asked as 설정 opens (a minute apart): the row comes to show its number.
             int[] icon = settingsIcon("typecast");
             LinearLayout row = typecastListRow = ui.listRow(icon[0], icon[1], "타입캐스트", typecastListState(), ui.chevron(), () -> openSettings("typecast"));
             ui.addRow(connect, row, true); lastTypecastUsage = ""; refreshTypecastUsage(); store.typecast.refresh(false);
         } else settingsRow(connect, "typecast", "타입캐스트", "연결 안 됨 · 홈 화면 퍼레의 목소리", null);
-        settingsRow(connect, "antigravity", "Antigravity (Gemini)", !LinuxRuntime.supported(this) ? "이 휴대폰에서는 쓸 수 없어요" : LinuxRuntime.installed(this) ? (store.antigravity.connected() ? "로그인됨 · " + store.antigravity.label(store.antigravity.model()) : AntigravityCli.installed(this) ? "CLI 설치됨 · 로그인 필요" : "Linux 환경 설치됨 · CLI 설치 필요") : "Linux 환경 설치 필요 · 구독 한도 쓰기", null);
-        ui.add(sections, connect, 0);
-        ui.add(sections, ui.sectionHeader("AI 활용"), 0);
+        settingsRow(connect, "elevenlabs", "ElevenLabs", store.elevenlabs.state(), null);
+        // A decision model's key (Liquid 디시전): with the voices' services, apart from the brains.
+        settingsRow(connect, "liquid", "Liquid AI", store.liquid.state(), null);
+        ui.add(left, connect, 0);
+        ui.add(left, ui.sectionHeader("AI 활용"), 0);
         LinearLayout use = ui.group();
         settingsRow(use, "ai", "AI 역할", "none".equals(store.brain()) ? "두뇌 없음" : "두뇌 " + store.brainName() + (store.thinkWanted() ? "" : " · 연결 안 됨"), null);
         List<String> linked = new ArrayList<>();
@@ -4194,8 +4607,14 @@ public final class MainActivity extends Activity {
         JSONArray servers = store.connectors();
         for (int i = 0; i < servers.length(); i++) { JSONObject server = servers.optJSONObject(i); if (server != null) linked.add(server.optString("name").isBlank() ? server.optString("host", "MCP") : server.optString("name")); }
         if (NaverPlacesClient.connected(store)) linked.add("네이버 길안내");
-        settingsRow(use, "connectors", "커넥터", linked.isEmpty() ? "연결 안 됨 · GitHub·Drive·MCP 등" : linked.size() + "개 연결됨 · " + String.join(", ", linked), null);
-        settingsRow(use, "calendar", "캘린더", CalendarSettingsUi.summary(this, store), null);
+        // 휴대폰 캘린더 is a connector too: its page is under 커넥터 (it was a row of its own here, and a quiet link there).
+        if (PhoneCalendar.on(store)) linked.add("캘린더");
+        settingsRow(use, "connectors", "커넥터", linked.isEmpty() ? "연결 안 됨 · GitHub·Drive·캘린더·MCP 등" : linked.size() + "개 연결됨 · " + String.join(", ", linked), null);
+        // 디시전 (준, 2026-12-10: "디시전화면이란건 숨겨놨는지 못 찾겠어": it was a page under 음성 대화 · 조작): what decides the
+        // phone's, the voice's and the AI browser's steps, and on what evidence. Here with the AI's other uses.
+        settingsRow(use, DecisionCenterUi.PAGE, "디시전", "작업별 모델 · 브라우저 " + (store.browserDecisions() ? "켜짐" : "꺼짐"), null);
+        // API 맵 (준, 2026-12-10: "Api 맵을 만들어줘"): every API and every place that sends to one, on one page, changed a tap away.
+        settingsRow(use, ApiMapUi.PAGE, "API 맵", "어느 기능이 어느 API를 쓰는지 · 바로 바꾸기", null);
         LinearLayout usageRow = ui.listRow(R.drawable.ic_history, Ui.TEAL, "사용량 · 남은 한도", UsageUi.ABOUT, ui.chevron(), () -> openSettings("usage"));
         ui.addRow(use, usageRow, true);
         // The last seven days are summed off the main thread, then shown in the row.
@@ -4204,46 +4623,55 @@ public final class MainActivity extends Activity {
             if (summary != null) summary.setText(line);
             usageRow.setContentDescription("사용량 · 남은 한도, " + line);
         }));
-        ui.add(sections, use, 0);
-        ui.add(sections, ui.sectionHeader("음성 비서"), 0);
+        ui.add(left, use, 0);
+        ui.add(right, ui.sectionHeader("음성 비서"), 0);
         LinearLayout voice = ui.group();
         RealtimeVoice.Kind realtime = store.assistantRealtime();
-        settingsRow(voice, "voice", "목소리와 대화", (store.voiceActive ? "대화 중 · " : "") + (realtime != null ? AppStore.realtimeLabel(realtime) + " · " + RealtimeVoice.shown(realtime, store.pickedVoice(realtime)) : store.voice().isEmpty() ? "기본 목소리" : store.voice()) + (store.searchWanted() ? " · 검색 켜짐" : " · 검색 꺼짐"), null);
+        settingsRow(voice, "voice", "음성 대화 · 조작", (store.voiceActive ? "대화 중 · " : store.voiceControlActive ? "음성조작 켜짐 · " : "") + (realtime != null ? AppStore.realtimeLabel(realtime) + " · " + RealtimeVoice.shown(realtime, store.pickedVoice(realtime)) : AppStore.modelLabel(store.liveModel()))
+            + " · " + dev.jun.gyeot.core.DecisionChoice.shown(Decisions.chosen(store), Decisions.resolve(store, realtime)), null);
         List<String> ways = new ArrayList<>();
         if (store.voiceOnOpen()) ways.add("앱 열면 바로 대화");
         if (store.edgeButton()) ways.add("가장자리 버튼");
         if (assistantRoleHeld()) ways.add("홈 버튼");
         if (store.settings.getBoolean(WakeWordFiles.ENABLED, false)) ways.add("차에서 호출어");
-        settingsRow(voice, "control", "음성조작 모드", (store.voiceControlActive ? "켜짐 · " : "") + VoiceControlUi.summary(store), null);
+        // 다른 앱 쓰는 동안 (the small voice button) is a section of 바로 부르기 now.
+        if (store.bubble()) ways.add(Settings.canDrawOverlays(this) ? "작은 음성 버튼" : "작은 음성 버튼 · 권한 필요");
+        settingsRow(voice, "interpret", "통역 · 받아쓰기", interpretSummary(), null);
         settingsRow(voice, "quick", "바로 부르기", ways.isEmpty() ? "앱 아이콘·알림창 타일" : String.join(" · ", ways), null);
-        settingsRow(voice, "background", "다른 앱 쓰는 동안", !store.bubble() ? "작은 음성 버튼 꺼짐" : Settings.canDrawOverlays(this) ? "작은 음성 버튼 켜짐" : "작은 음성 버튼 켜짐 · 권한 필요", null);
-        ui.add(sections, voice, 0);
-        ui.add(sections, ui.sectionHeader("휴대폰"), 0);
+        ui.add(right, voice, 0);
+        ui.add(right, ui.sectionHeader("휴대폰"), 0);
         LinearLayout phone = ui.group();
         LinearLayout phoneTrailing = ui.row(); if (phoneOn && !phoneConnected) phoneTrailing.addView(ui.badge("확인 필요", Ui.RED)); phoneTrailing.addView(ui.chevron());
-        settingsRow(phone, "phone", "폰 조작", phoneOn ? (phoneConnected ? "준비됨" : "접근성 연결이 끊겼어요") : phoneConnected ? "꺼짐 · 접근성은 연결됨" : "꺼짐", phoneTrailing);
-        settingsRow(phone, "look", "화면 보기", !store.screenView() ? "꺼짐" : phoneConnected ? "켜짐 · 원할 때만 한 장씩" : "켜짐 · 접근성이 필요해요", null);
-        ui.add(sections, phone, 0);
-        ui.add(sections, ui.sectionHeader("나에게 맞추기"), 0);
-        LinearLayout personal = ui.group();
-        String persona = store.persona().strip().replaceAll("\\s+", " ");
-        settingsRow(personal, "persona", "나에 대해", persona.isEmpty() ? "비어 있어요 · 호칭과 답변 스타일" : persona, null);
+        // 화면 보기 is a section of 폰 조작 now: its state follows the phone's.
+        settingsRow(phone, "phone", "폰 조작", (phoneOn ? (phoneConnected ? "준비됨" : "접근성 연결이 끊겼어요") : phoneConnected ? "꺼짐 · 접근성은 연결됨" : "꺼짐")
+            + (store.screenView() ? " · 화면 보기 켜짐" : " · 화면 보기 꺼짐"), phoneTrailing);
         String routines = dev.jun.gyeot.core.Routines.summary(store.routines());
         // 매크로 live on the same page (MacrosUi).
         int macros = MacroBook.list(this).size();
-        settingsRow(personal, "routines", "한마디 루틴", (routines.isEmpty() ? (macros == 0 ? "아직 없어요 · 한마디로 여러 일을 맡겨요 · 매크로 녹화" : "") : routines)
+        settingsRow(phone, "routines", "한마디 루틴", (routines.isEmpty() ? (macros == 0 ? "아직 없어요 · 여러 일을 한마디로 · 매크로" : "") : routines)
             + (macros == 0 ? "" : (routines.isEmpty() ? "" : " · ") + "매크로 " + macros + "개"), null);
+        ui.add(right, phone, 0);
+        ui.add(right, ui.sectionHeader("나에게 맞추기"), 0);
+        LinearLayout personal = ui.group();
+        String persona = store.persona().strip().replaceAll("\\s+", " ");
+        settingsRow(personal, "persona", "나에 대해", persona.isEmpty() ? "비어 있어요 · 호칭과 답변 스타일" : persona, null);
         int remembered = store.memories().length();
         settingsRow(personal, "memory", "기억", !store.memoryOn() ? "꺼짐" : remembered == 0 ? "켜짐 · 아직 기억한 게 없어요" : remembered + "개 기억 중" + (store.autoMemory() ? " · 자동으로 배우는 중" : ""), null);
-        ui.add(sections, personal, 0);
-        ui.add(sections, ui.sectionHeader("앱"), 0);
+        // 먼저 챙기기 (the morning's suggestions, the evening's review) had seven rows inside 기억: a page of its own.
+        boolean caring = Briefing.on(store);
+        settingsRow(personal, "briefing", "먼저 챙기기", !caring ? "꺼짐 · 아침 제안과 저녁 돌아보기"
+            : "아침 " + dev.jun.gyeot.core.Proactive.clock(Briefing.minutes(store)) + " 제안" + (Briefing.reviewOn(store) ? " · 저녁 " + dev.jun.gyeot.core.Proactive.clock(Briefing.reviewMinutes(store)) + " 돌아보기" : ""), null);
+        ui.add(right, personal, 0);
+        ui.add(right, ui.sectionHeader("앱"), 0);
         LinearLayout app = ui.group();
         dev.jun.gyeot.core.UpdateCheck.Update update = store.updater.available;
         LinearLayout updateTrailing = ui.row(); if (update != null) updateTrailing.addView(ui.badge("새 버전", Ui.RED)); updateTrailing.addView(ui.chevron());
+        // What is set on the screen that uses it (퍼레, 메인 대화, 브라우저, 마이튜브, 내 휴대폰 …): one page that says where, a tap away.
+        settingsRow(app, "screens", "화면별 설정", "퍼레 · 메인 대화 · 브라우저 · 마이튜브 등", null);
         settingsRow(app, "backup", "백업 · 복원", store.drive.connected() ? "Google Drive에 앱 백업 · 기억은 파일로" : "기억은 파일로 · Drive 백업은 연결 후", null);
         settingsRow(app, "update", "업데이트", update == null ? "지금 버전 " + versionName() : "새 버전 " + update.version + " · 지금 " + versionName(), updateTrailing);
         settingsRow(app, "about", "정보", "개인용 시제품 · 진단과 도움말", null);
-        ui.add(sections, app, 0);
+        ui.add(right, app, 0);
         ui.add(sections, ui.footer("API 키·로그인·연결 정보는 이 기기 안에만 암호화해 보관해요."), 0);
         showResults();
     }
@@ -4257,14 +4685,20 @@ public final class MainActivity extends Activity {
         return switch (page) {
             case "key" -> new int[]{R.drawable.ic_sparkle, Ui.BLUE};
             case "chatgpt" -> new int[]{R.drawable.ic_sparkle, Ui.MINT};
+            case OPENAI_API_PAGE -> new int[]{R.drawable.ic_key, Ui.MINT};
             case "claude" -> new int[]{R.drawable.ic_sparkle, Ui.ORANGE};
             case "grok" -> new int[]{R.drawable.ic_sparkle, Ui.GRAY};
             case "nim" -> new int[]{R.drawable.ic_sparkle, Ui.GREEN};
             case "groq" -> new int[]{R.drawable.ic_bolt, Ui.ORANGE};
             case "typecast" -> new int[]{R.drawable.ic_wave, Ui.PURPLE};
+            case "elevenlabs" -> new int[]{R.drawable.ic_mic, Ui.INDIGO};
+            case "liquid" -> new int[]{R.drawable.ic_key, Ui.TEAL};
+            case "openrouter" -> new int[]{R.drawable.ic_sparkle, Ui.INDIGO};
             case "antigravity" -> new int[]{R.drawable.ic_sparkle, Ui.PURPLE};
             case "ai" -> new int[]{R.drawable.ic_tune, Ui.INDIGO};
             case "connectors" -> new int[]{R.drawable.ic_plug, Ui.TEAL};
+            case DecisionCenterUi.PAGE -> new int[]{R.drawable.ic_layers, Ui.ORANGE};
+            case ApiMapUi.PAGE -> new int[]{R.drawable.ic_layers, Ui.TEAL};
             case "github" -> new int[]{R.drawable.ic_repo, Ui.INDIGO};
             case "drive" -> new int[]{R.drawable.ic_folder, Ui.BLUE};
             case "gmail" -> new int[]{R.drawable.ic_send, Ui.RED};
@@ -4273,6 +4707,7 @@ public final class MainActivity extends Activity {
             case "voice" -> new int[]{R.drawable.ic_wave, Ui.PURPLE};
             case "quick" -> new int[]{R.drawable.ic_bolt, Ui.BLUE};
             case "control" -> new int[]{R.drawable.ic_mic, Ui.ORANGE};
+            case "interpret" -> new int[]{R.drawable.ic_mic, Ui.TEAL};
             case "wake" -> new int[]{R.drawable.ic_mic, Ui.ORANGE};
             case "background" -> new int[]{R.drawable.ic_layers, Ui.TEAL};
             case "phone" -> new int[]{R.drawable.ic_phone, Ui.GREEN};
@@ -4280,6 +4715,8 @@ public final class MainActivity extends Activity {
             case "persona" -> new int[]{R.drawable.ic_person, Ui.PINK};
             case "routines" -> new int[]{R.drawable.ic_bolt, Ui.MINT};
             case "memory", "memories" -> new int[]{R.drawable.ic_bulb, Ui.ORANGE};
+            case "briefing" -> new int[]{R.drawable.ic_calendar, Ui.GREEN};
+            case "screens" -> new int[]{R.drawable.ic_layers, Ui.INDIGO};
             case "update" -> new int[]{R.drawable.ic_download, Ui.BLUE};
             case "backup" -> new int[]{R.drawable.ic_folder, Ui.GREEN};
             default -> new int[]{R.drawable.ic_info, Ui.GRAY};
@@ -4298,14 +4735,34 @@ public final class MainActivity extends Activity {
         if (found.isEmpty()) { ui.add(settingsResults, ui.footer("‘" + typed + "’에 맞는 설정이 없어요. 예: 목소리, API 키, GitHub"), 0); return; }
         LinearLayout rows = ui.group();
         for (dev.jun.gyeot.core.SettingsIndex.Result result : found) {
-            dev.jun.gyeot.core.SettingsIndex.Entry entry = result.entry(); int[] icon = settingsIcon(entry.page());
-            // A guide says where the thing is, outside 설정; it opens nothing.
+            dev.jun.gyeot.core.SettingsIndex.Entry entry = result.entry();
+            // A guide is a setting kept on another screen: it says where, and a tap opens that screen or its sheet.
             boolean guide = entry.kind() == dev.jun.gyeot.core.SettingsIndex.Kind.GUIDE;
-            LinearLayout row = ui.listRow(icon[0], icon[1], entry.title(), result.subtitle(), guide ? null : ui.chevron(), guide ? null : () -> openSettings(entry.page()));
-            if (guide) { row.setContentDescription(entry.title() + ", " + result.subtitle()); row.setScreenReaderFocusable(true); }
+            int[] icon = guide ? outsideIcon(entry.open()) : settingsIcon(entry.page());
+            String jump = entry.kind() == dev.jun.gyeot.core.SettingsIndex.Kind.SETTING ? entry.title() + "\n" + entry.path().replaceFirst("^.*›", "").strip() : "";
+            LinearLayout row = ui.listRow(icon[0], icon[1], entry.title(), result.subtitle(), ui.chevron(), guide ? () -> openOutside(entry.open()) : () -> { settingsJump = jump; openSettings(entry.page()); });
             ui.addRow(rows, row, true);
         }
         ui.add(settingsResults, rows, 0);
+    }
+    /**
+     * Scrolls the drawn page so the first of these names (one per line) shows near the top: the topmost text on the page
+     * that says it. False when none is there (the page keeps its place).
+     */
+    private boolean jumpTo(String names) {
+        if (names == null || names.isBlank()) return false;
+        for (String name : names.split("\n")) {
+            if (name.isBlank()) continue;
+            java.util.ArrayList<View> found = new java.util.ArrayList<>(); scroll.findViewsWithText(found, name.strip(), View.FIND_VIEWS_WITH_TEXT);
+            View top = null; int topY = Integer.MAX_VALUE;
+            for (View v : found) {
+                if (!v.isShown() || v.getHeight() == 0) continue;
+                android.graphics.Rect at = new android.graphics.Rect(); v.getDrawingRect(at); scroll.offsetDescendantRectToMyCoords(v, at);
+                if (at.top < topY) { topY = at.top; top = v; }
+            }
+            if (top != null) { scroll.scrollTo(0, Math.max(0, topY - ui.dp(24))); return true; }
+        }
+        return false;
     }
     /** 마이크 허용하기: Android's own question, or this app's Android settings once Android no longer asks. */
     private void askMicFromSettings() {
@@ -4345,7 +4802,7 @@ public final class MainActivity extends Activity {
 
         add(ui.sectionHeader("모델"), 0);
         LinearLayout models = ui.group();
-        LinearLayout voice = ui.listRow(0, 0, "음성 모델", AppStore.modelLabel(store.liveModel()) + " · 목소리와 대화에서 바꿔요", ui.chevron(), () -> openSettings("voice"));
+        LinearLayout voice = ui.listRow(0, 0, "음성 모델", VoiceModelMenu.label(store) + " · 음성 대화 · 조작에서 바꿔요", ui.chevron(), () -> openSettings("voice"));
         ((Ui.ListRow) voice).parts.subtitle().setSingleLine(false); ((Ui.ListRow) voice).parts.subtitle().setMaxLines(2);
         ui.addRow(models, voice, false);
         add(models, 0);
@@ -4360,6 +4817,7 @@ public final class MainActivity extends Activity {
         ui.addRow(checks, check, false);
         ui.addRow(checks, ui.listRow(0, 0, "오늘 무료 한도", "앱이 쓴 Gemini 무료 요청 · 모델별로", ui.chevron(), () -> openSettings("usage")), false);
         ui.addRow(checks, ui.listRow(0, 0, "모델별 한도 보기", "aistudio.google.com", ui.chevron(), () -> open("https://aistudio.google.com/rate-limit")), false);
+        ui.addRow(checks, ui.listRow(0, 0, "요금·사용 제한", "ai.google.dev · 모델별 무료 티어와 프로젝트 할당량", ui.chevron(), () -> open("https://ai.google.dev/gemini-api/docs/pricing")), false);
         add(checks, 0); add(probe, 0); add(probeFix, 12);
 
         LinearLayout off = ui.group();
@@ -4474,7 +4932,8 @@ public final class MainActivity extends Activity {
     /** Rebuilds only the Claude connection block when its state changes. */
     private void refreshClaude() {
         if (claudeBox == null) return;
-        String fingerprint = store.claude.connected() + "\u0000" + store.claude.notice + "\u0000" + store.claude.models() + "\u0000" + store.claude.model() + "\u0000" + store.claude.effort(store.claude.model());
+        String fingerprint = store.claude.connected() + "\u0000" + store.claude.notice + "\u0000" + store.claude.models() + "\u0000" + store.claude.model() + "\u0000" + store.claude.effort(store.claude.model())
+            + "\u0000" + checked.get(WorkBook.CLAUDE);
         if (fingerprint.equals(lastClaude)) return;
         lastClaude = fingerprint; claudeBox.removeAllViews();
         boolean connected = store.claude.connected();
@@ -4517,6 +4976,7 @@ public final class MainActivity extends Activity {
         ui.addRow(manage, ui.listRow(0, 0, "AI 역할 정하기", "두뇌로 Claude를 쓸지 골라요", ui.chevron(), () -> openSettings("ai")), false);
         ui.addRow(manage, ui.listRow(0, 0, "키 바꾸기", "새 키를 확인한 뒤 바꿔요", ui.chevron(), this::claudeKeySheet), false);
         claudeBox.addView(manage);
+        checkedLine(claudeBox, WorkBook.CLAUDE);
         LinearLayout off = ui.group();
         ui.addRow(off, ui.dangerRow("연결 해제", "이 기기의 API 키를 지워요", () -> confirm("이 기기의 Claude API 키를 지울까요?", "해제", store.claude::disconnect)), false);
         LinearLayout.LayoutParams gap = new LinearLayout.LayoutParams(-1, -2); gap.topMargin = ui.dp(16); claudeBox.addView(off, gap);
@@ -4532,22 +4992,72 @@ public final class MainActivity extends Activity {
         sheet.body.addView(ui.actions(ui.chip("Claude Console에서 키 만들기", () -> open("https://platform.claude.com/settings/keys"))));
         sheet.show();
     }
-    /** One short request with the chosen model, to show that the key, model and network work. */
+    /** One short request with the chosen model, to show that the key, model and network work: its line on Claude's page only. */
     private void testClaude() {
         String model = store.claude.model();
-        if (model.isBlank()) { store.error("먼저 모델을 골라 주세요."); return; }
-        store.status("Claude 연결을 확인하는 중…");
+        if (model.isBlank()) { check(WorkBook.CLAUDE, "먼저 모델을 골라 주세요.", false); return; }
+        String name = modelName(store.claude.models(), model);
+        check(WorkBook.CLAUDE, name + " 연결을 확인하는 중…", true);
         new Thread(() -> {
-            String result;
             try {
-                OpenAiClient.Result answer = ClaudeClient.complete(store.claude, model, search -> "Reply in Korean with one short sentence.", "연결 확인이에요. 짧게 인사해 줘.", false, "low", () -> {}, new java.util.concurrent.atomic.AtomicReference<>());
-                result = "Claude 연결 성공 ✓ · " + modelName(store.claude.models(), model) + " · " + answer.text.strip();
-                String shown = result; runOnUiThread(() -> store.status(shown.length() > 120 ? shown.substring(0, 120) + "…" : shown));
+                CheckAsk fake = askClaude;
+                String answer = fake != null ? fake.ask(model, "low")
+                    : ClaudeClient.complete(store.claude, model, search -> "Reply in Korean with one short sentence.", "연결 확인이에요. 짧게 인사해 줘.", false, "low", () -> {}, new java.util.concurrent.atomic.AtomicReference<>()).text;
+                check(WorkBook.CLAUDE, checkedSays("Claude", name, answer), true);
             } catch (Exception e) {
-                result = e instanceof java.io.IOException ? dev.jun.gyeot.core.Net.explain(e) : e.getMessage() == null ? "연결을 확인하지 못했어요." : e.getMessage();
-                String shown = result; runOnUiThread(() -> store.error(shown));
+                check(WorkBook.CLAUDE, failedSays(e), false);
             }
         }, "gyeot-claude-check").start();
+    }
+    /** One short request with the voice assistant's GPT model (its effort low, Standard speed), through this connection: subscription or key. */
+    private void testOpenAi() {
+        String model = store.openai.model();
+        if (model.isBlank()) { check(WorkBook.CHATGPT, "먼저 모델을 골라 주세요.", false); return; }
+        String name = gptName(model);
+        check(WorkBook.CHATGPT, name + " 연결을 확인하는 중…", true);
+        new Thread(() -> {
+            try {
+                String effort = store.openai.reasoningProfile(model).values().length > 1 ? "low" : null;
+                CheckAsk fake = askGpt;
+                String answer = fake != null ? fake.ask(model, effort)
+                    : OpenAiClient.complete(store.openai, model, search -> "Reply in Korean with one short sentence.", "연결 확인이에요. 짧게 인사해 줘.", false, effort, "standard", () -> {}, new java.util.concurrent.atomic.AtomicReference<>()).text;
+                check(WorkBook.CHATGPT, checkedSays("ChatGPT", name, answer), true);
+            } catch (Exception e) {
+                check(WorkBook.CHATGPT, failedSays(e), false);
+            }
+        }, "gyeot-openai-check").start();
+    }
+    private String gptName(String id) {
+        JSONArray models = store.openai.models();
+        for (int i = 0; i < models.length(); i++) { JSONObject m = models.optJSONObject(i); if (m != null && id.equals(m.optString("id"))) return m.optString("name", id); }
+        return id;
+    }
+    /**
+     * The last 연결 확인 of each connection, keyed by WorkBook engine, with whether it went: shown on that connection's own page
+     * (checkedLine). It was the status line, which every page shows: Claude's "Claude 연결 성공 ✓" sat on ChatGPT's page,
+     * which had no check of its own (준: "지피티 연결확인을 할 수가 없어 지피티인데 클로드 연결확인이 떠").
+     */
+    private final java.util.Map<String, String> checked = new java.util.concurrent.ConcurrentHashMap<>();
+    /** A 연결 확인 request's answer; null uses the real client (tests/ui/ConnectionCheckTests set a fake). */
+    interface CheckAsk { String ask(String model, String effort) throws Exception; }
+    static volatile CheckAsk askGpt, askClaude;
+    private void check(String engine, String line, boolean ok) { checked.put(engine, (ok ? "✓" : "!") + line); runOnUiThread(store::changed); }
+    static String checkedSays(String connection, String model, String answer) {
+        String said = answer == null ? "" : answer.strip().replaceAll("\\s+", " ");
+        if (said.length() > 80) said = said.substring(0, 80) + "…";
+        return connection + " 연결 성공 ✓ · " + model + (said.isEmpty() ? "" : " · " + said);
+    }
+    private static String failedSays(Exception e) {
+        return e instanceof java.io.IOException ? dev.jun.gyeot.core.Net.explain(e) : e.getMessage() == null ? "연결을 확인하지 못했어요." : e.getMessage();
+    }
+    /** The connection's last check under its 연결 관리, in the error color when it failed. */
+    private void checkedLine(LinearLayout box, String engine) {
+        String c = checked.get(engine);
+        if (c == null || c.length() < 2) return;
+        boolean ok = c.charAt(0) == '✓';
+        TextView line = ui.label(c.substring(1), 13, ok ? TEXT : ERROR); line.setPadding(ui.dp(16), ui.dp(8), ui.dp(16), 0);
+        line.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
+        box.addView(line);
     }
     private static String modelName(JSONArray models, String id) { JSONObject found = dev.jun.gyeot.core.ClaudeProtocol.find(models, id); return found == null ? id : found.optString("name", id); }
     /**
@@ -4555,7 +5065,7 @@ public final class MainActivity extends Activity {
      * Gemini Live stays its voice and hands, then the 작업창's switches. Models and thinking depth live in each 작업창.
      */
     private void pageAi() {
-        boolean any = false; for (String engine : new String[]{WorkBook.CHATGPT, WorkBook.CLAUDE, WorkBook.GEMINI, WorkBook.GROK, WorkBook.NIM, WorkBook.ANTIGRAVITY, WorkBook.GROQ}) any |= store.ready(engine);
+        boolean any = false; for (String engine : dev.jun.gyeot.core.TeamPlan.ENGINES) any |= store.ready(engine);
         if (!any) { TextView need = ui.banner("작업창과 두뇌에 쓸 AI가 아직 없어요 · 눌러서 연결 ›", WARNING); need.setOnClickListener(v -> openSettings("")); add(need, 12); }
         add(ui.text("목소리와 폰 조작(손)은 항상 Gemini Live가 해요. 어려운 생각만 두뇌에게 맡겨요.", 15, 400, MUTED), 4);
         add(ui.sectionHeader("음성 비서의 두뇌"), 0);
@@ -4586,11 +5096,11 @@ public final class MainActivity extends Activity {
         }
         if (chosen.equals("nim") && ready) { TextView nim = ui.quietRow("NVIDIA NIM 설정 열기 ›", () -> openSettings("nim")); nim.setPadding(ui.dp(16), 0, ui.dp(16), 0); add(nim, 0); }
         add(ui.footer("두뇌에는 요청과 최근 대화 몇 줄(폰 작업이면 배운 폰 사용법도)만 글로 보내고, 화면은 보내지 않아요. 다음 음성 대화부터 적용돼요."), 0);
-        if (chosen.equals("none")) add(ui.footer("두뇌가 없어도 작업창과 연결된 그림·영상 만들기는 그대로 돼요. Live 생각 깊이는 목소리와 대화 → 음성 모델에서 골라요."), 0);
+        if (chosen.equals("none")) add(ui.footer("두뇌가 없어도 작업창과 연결된 그림·영상 만들기는 그대로 돼요. Live 생각 깊이는 음성 대화 · 조작 → 음성 모델에서 골라요."), 0);
         add(ui.sectionHeader("작업 기능"), 0);
         LinearLayout work = ui.group();
         ui.addRow(work, ui.switchRow("작업창에서 코드 실행 (파일 만들기)", "계산하고 엑셀·그래프·문서를 들퍼레 폴더로 보내요", store.workCode(), value -> store.settings.edit().putBoolean("workCode", value).apply()), false);
-        ui.addRow(work, ui.switchRow("작업창에서 그림 그리기 (ChatGPT)", "그려 달라고 할 때만 그려요 · 음성 비서의 그림도 따라요", store.workImages(), value -> store.settings.edit().putBoolean("workImages", value).apply()), false);
+        ui.addRow(work, ui.switchRow("작업창에서 그림 그리기", "그려 달라고 할 때만 그려요 · 음성 비서의 그림도 따라요", store.workImages(), value -> store.settings.edit().putBoolean("workImages", value).apply()), false);
         ui.addRow(work, ui.switchRow("작업창 대화 자동 분류 (AI)", "첫 답이 오면 분류·제목·태그를 붙여요", store.autoSort(), value -> { store.settings.edit().putBoolean("autoSort", value).apply(); store.changed(); }), false);
         boolean refused = store.chatgptSearchRefused || store.claudeSearchRefused;
         LinearLayout search = ui.switchRow("웹 검색 사용 (최신 정보·출처)", refused ? "이번 실행에서는 연결이 검색을 거부했어요 · 껐다 켜면 다시 시도해요" : "작업창과 분석에서 웹을 찾고 출처를 붙여요",
@@ -4611,9 +5121,9 @@ public final class MainActivity extends Activity {
         add(work, 0);
         add(ui.footer("API 키로 연결했다면 코드 실행·그림·검색마다 요금이 붙을 수 있어요. 자동 분류는 대화마다 짧은 요청이 한두 번 더 가요."), 0);
         add(ui.details("자세히", "코드 · ChatGPT·Claude는 각자의 격리된 공간에서 코드를 돌려 계산하고 엑셀·그래프·문서 파일을 휴대폰 다운로드 → 들퍼레 폴더로 보내요. Gemini·Grok은 코드로 계산·확인만 하고 파일은 보내지 못해요. 휴대폰에서 코드를 실행하지는 않고, 쓸 수 없는 연결이면 코드 없이 답해요.\n"
-            + "그림 · “고양이 일러스트 그려 줘”, “이 사진 배경을 바다로 바꿔 줘”처럼 말하면 OpenAI 이미지 생성으로 그려 사진 → 들퍼레 폴더에 저장하고 대화에 보여 줘요. Claude·Gemini·Grok·NIM도 같은 이미지 연결로 그리고 앞에서 만든 그림을 고쳐요. “더 밝게”처럼 이어서 고치거나 Claude로 바꿔 평가받을 수 있고, 연결 방식에 따라 거부될 수 있어요.\n"
+            + "그림 · “고양이 일러스트 그려 줘”, “이 사진 배경을 바다로 바꿔 줘”처럼 말하면 선택한 이미지 도구로 그려 사진 → 들퍼레 폴더에 저장하고 대화에 보여 줘요. Claude·Gemini·Grok·NIM도 같은 이미지 연결로 그리고 앞에서 만든 그림을 고쳐요. “더 밝게”처럼 이어서 고치거나 Claude로 바꿔 평가받을 수 있고, 연결 방식에 따라 거부될 수 있어요.\n"
             + "분류 · 그 작업창에서 고른 모델과 생각 깊이로 대화를 읽어요. 대화가 길어지면 한 번 더 정리하고, 직접 지은 이름과 분류는 바꾸지 않아요. 끄면 키워드로만 추정해요.\n"
-            + "다른 곳 · 메인 대화의 검색은 입력창 위 ‘검색’에서, 그림은 메인 대화의 대화 설정에서, 음성 비서의 검색은 목소리와 대화 → 검색에서 따로 정해요."), 0);
+            + "다른 곳 · 메인 대화의 검색은 입력창 위 ‘검색’에서, 그림은 메인 대화의 대화 설정에서, 음성 비서의 검색은 음성 대화 · 조작 → 검색에서 따로 정해요."), 0);
         TextView where = ui.label("모델과 생각 깊이는 각 작업창에서, 녹음 요약 모델은 음성 비서 화면의 ‘녹음’에서 골라요.", 12, MUTED); where.setPadding(ui.dp(16), ui.dp(4), ui.dp(16), 0); add(where, 16);
     }
     /** Where a GitHub token is made: a fine-grained token, given only the repositories it needs. */
@@ -4682,13 +5192,14 @@ public final class MainActivity extends Activity {
     }
     /**
      * 기본 저장소 from the same list as 작업창's chip (GitHubRepoPicker): where new 작업창, the main chat, schedules and voice
-     * work start. A 작업창 not sent yet follows the new default; rooms keep their own. Saved schedules refuse to run until saved again.
+     * work start. A draft explicitly set to no repository keeps that choice; rooms keep their own.
      */
     private void pickDefaultRepo() {
         new GitHubRepoPicker(this, ui, store, "기본 저장소", "새 작업창·메인 대화·예약 작업이 이 저장소로 시작해요 · 작업창에서 따로 고른 저장소는 그대로예요", store.githubRepo(), null, repo -> {
+            if (repo.equalsIgnoreCase(store.githubRepo())) return;
             if (!store.settings.edit().putString("githubRepo", repo).commit()) { store.error("기본 저장소를 저장하지 못했어요."); return; }
             try { ScopedModels.draftFollowsDefault(store); } catch (Exception e) { store.error(e.getMessage()); }
-            store.status(repo.isEmpty() ? "기본 저장소를 비웠어요 · 작업창에서 저장소를 골라 주세요"
+            store.status(repo.isEmpty() ? "기본 저장소를 비웠어요"
                 : "기본 저장소를 " + repo + "(으)로 정했어요" + (store.schedules().length() > 0 ? " · 예약 작업은 한 번 열어 다시 저장해 주세요" : ""));
             store.changed(); if (tab == 2) showTab(2);
         }).show();
@@ -4770,13 +5281,16 @@ public final class MainActivity extends Activity {
     }
     /**
      * 커넥터: the services the AIs use for the user, grouped by where they are used. Each row shows
-     * its state and opens its page (GitHub, Google Drive) or its sheet; every key, token and address is typed in a sheet.
+     * its state and opens its page (GitHub, Google Drive, Gmail, 휴대폰 캘린더) or its sheet; every key, token and address is
+     * typed in a sheet.
      */
     private void pageConnectors() {
         add(ui.text("AI가 대신 써 줄 서비스를 연결해요. 주소·토큰은 이 기기에 암호화해 두고 그 서비스로만 보내요.", 14, 400, MUTED), 4);
         // Accounts, hosts and library names vary in length: two lines keep them and the state beside them whole at 360dp.
         java.util.function.UnaryOperator<LinearLayout> twoLines = row -> { TextView sub = ((Ui.ListRow) row).parts.subtitle(); if (sub != null) { sub.setSingleLine(false); sub.setMaxLines(2); } return row; };
-        add(ui.sectionHeader("메인 대화·작업창에서 써요"), 0);
+        // Two lists (준: "흩어진 메뉴"): the accounts and services, then the MCP connectors. There were four sections named by
+        // who uses what, two of them of one row (네이버 길안내, 휴대폰 캘린더); who uses what is said under each list now.
+        add(ui.sectionHeader("계정 · 서비스"), 0);
         LinearLayout work = ui.group();
         String user = store.settings.getString("githubUser", ""), account = store.drive.email();
         // A long account is shortened in the middle, so the state after it is never the part cut off.
@@ -4789,9 +5303,12 @@ public final class MainActivity extends Activity {
         ui.addRow(work, twoLines.apply(ui.listRow(R.drawable.ic_folder, Ui.BLUE, "Google Drive", driveState, ui.chevron(), () -> openSettings("drive"))), true);
         String gmailState = !store.gmail.connected() ? "연결 안 됨" : !store.settings.getBoolean(GmailAccount.WORK, true) ? "꺼 둠 · " + store.gmail.email() : store.gmail.email() + (store.gmail.sends() ? " · 읽기·초안·보내기" : " · 읽기·초안");
         ui.addRow(work, twoLines.apply(ui.listRow(R.drawable.ic_send, Ui.RED, "Gmail", gmailState, ui.chevron(), () -> openSettings("gmail"))), true);
+        // 휴대폰 캘린더: the phone's own calendars (it was a row on 설정's home and a quiet link here).
+        ui.addRow(work, twoLines.apply(ui.listRow(R.drawable.ic_calendar, Ui.BLUE, "휴대폰 캘린더", CalendarSettingsUi.summary(this, store), ui.chevron(), () -> openSettings("calendar"))), true);
+        ui.addRow(work, naverNavigation().row(), true);
         add(work, 0);
-        add(ui.footer("음성 비서는 저장소와 Drive를 쓰지 않아요."), 0);
-        add(ui.sectionHeader("음성 비서·메인 대화에서 써요"), 0);
+        add(ui.footer("GitHub · Drive · Gmail은 메인 대화와 작업창에서, 네이버 길안내는 음성 비서에서, 휴대폰 캘린더는 셋 모두에서 써요."), 0);
+        add(ui.sectionHeader("MCP 커넥터"), 0);
         LinearLayout voice = ui.group();
         ui.addRow(voice, twoLines.apply(ui.listRow(R.drawable.ic_book, Ui.ORANGE, "마이아카이브", archiveStatus(), ui.chevron(), () -> { if (store.archiveConnected()) archiveSheet(); else enterArchiveAddress(); })), true);
         JSONArray added = store.connectors();
@@ -4805,11 +5322,7 @@ public final class MainActivity extends Activity {
         }
         ui.addRow(voice, ui.listRow(R.drawable.ic_add, ACCENT, "커넥터 추가", "MCP 서버 주소로 연결", ui.chevron(), this::enterConnector), true);
         add(voice, 0);
-        add(ui.footer("MCP 커넥터의 데이터를 바꾸는 도구는 쓰기 전에 물어봐요. 음성 비서는 다음 음성 대화부터 바뀐 연결을 써요."), 0);
-        add(ui.sectionHeader("음성 비서에서 써요"), 0);
-        LinearLayout naver = ui.group(); ui.addRow(naver, naverNavigation().row(), true); add(naver, 0);
-        TextView calendar = ui.quietRow("휴대폰 캘린더는 ‘캘린더’에서 켜요 ›", () -> openSettings("calendar")); calendar.setPadding(ui.dp(16), ui.dp(8), ui.dp(16), 0);
-        add(calendar, 16);
+        add(ui.footer("음성 비서와 메인 대화에서 써요. 데이터를 바꾸는 도구는 쓰기 전에 물어보고, 음성 비서는 다음 음성 대화부터 바뀐 연결을 써요."), 16);
     }
     private NaverNavigationUi naverUi;
     private NaverNavigationUi naverNavigation() { if (naverUi == null) naverUi = new NaverNavigationUi(this, ui, store, () -> { if (!isDestroyed() && tab == 2) showTab(2); }); return naverUi; }
@@ -4826,35 +5339,84 @@ public final class MainActivity extends Activity {
     private MemoryBackupUi memoryBackupUi;
     private MemoryBackupUi memoryBackup() { if (memoryBackupUi == null) memoryBackupUi = new MemoryBackupUi(this, ui, store, () -> { if (!isDestroyed() && tab == 2) showTab(2); }); return memoryBackupUi; }
     /**
-     * 설정 → 목소리와 대화: the voice and its 말투, the Live model, search, listening and speaking,
+     * 설정 → 음성 대화 · 조작: the voice and its 말투, the Live model, search, listening and speaking,
      * then the interpreter's languages. Voice, 말투 and languages change during a conversation through the header's 지금 적용;
      * the rest from the next voice conversation.
      */
     private void pageVoice() {
         // 음성 비서 엔진: Gemini Live (its model, voices and depth below), or GPT·Grok on a realtime voice (their voices and sign-in).
         RealtimeVoice.Kind realtime = store.assistantRealtime();
-        add(ui.sectionHeader("음성 비서 엔진"), 0);
+        add(ui.sectionHeader("음성 대화"), 0);
         LinearLayout engine = ui.group();
-        ui.addRow(engine, ui.choiceRow("음성 엔진", "음성 비서 엔진", "통역과 받아쓰기는 늘 Gemini Live로 해요", engineLabels(), Math.max(0, java.util.Arrays.asList(ENGINE_IDS).indexOf(store.assistantEngine())), position -> {
-            store.settings.edit().putString(AppStore.ASSISTANT_ENGINE, ENGINE_IDS[position]).apply(); store.changed(); showTab(2);
-        }), false);
+        // One row for the model, whatever its company and how it is paid for: API (Gemini's free key, GPT's paid key) and 구독 (GPT,
+        // Grok), each with every model its list offers (VoiceModelMenu; 준: "음성대화 모댈 선택을 할 수가 없어", "왜 모델이 저거
+        // 밖에 없어?", "APi모델들은 다 어디가고": the row was the three engines, and each engine's models were elsewhere or two).
+        LinearLayout[] modelRow = {null};
+        modelRow[0] = ui.listRow(0, 0, "음성 모델", VoiceModelMenu.label(store), ui.chevron(), () -> {
+            Ui.Menu menu = ui.menu("음성 모델", "통역·받아쓰기는 설정 → 통역 · 받아쓰기에서 따로 골라요");
+            VoiceModelMenu.groups(ui, this, store, menu, () -> { if (tab == 2) showTab(2); });
+            menu.show(modelRow[0]);
+        });
+        ui.addRow(engine, modelRow[0], false);
         add(engine, 0);
         add(ui.footer(realtime == null ? "기본은 Gemini Live예요. GPT·Grok 실시간 음성으로 바꿔도 폰 조작·캘린더·브라우저 같은 기능은 그대로 써요."
+            : realtime == RealtimeVoice.Kind.GPT && store.gptVoiceOnApi() ? "GPT 음성을 OpenAI API 키로 " + dev.jun.gyeot.core.OpenAiVoice.realtimeName(store.gptRealtimeModel()) + "로 대화해요. 폰 조작·캘린더·브라우저 같은 기능은 그대로 쓰고, 화면과 카메라도 볼 수 있어요. ‘최신’ 목소리(GPT-Live)는 ChatGPT 구독 연결에서만 써요."
             : realtime == RealtimeVoice.Kind.GPT ? "GPT 음성으로 대화해요. 최신 목소리(한울·햇살 등)는 GPT-Live로, 그 밖의 목소리는 GPT 실시간으로 말해요. 최신 목소리가 안 열리면 이유를 알려 줘요. 폰 조작·캘린더·브라우저 같은 기능은 그대로 쓰고, 화면과 카메라도 볼 수 있어요."
             : "Grok 실시간 음성으로 대화해요. 폰 조작·캘린더·브라우저 같은 기능은 그대로 쓰지만, 화면과 카메라는 볼 수 없어요."), 0);
         if (realtime != null) pageRealtimeVoice(realtime); else pageLiveVoice();
         pageVoiceRest(realtime);
+        // Then what the talk and 음성조작 share (폰 조작 디시전), then 음성조작 모드 (VoiceControlUi: its model, its 받아쓰기, its
+        // voice and 내 목소리만 듣기) — one page for both, in that order.
+        pagePhoneDecision(realtime);
+        add(new VoiceControlUi(this, ui, store, () -> showTab(2)).page(), 16);
+    }
+    /**
+     * 폰 조작 디시전 (core/DecisionChoice): what picks the phone steps when the talk uses the phone, and 퍼레's and 음성조작's phone
+     * jobs — one row for all (준: "음성대화 모드에서 폰유즈를 할때 대화모델과 디시전 모델늘 각각 선택할 수 있게하고 Gpt live모델은
+     * gpt디시전 모델과 연동되게"). It counts from the next phone task, with no new connection.
+     */
+    private void pagePhoneDecision(RealtimeVoice.Kind realtime) {
+        add(ui.sectionHeader("폰 조작"), 0);
+        LinearLayout group = ui.group();
+        String chosen = Decisions.chosen(store);
+        dev.jun.gyeot.core.DecisionChoice.Resolved now = Decisions.resolve(store, realtime);
+        String[] ids = dev.jun.gyeot.core.DecisionChoice.IDS, labels = new String[ids.length];
+        for (int i = 0; i < ids.length; i++) labels[i] = dev.jun.gyeot.core.DecisionChoice.label(ids[i]) + " · " + dev.jun.gyeot.core.DecisionChoice.about(ids[i]);
+        String sub = dev.jun.gyeot.core.DecisionChoice.shown(chosen, now) + (now.why().isEmpty() ? "" : " · " + now.why());
+        ui.addRow(group, ui.choiceRow("폰 조작 디시전", "폰 조작 디시전", sub, labels, Math.max(0, java.util.Arrays.asList(ids).indexOf(chosen)), position -> {
+            Decisions.choose(store, ids[position]);
+            if (dev.jun.gyeot.core.DecisionChoice.GPT.equals(ids[position]) && !GptDecisions.usable(store)) OpenAiApiUi.keySheet(this, ui, store);
+            if (dev.jun.gyeot.core.DecisionChoice.LIQUID.equals(ids[position]) && !store.liquid.connected()) LiquidUi.keySheet(this, ui, store);
+            // OpenRouter 디시전: the key first, then its model on the 디시전 page.
+            if (dev.jun.gyeot.core.DecisionChoice.OPENROUTER.equals(ids[position]) && !store.openrouter.connected()) OpenRouterUi.keySheet(this, ui, store);
+            else if (dev.jun.gyeot.core.DecisionChoice.OPENROUTER.equals(ids[position]) && !store.openrouterModels.ready()) { openSettings(DecisionCenterUi.PAGE); return; }
+            if (tab == 2) showTab(2);
+        }), false);
+        add(group, 0);
+        add(ui.footer("음성 대화가 폰을 다룰 때, 앱 열기·끄기·홈·뒤로·소리·밝기 같은 말은 음성조작처럼 폰에서 바로 하고, 나머지는 디시전이 화면에서 누를 곳을 골라요. 음성과 다른 회사의 디시전도 앱이 이어 줘요. 퍼레·음성조작의 폰 작업도 같은 디시전을 써요."), 0);
+        // Every decision model (OpenRouter's too), OpenRouter 디시전's model and this phone's own numbers: one page under this one.
+        TextView center = ui.quietRow("디시전 모델 · 최근 판단 · 이 폰 결과 ›", () -> openSettings(DecisionCenterUi.PAGE));
+        center.setPadding(ui.dp(16), ui.dp(6), ui.dp(16), 0); add(center, 0);
+    }
+    /** 통역 · 받아쓰기: the summary on the settings home. */
+    private String interpretSummary() {
+        boolean gpt = dev.jun.gyeot.core.OpenAiVoice.ENGINE_GPT.equals(store.interpreterEngine());
+        String dict = store.dictationEngine();
+        String dictName = dev.jun.gyeot.core.VoiceControl.STT_SCRIBE.equals(dict) ? "Scribe" : dev.jun.gyeot.core.VoiceControl.STT_WHISPER.equals(dict) ? "Whisper" : dev.jun.gyeot.core.VoiceControl.STT_GPT.equals(dict) ? "GPT Transcribe" : "Gemini";
+        return "통역 " + (gpt ? "GPT" : "Gemini") + " · 받아쓰기 " + dictName;
     }
     /** GPT·Grok: the voice and its 말투, and what it connects with (a sign-in, or an API key of its own). */
     private void pageRealtimeVoice(RealtimeVoice.Kind kind) {
         add(ui.sectionHeader("목소리"), 0);
         LinearLayout voices = ui.group();
-        String[][] options = RealtimeVoice.voiceChoices(kind);
+        // On an API key GPT-Live does not open (its newest voices are the Codex sign-in's): the realtime voices only.
+        boolean onApi = kind == RealtimeVoice.Kind.GPT && store.gptVoiceOnApi();
+        String[][] options = java.util.Arrays.stream(RealtimeVoice.voiceChoices(kind)).filter(o -> !onApi || !RealtimeVoice.live(o[0])).toArray(String[][]::new);
         String[] names = new String[options.length]; int at = 0;
         for (int i = 0; i < options.length; i++) { names[i] = options[i][1]; if (options[i][0].equals(store.pickedVoice(kind))) at = i; }
         String saved = store.voiceStyle(store.styleVoice());
         LinearLayout style = ui.listRow(0, 0, "말투", saved.isBlank() ? "없음" : saved, ui.chevron(), this::voiceStyleSheet);
-        ui.addRow(voices, ui.choiceRow("목소리", kind.label + " 목소리", kind == RealtimeVoice.Kind.GPT ? "‘최신’은 GPT-Live로 말해요 · 대화 중이면 ‘지금 적용’으로 바꿔요" : "대화 중이면 ‘지금 적용’으로 바로 바꿔요", names, at, position -> {
+        ui.addRow(voices, ui.choiceRow("목소리", kind.label + " 목소리", kind == RealtimeVoice.Kind.GPT && !onApi ? "‘최신’은 GPT-Live로 말해요 · 대화 중이면 ‘지금 적용’으로 바꿔요" : "대화 중이면 ‘지금 적용’으로 바로 바꿔요", names, at, position -> {
             store.settings.edit().putString(AppStore.ASSISTANT_VOICE + kind.name(), options[position][0]).apply(); store.changed();
             String next = store.voiceStyle(store.styleVoice()); TextView shown = ((Ui.ListRow) style).parts.subtitle();
             shown.setText(next.isBlank() ? "없음" : next); style.setContentDescription("말투, " + shown.getText());
@@ -4865,18 +5427,24 @@ public final class MainActivity extends Activity {
         add(ui.sectionHeader("연결"), 0);
         LinearLayout sign = ui.group();
         realtimeSignIn(sign, kind, () -> {});
-        if (kind == RealtimeVoice.Kind.GPT) realtimeKeyRow(sign, SecretStore.OPENAI_VOICE, "OpenAI API 키 (선택)", "넣으면 로그인 대신 이 키로 연결해요", "sk-로 시작하는 키");
-        else realtimeKeyRow(sign, SecretStore.XAI_VOICE, "xAI API 키 (선택)", "넣으면 구독 로그인 대신 이 키로 연결해요", "xai-로 시작하는 키");
+        if (kind == RealtimeVoice.Kind.GPT && !onApi) realtimeKeyRow(sign, SecretStore.OPENAI_VOICE, "OpenAI API 키 (선택)", "넣으면 로그인 대신 이 키로 연결해요", "sk-로 시작하는 키");
+        else if (kind != RealtimeVoice.Kind.GPT) realtimeKeyRow(sign, SecretStore.XAI_VOICE, "xAI API 키 (선택)", "넣으면 구독 로그인 대신 이 키로 연결해요", "xai-로 시작하는 키");
         add(sign, 0);
-        add(ui.footer("메인 대화의 음성 대화와 같은 로그인과 키를 써요."), 0);
+        add(ui.footer(kind == RealtimeVoice.Kind.GPT && onApi
+            ? "메인 대화의 음성 대화·판서와 같은 연결을 써요. API 키로는 GPT 실시간 음성(gpt-realtime-2.1·mini)으로 말하고, ‘최신’ 목소리(GPT-Live)는 ChatGPT 구독 연결에서만 써요. 요금은 OpenAI Platform 계정으로 나가요."
+            : "메인 대화의 음성 대화와 같은 로그인과 키를 써요."), 0);
     }
     /** The realtime voice's sign-in as a row: what it connects with now, or a tap to sign in (before runs first, to close a sheet). */
     private void realtimeSignIn(LinearLayout group, RealtimeVoice.Kind kind, Runnable before) {
         String title, subtitle; Runnable signIn = null;
-        if (kind == RealtimeVoice.Kind.GPT) {
+        if (kind == RealtimeVoice.Kind.GPT && store.gptVoiceOnApi()) {
+            boolean keyed = OpenAiVoices.usable(store);
+            title = keyed ? "OpenAI API 키로 연결해요" : "OpenAI API 키 넣기";
+            subtitle = keyed ? "설정 → AI 연결 → OpenAI API의 키 · 요금은 OpenAI Platform" : "키를 넣어야 GPT 음성이 연결돼요";
+            if (!keyed) signIn = () -> OpenAiApiUi.keySheet(this, ui, store);
+        } else if (kind == RealtimeVoice.Kind.GPT) {
             if (store.secrets.has(SecretStore.OPENAI_VOICE)) { title = "OpenAI API 키로 연결해요"; subtitle = "넣어 둔 키를 먼저 써요"; }
             else if (store.codexImages.connected()) { title = "Codex 로그인 됨"; subtitle = "ChatGPT 구독으로 GPT 음성(최신·실시간)을 써요"; }
-            else if ("key".equals(store.openai.describe().optString("mode"))) { title = "ChatGPT 연결의 API 키로 연결해요"; subtitle = "Codex로 로그인하면 ChatGPT 구독으로 써요"; signIn = store.codexImages::signIn; }
             else { title = "Codex로 로그인"; subtitle = "ChatGPT 구독 계정으로 로그인하면 API 키 없이 써요"; signIn = store.codexImages::signIn; }
         } else {
             if (store.secrets.has(SecretStore.XAI_VOICE)) { title = "xAI API 키로 연결해요"; subtitle = "넣어 둔 키를 먼저 써요"; }
@@ -4907,7 +5475,7 @@ public final class MainActivity extends Activity {
         // The 말투 row shows the chosen voice's own style; picking another voice swaps it in place.
         String saved = store.voiceStyle(store.voice());
         LinearLayout style = ui.listRow(0, 0, "말투", saved.isBlank() ? "없음" : saved, ui.chevron(), this::voiceStyleSheet);
-        ui.addRow(voices, ui.choiceRow("목소리", "목소리 고르기", "이 모델이 받지 않는 목소리면 기본 목소리로 연결해요", VOICE_LABELS, voiceIndex, position -> {
+        ui.addRow(voices, ui.choiceRow("목소리", "목소리 고르기", "이 모델이 받지 않는 목소리면 기본 목소리로 연결해요", TalkChoices.VOICE_LABELS, voiceIndex, position -> {
             if (GeminiProtocol.VOICES[position].equals(store.voice())) return;
             store.settings.edit().putString("voice", GeminiProtocol.VOICES[position]).apply(); store.forgetVoiceRefusals(GeminiProtocol.VOICES[position]); store.changed();
             String next = store.voiceStyle(store.voice()); TextView shown = ((Ui.ListRow) style).parts.subtitle();
@@ -4917,31 +5485,35 @@ public final class MainActivity extends Activity {
         add(voices, 0);
         add(ui.footer("말투는 음성 비서에만 써요. 통역은 말투 없이 그대로 번역해요."), 0);
 
-        add(ui.sectionHeader("음성 모델"), 0);
+        // The Live model is the 음성 모델 row at the top of the page (VoiceModelMenu); its thinking level here.
         LinearLayout model = ui.group();
-        String[] modelLabels = new String[GeminiProtocol.LIVE_MODELS.length]; int modelIndex = 0;
-        for (int i = 0; i < modelLabels.length; i++) { modelLabels[i] = GeminiProtocol.LIVE_MODELS[i][1]; if (GeminiProtocol.LIVE_MODELS[i][0].equals(store.liveModel())) modelIndex = i; }
-        ui.addRow(model, ui.choiceRow("음성 모델", "음성 모델", "통역·받아쓰기는 전용 모델을 써요", modelLabels, modelIndex, position -> {
-            store.settings.edit().putString("liveModel", GeminiProtocol.LIVE_MODELS[position][0]).apply(); store.changed(); showTab(2);
-        }), false);
-        if (GeminiProtocol.extended(store.liveModel())) {
-            int depth = java.util.Arrays.asList(GeminiProtocol.THINKING_LEVELS).indexOf(store.liveThinkingLevel());
-            ui.addRow(model, ui.choiceRow("생각 깊이", "생각 깊이", "기본은 보통이에요", new String[]{"낮음 · 빠르게 답해요", "보통 · 기본", "높음 · 어려운 요청을 더 오래 생각해요"}, depth, index -> {
-                store.settings.edit().putString("liveThinkingLevel", GeminiProtocol.THINKING_LEVELS[index]).apply(); store.changed();
+        if (GeminiProtocol.thinks(store.liveModel())) {
+            add(ui.sectionHeader("생각 깊이"), 0);
+            String[] levels = GeminiProtocol.thinkingLevels(store.liveModel());
+            int depth = java.util.Arrays.asList(levels).indexOf(GeminiProtocol.thinkingLevel(store.liveThinkingLevel(), store.liveModel()));
+            String[] labels = new String[levels.length];
+            for (int i = 0; i < levels.length; i++) labels[i] = switch (levels[i]) {
+                case GeminiProtocol.MINIMAL -> "최소 · 가장 빨리 답해요";
+                case "LOW" -> "낮음 · 빠르게 답해요";
+                case "HIGH" -> "높음 · 어려운 요청을 더 오래 생각해요";
+                default -> "보통 · 기본";
+            };
+            ui.addRow(model, ui.choiceRow("생각 깊이", "생각 깊이", "기본은 보통이에요", labels, Math.max(0, depth), index -> {
+                store.settings.edit().putString("liveThinkingLevel", levels[index]).apply(); store.changed();
             }), false);
         }
-        add(model, 0);
+        if (model.getChildCount() > 0) add(model, 0);
         // Out of quota: which model stands in for the chosen one, and the way back to it.
         String active = store.activeModel();
         if (active == null) {
             TextView spent = ui.label("모든 Live 모델의 한도가 다 찼어요. 한 시간쯤 뒤에 다시 시도하거나 aistudio.google.com/rate-limit에서 한도를 확인해 주세요.", 12, ERROR);
             spent.setPadding(ui.dp(16), ui.dp(10), ui.dp(16), 0); add(spent, 0);
         } else if (!active.equals(store.liveModel())) {
-            TextView moved = ui.label(AppStore.modelLabel(store.liveModel()) + " 한도가 다 차서 지금은 " + AppStore.modelLabel(active) + "(으)로 연결해요. 한 시간 뒤 다시 " + AppStore.modelLabel(store.liveModel()) + "을(를) 써요.", 12, ERROR);
+            TextView moved = ui.label(AppStore.modelLabel(store.liveModel()) + "을(를) 지금 쓸 수 없어서(한도 또는 이 키) 지금은 " + AppStore.modelLabel(active) + "(으)로 연결해요. 한 시간 뒤 다시 " + AppStore.modelLabel(store.liveModel()) + "을(를) 써요.", 12, ERROR);
             moved.setPadding(ui.dp(16), ui.dp(10), ui.dp(16), 0); add(moved, 0);
             add(ui.actions(ui.chip(AppStore.modelLabel(store.liveModel()) + " 지금 다시 쓰기", () -> { store.clearExhausted(store.liveModel()); showTab(2); })), 0);
         }
-        add(ui.footer("한도가 차면 Extended Thinking → 3.8 Live → 3.1 → 2.5 순서로 쓸 수 있는 모델로 이어 가요. 최근 대화도 함께 넘겨요."), 0);
+        add(ui.footer("한도가 차거나 이 키로 열리지 않으면 4 Live → 3.8 Extended Thinking → 3.8 Live → 3.1 → 2.5 순서로 쓸 수 있는 모델로 이어 가요. 최근 대화도 함께 넘겨요."), 0);
     }
     /** Search, listening, speaking and the interpreter's languages, whichever engine the assistant runs on (realtime: GPT·Grok, or null). */
     private void pageVoiceRest(RealtimeVoice.Kind realtime) {
@@ -4976,7 +5548,7 @@ public final class MainActivity extends Activity {
         ui.addRow(listen, ui.choiceRow("말이 없으면 자동 종료", "자동 종료", "잊고 둔 마이크가 사용량을 쓰지 않게 해요", stopLabels, stopIndex,
             position -> store.settings.edit().putInt("autoStop", AUTO_STOP[position]).apply()), false);
         add(listen, 0);
-        add(ui.details("자세히", "정밀 자막 · 기본으로 켜져 있어요. 3.5 Transcribe가 한국어로 받아 적은 말로 자막을 보여 주고 명령을 알아들어요. 연결이 하나 더 열려 사용량이 늘고, 바꾸면 다음 음성 대화부터 적용돼요. 끄면 대화 모델 자체 자막을 쓰고, 통역은 항상 Live Translate 자막을 써요.\n"
+        add(ui.details("자세히", "정밀 자막 · 기본으로 켜져 있어요. Transcribe Live 1이 한국어로 받아 적은 말로 자막을 보여 주고 명령을 알아들어요. 연결이 하나 더 열려 사용량이 늘고, 바꾸면 다음 음성 대화부터 적용돼요. 끄면 대화 모델 자체 자막을 쓰고, 통역은 항상 Live Translate 자막을 써요.\n"
             + "에코 방지 · 이어폰 없이 들을 때 " + Brand.I + " 말하는 동안 마이크를 잠시 멈춰요. 이어폰·블루투스를 쓰면 말 끼어들기가 그대로 돼요.\n"
             + "작게 말해도 알아듣기 · 마이크를 음성 인식용으로 쓰고, 작은 소리를 키우고, 말 시작을 더 민감하게 알아채요. 다음 음성 대화부터 적용돼요."), 0);
 
@@ -4993,12 +5565,48 @@ public final class MainActivity extends Activity {
             + "켤 때 인사하기 · 연결을 기다리지 않고 바로 인사해요. 스피커·차·블루투스 스피커에서는 짧고 작은 ‘틱’ 소리만 나요. 마이크 달린 이어폰에서는 그 목소리의 인사 음성이 저장돼 있으면 “네, 말씀하세요.”라고 하고, 없으면 ‘틱’ 소리가 나요. ‘기본’ 목소리는 ‘틱’ 소리로만 인사해요. 인사하는 동안 하시는 말도 막지 않고 모두 전달해요.\n"
             + "음성으로 작업창에 일 시키기 · 저장소 수정 같은 긴 일을 작업창에 맡기고, 진행을 알려 주고, 말로 멈출 수 있어요. 웹 일은 브라우저, 폰 일은 폰 조작이 맡아요. 다음 음성 대화부터 적용돼요."), 0);
 
+        add(ui.footer("음성 모델·목소리·말투는 대화 중에 말로(“목소리 Kore로 바꿔 줘”)나 작은 음성 버튼 메뉴로도 바로 바꿔요. 여기서 바꾸면 위에 뜨는 ‘지금 적용’으로 바로 적용돼요."), 0);
+    }
+    /** 통역 · 받아쓰기 (준: "통역과 받아쓰기 등은 따로"): the interpreter's engine and languages, and the 받아쓰기 mode's model. */
+    private void pageInterpret() {
+        // 통역 엔진 (core/OpenAiVoice; 준: "이런걸 해당기능에서 선택할 수는 없어?", "Api"): Gemini Live Translate, or GPT Realtime
+        // Translate on an OpenAI key (paid: only when picked here).
+        add(ui.sectionHeader("통역 엔진"), 0);
+        LinearLayout interpreterEngine = ui.group();
+        boolean gptTranslates = dev.jun.gyeot.core.OpenAiVoice.ENGINE_GPT.equals(store.interpreterEngine());
+        ui.addRow(interpreterEngine, ui.choiceRow("통역 엔진", "통역 엔진", gptTranslates && !OpenAiVoices.usable(store) ? "OpenAI API 키가 없어 Gemini로 통역해요 · 눌러서 키 넣기" : "다음 통역부터 적용돼요",
+            new String[]{"Gemini 4 Live Translate · 기본", "GPT Realtime Translate · OpenAI API 키"}, gptTranslates ? 1 : 0, position -> {
+                store.settings.edit().putString(AppStore.INTERPRETER_ENGINE, position == 1 ? dev.jun.gyeot.core.OpenAiVoice.ENGINE_GPT : dev.jun.gyeot.core.OpenAiVoice.ENGINE_GEMINI).apply();
+                if (position == 1 && !OpenAiVoices.usable(store)) OpenAiApiUi.keySheet(this, ui, store);
+                store.changed(); if (tab == 2) showTab(2);
+            }), !gptTranslates);
+        if (!gptTranslates) {
+            int gIdx = GeminiProtocol.TRANSLATE_35.equals(store.interpreterGeminiModel()) ? 1 : 0;
+            ui.addRow(interpreterEngine, ui.choiceRow("Gemini 통역 모델", "Gemini 통역 모델", "메인 화면 ‘통역 ▾’에서도 바로 바꿀 수 있어요",
+                new String[]{"Gemini 4 Live Translate · 기본", "Gemini 3.5 Live Translate"}, gIdx, position -> {
+                    store.settings.edit().putString(AppStore.INTERPRETER_MODEL, position == 1 ? GeminiProtocol.TRANSLATE_35 : GeminiProtocol.TRANSLATE).apply();
+                    store.changed(); if (tab == 2) showTab(2);
+                }), false);
+        }
+        add(interpreterEngine, 0);
+        if (gptTranslates) add(ui.footer("GPT 통역은 13개 언어로 옮겨요(태국어·아랍어로는 못 옮겨서 그 언어가 있으면 Gemini로 통역해요). 목소리는 GPT가 정하고, 이미 들을 사람의 언어로 한 말은 옮겨지지 않고 넘겨요. 요금은 OpenAI Platform 계정으로 나가요."), 0);
+        add(ui.sectionHeader("받아쓰기 모델"), 0);
+        LinearLayout dictGroup = ui.group();
+        String[] dictIds = {dev.jun.gyeot.core.VoiceControl.STT_GEMINI, dev.jun.gyeot.core.VoiceControl.STT_SCRIBE, dev.jun.gyeot.core.VoiceControl.STT_WHISPER, dev.jun.gyeot.core.VoiceControl.STT_GPT};
+        String[] dictLabels = {"Gemini Transcribe Live 1 · 기본", "ElevenLabs Scribe v3", "Groq Whisper Large v3", "GPT Transcribe · OpenAI API 키"};
+        int dictIdx = Math.max(0, java.util.Arrays.asList(dictIds).indexOf(store.dictationEngine()));
+        ui.addRow(dictGroup, ui.choiceRow("받아쓰기 모델", "받아쓰기 모델", "메인 화면 ‘받아쓰기 ▾’에서도 바로 바꿀 수 있어요", dictLabels, dictIdx, position -> {
+            store.settings.edit().putString(AppStore.DICTATION_ENGINE, dictIds[position]).apply();
+            if (position == 3 && !OpenAiVoices.usable(store)) OpenAiApiUi.keySheet(this, ui, store);
+            store.changed(); if (tab == 2) showTab(2);
+        }), false);
+        add(dictGroup, 0);
         add(ui.sectionHeader("통역 언어"), 0);
         LinearLayout languages = ui.card(); languages.addView(new InterpreterUi(ui, store, this::interpreterChanged).view()); add(languages, 0);
-        add(ui.footer("목소리·말투·통역 언어는 대화 중에도 위에 뜨는 ‘지금 적용’으로 바로 바꿀 수 있어요. 나머지는 다음 음성 대화부터 적용돼요."), 16);
+        add(ui.footer("통역 언어는 통역 중에도 위에 뜨는 ‘지금 적용’으로 바로 바꿀 수 있어요. 나머지는 다음 통역·받아쓰기부터 적용돼요."), 16);
     }
     /**
-     * The chosen voice's 말투 (목소리와 대화 → 말투): saved as it is typed, for that voice only, and the presets add to it.
+     * The chosen voice's 말투 (음성 대화 · 조작 → 말투): saved as it is typed, for that voice only, and the presets add to it.
      * Closing the sheet redraws the page, so the 말투 row shows what was kept.
      */
     private void voiceStyleSheet() {
@@ -5026,11 +5634,12 @@ public final class MainActivity extends Activity {
         sheet.show();
     }
     /** 설정 → 음성조작 모드 (VoiceControlUi): what it is, its model line and menu, its speech-to-text, on and off. */
-    private void pageControl() { add(new VoiceControlUi(this, ui, store, () -> showTab(2)).page(), 16); }
+
     /**
      * 설정 → 바로 부르기: every way to call 들퍼레 (opening the app, the edge button, the home button,
-     * the tile, the icon), each a row with its own state (edgeState and assistState follow refresh()), then the car's wake
-     * word, a page of its own.
+     * the tile, the icon), each a row with its own state (edgeState and assistState follow refresh()), then what shows while
+     * another app is in front (the small voice button and the app's battery settings: the page 다른 앱 쓰는 동안 until it was
+     * one switch and a link back here), then the car's wake word, a page of its own.
      */
     private void pageQuick() {
         TextView about = ui.text("누르거나 말해서 " + Brand.EUL + " 불러요. 버튼과 타일은 누를 때만 마이크를 켜요.", 13, 400, MUTED); about.setPadding(ui.dp(16), 0, ui.dp(16), 0); add(about, 0);
@@ -5062,6 +5671,19 @@ public final class MainActivity extends Activity {
             + "작업 표시줄 · " + Brand.I + " 홈 화면 앱이고 화면이 클 때, 다른 앱을 쓰는 동안 맨 아래 바에 모든 앱·독의 앱·최근 앱과 최근 앱·홈·뒤로 버튼을 원래 자리에 띄워요. 앱 아이콘을 화면 위로 끌어 놓거나 길게 눌러 ‘화면 나누기로 열기’를 고르면 지금 앱 옆에 열려요(어느 쪽에 열릴지는 Android가 정해요). 안 나뉘면 바 위에 뜨는 ‘최근 앱에서 나누기’를 눌러 최근 앱 화면에서 나눌 수 있어요. 홈 화면·최근 앱 화면·잠금 화면·키보드가 떠 있을 때·전체 화면에서는 숨고, 맨 오른쪽 접근성 버튼은 가리지 않아요. 숨은 까닭은 이 줄에 나와요.\n"
             + "홈 버튼 · Android 설정 → 기본 앱 → 디지털 어시스턴트 앱에서 " + Brand.EUL + " 골라요. 제스처를 쓰면 화면 아래 모서리에서 대각선으로 쓸어 올려요. 대신 Google(Gemini) 호출은 이 동작에서 빠지고, 같은 곳에서 Google을 고르면 되돌아가요."), 0);
 
+        // 다른 앱 쓰는 동안: the small voice button over other apps (asking first before it sends the user to Android's overlay
+        // permission) and the app's battery settings.
+        add(ui.sectionHeader("다른 앱 쓰는 동안"), 0);
+        LinearLayout bubble = ui.group();
+        ui.addRow(bubble, ui.switchRow("작은 음성 버튼 표시", Settings.canDrawOverlays(this) ? "음성 대화 중 다른 앱 위에 떠요" : "음성 대화 중 다른 앱 위에 떠요 · 권한이 필요해요", store.bubble(), value -> {
+            store.settings.edit().putBoolean("bubble", value).apply();
+            if (value && !Settings.canDrawOverlays(this)) confirm("작은 음성 버튼을 다른 앱 위에 띄우려면 ‘다른 앱 위에 표시’를 허용해 주세요.", "설정 열기",
+                () -> startActivity(new Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:" + getPackageName()))));
+        }), false);
+        ui.addRow(bubble, ui.listRow(R.drawable.ic_settings, Ui.GRAY, "앱 배터리·권한 설정", "뒤에서 음성이 끊기면 확인해 주세요", ui.chevron(), this::openAppSettings), true);
+        add(bubble, 0);
+        add(ui.footer("음성 대화를 켠 채 다른 앱으로 가도 계속 들어요(알림에서 음소거·종료). 작은 버튼을 누르면 메뉴(음소거·화면 보기·음성 종료·" + Brand.NAME + " 열기)가 열리고, 길게 누르면 바로 끝나요. 끌어서 옮긴 위치는 기억하고, “그만”, “이제 끊어”라고 말해도 끝나요."), 0);
+
         add(ui.sectionHeader("차에서"), 0);
         LinearLayout car = ui.group();
         LinearLayout wake = ui.listRow(R.drawable.ic_mic, Ui.ORANGE, "차에서 호출어", WakeWordUi.summary(this, store), ui.chevron(), () -> openSettings("wake"));
@@ -5071,8 +5693,9 @@ public final class MainActivity extends Activity {
     }
     /**
      * 설정 → 폰 조작 (page "phone"): the state on top, the two steps that turn it on, the rules it
-     * keeps, the switches that make it better, and the log behind one row (phoneLogSheet). refresh() redraws the page when
-     * Android connects or drops the accessibility service (phoneSeen).
+     * keeps, the switches that make it better, 화면 보기 (one switch: its own page until it moved here, both need the same
+     * first step) and the log behind one row (phoneLogSheet). refresh() redraws the page when Android connects or drops the
+     * accessibility service (phoneSeen).
      */
     private void pagePhone() {
         boolean allowed = store.phoneControl(), connected = PhoneService.connected();
@@ -5096,7 +5719,7 @@ public final class MainActivity extends Activity {
         // Redrawn after a change, so the status card above says the new state.
         ui.addRow(steps, ui.switchRow("2단계 · 음성 비서의 폰 조작 허용", "음성 대화 중에만 켜져요 · 끄면 다른 앱 화면을 누르지 않아요", allowed, value -> {
             store.settings.edit().putBoolean("phoneControl", value).apply();
-            if (!value) PhoneService.stopByUser();
+            if (!value) PhoneService.stopByUser("설정의 2단계 허용을 끔");
             else if (store.voiceActive && ASSISTANT.equals(store.voiceMode) && PhoneService.connected()) { try { PhoneService.armByUser(); } catch (Exception e) { store.error(e.getMessage()); } }
             store.changed(); showTab(2);
         }), false);
@@ -5111,30 +5734,40 @@ public final class MainActivity extends Activity {
         add(ui.sectionHeader("안전하게"), 0);
         LinearLayout safe = ui.card();
         safe.addView(ui.label("· 메시지 보내기·결제·삭제·전화 전에는 무엇을 할지 말하고 ‘응’이라는 대답을 기다려요.\n· 잠금 해제, 비밀번호 입력, 보안·권한 설정, 앱 설치 화면은 건드리지 않아요.\n"
-            + "· 화면 내용은 Gemini에만 보내요(디시전을 켜면 Gemini 디시전에도). 두뇌(ChatGPT·Claude·Gemini Flash·NIM)는 작업 지시서와 입력할 글만 쓰고 화면은 받지 않아요. 화면 정보는 기기에 저장하지 않아요.", 12, MUTED));
+            + "· 화면 내용은 폰유즈를 담당하는 모델과, 디시전을 켰다면 선택된 디시전 제공자에게 보내요. 두뇌(ChatGPT·Claude·Gemini Flash·NIM)는 작업 지시서와 입력할 글만 쓰고 화면은 받지 않아요. 화면 정보는 기기에 저장하지 않아요.", 12, MUTED));
         add(safe, 0);
 
         add(ui.sectionHeader("더 잘하게"), 0);
         LinearLayout better = ui.group();
         ui.addRow(better, ui.switchRow("끝까지 이어서 하기", "말만 하고 멈추면 이어서 하라고 알려요 · 엉키면 꺼 보세요", store.settings.getBoolean("phoneContinue", true),
             value -> store.settings.edit().putBoolean("phoneContinue", value).apply()), false);
-        // Gemini Decision runs voice phone tasks of several steps: the user's choice, off until turned on.
-        boolean hasKey = store.secrets.has(SecretStore.GEMINI);
-        ui.addRow(better, ui.switchRow("Gemini 디시전으로 빠르게 조작 (실험)", "다음 누를 곳을 0.2초쯤에 골라요 · Gemini API 키로 요청해요", hasKey && store.settings.getBoolean("phoneDecisions", false), value -> {
-            // Without a Gemini key it would never run (AppStore.phoneDecisions): say so, and keep it off (redrawn, the switch shows off too).
-            if (value && !store.secrets.has(SecretStore.GEMINI)) { store.error("Gemini 디시전은 Gemini API 키로 써요. 설정 → Gemini에서 키를 먼저 넣어 주세요."); store.changed(); showTab(2); return; }
-            store.settings.edit().putBoolean("phoneDecisions", value).apply(); store.changed();
-        }), false);
-        ui.addRow(better, ui.listRow(R.drawable.ic_bolt, Ui.ORANGE, "디시전 테스트 (속도·정확도)", "폰 조작 화면 10개로 디시전과 Flash-Lite를 비교해요", ui.chevron(), this::decisionBench), false);
+        // 폰 조작 디시전 lives on 음성 대화 · 조작 (one row for the talk, 퍼레 and 음성조작): a link here, landing on its section.
+        ui.addRow(better, ui.listRow(R.drawable.ic_wave, Ui.PURPLE, "음성 대화 · 조작", "폰 조작 디시전 · " + dev.jun.gyeot.core.DecisionChoice.shown(Decisions.chosen(store), Decisions.resolveQuiet(store)), ui.chevron(),
+            () -> { settingsJump = "폰 조작 디시전"; openSettings("voice"); }), false);
+        ui.addRow(better, ui.listRow(R.drawable.ic_bolt, Ui.ORANGE, "디시전 테스트 (속도·정확도)", "화면 10개로 디시전과 Flash-Lite를 비교해요", ui.chevron(), this::decisionBench), false);
         add(better, 0);
-        add(ui.footer("무료 키는 디시전을 하루 10,000번(분당 200번)까지 쓸 수 있어요. 유료 프로젝트면 입력 100만 토큰당 약 0.1달러가 나가요. 다음 음성 대화부터 적용돼요."), 0);
+        add(ui.footer("Gemini 무료 키는 디시전을 하루 10,000번(분당 200번)까지 쓸 수 있어요. 유료 프로젝트면 입력 100만 토큰당 약 0.1달러가 나가요. GPT 디시전은 OpenAI API 키로 같은 값이 나가요."), 0);
         add(ui.details("자세히", "여러 단계 일도 끝까지 이어서 하고, 로딩·생성은 기다렸다가 다시 확인해요. 폰 조작은 Gemini가 해요. 두뇌를 따로 두면 두뇌가 작업 순서와 입력할 글을 쓰고, Gemini가 그대로 화면을 읽고 조작해요.\n"
-            + "디시전 · 켜면 여러 단계 폰 일을 Gemini 디시전에 넘겨 단계마다 생각하는 시간을 줄여요. 확신이 낮거나 맞는 동작이 없으면 음성 비서가 이어받고, 보내기·결제·삭제·전화 같은 규칙은 그대로예요."), 0);
+            + "디시전 · 여러 단계 폰 일을 고른 디시전(Gemini 또는 GPT)에 넘겨 단계마다 생각하는 시간을 줄여요. 확신이 낮거나 맞는 동작이 없으면 음성 비서가 이어받고, 보내기·결제·삭제·전화 같은 규칙은 그대로예요."), 0);
+
+        // 화면 보기: one switch, what it never sees in a footer, the rest folded. Without the first step above there is no other
+        // app's screen to see, and the switch says so.
+        add(ui.sectionHeader("화면 보기"), 0);
+        LinearLayout look = ui.group();
+        ui.addRow(look, ui.switchRow("화면 보기 허용", "“화면 봐 줘”라고 하면 지금 화면 한 장을 보고 이야기해요" + (connected ? "" : " · 다른 앱 화면은 위 1단계(접근성)가 필요해요"), store.screenView(), value -> {
+            store.settings.edit().putBoolean("screenView", value).apply();
+            store.status(value ? "화면 보기를 켰어요 · 다음 음성 대화부터 적용돼요" : "화면 보기를 껐어요"); store.changed();
+        }), false);
+        add(look, 0);
+        add(ui.footer("계속 보는 영상 공유는 아니에요. 잠금 화면은 보지 않고, 캡처를 막은 화면은 검게 보여요. 화면 이미지는 기기에 저장하지 않아요."), 0);
+        add(ui.details("화면 보기 자세히", "작은 음성 버튼 메뉴의 ‘화면 보기’로도 돼요. 메인 대화·작업창·AI 브라우저·판서의 음성 대화(GPT·Grok)에서도 돼요. " + Brand.NAME + " 화면은 접근성 없이도 보고, 다른 앱 화면은 접근성이 켜져 있을 때 봐요. GPT 실시간은 화면을 직접 보고, Grok과 GPT 최신 음성은 ChatGPT 연결이 화면을 글로 풀어 전해 줘요.\n"
+            + "음성 대화 중 “화면 보면서 이야기하자”라고 하면 하던 폰 조작을 멈추고 화면 보기로 바꿔요. 그다음 “아래로 내려 줘”처럼 지시하면 다시 조작해요. 폰 조작도 허용했다면 화면의 글자·버튼 정보가 부족할 때만 화면 한 장을 함께 봐요. 비밀번호·인증 화면은 보내지 않고, 이 스위치를 끄면 이것도 꺼져요. 1단계(접근성)가 필요하고, 2단계(허용)는 없어도 돼요.\n"
+            + "업데이트 뒤 ‘캡처를 허용하지 않았어요’가 나오면 접근성에서 ‘" + Brand.NAME + " 폰 조작’을 껐다가 다시 켜 주세요."), 0);
 
         add(ui.sectionHeader("기록"), 0);
         LinearLayout record = ui.group();
         String log = store.phoneLogText();
-        LinearLayout logRow = ui.listRow(R.drawable.ic_history, Ui.GRAY, "최근 폰 조작 기록", log.isBlank() ? "아직 기록이 없어요 · 앱을 끄면 지워져요" : log.split("\n").length + "줄 · 이상하면 복사해서 보내 주세요",
+        LinearLayout logRow = ui.listRow(R.drawable.ic_history, Ui.GRAY, "최근 폰 조작 기록", log.isBlank() ? "아직 기록이 없어요 · 앱을 끄면 지워져요" : store.phoneLogs.count() + "줄 · 이상하면 복사해서 보내 주세요",
             ui.chevron(), this::phoneLogSheet);
         TextView lines = ((Ui.ListRow) logRow).parts.subtitle(); lines.setSingleLine(false); lines.setMaxLines(2); ui.addRow(record, logRow, true);
         add(record, 16);
@@ -5155,7 +5788,13 @@ public final class MainActivity extends Activity {
             TextView logText = ui.text(log.isBlank() ? "아직 기록이 없어요. 음성 비서에게 폰 일을 시키면 여기에 단계별로 남아요(앱을 끄면 지워져요)." : log, 12, 400, log.isBlank() ? MUTED : TEXT);
             logText.setTypeface(android.graphics.Typeface.MONOSPACE); logText.setTextIsSelectable(true); card.addView(logText);
             sheet.body.addView(card);
-            if (!log.isBlank()) tools.addView(ui.actions(ui.chip("복사", () -> copy(log)), ui.chip("새로 보기", fill[0]), ui.chip("지우기", () -> { store.clearPhoneLog(); fill[0].run(); })));
+            // Two copies (준: "폰조작 로그 전체복사하기랑 최근 로그 복사하기를 따로 만들어줘"): all of it, or the latest burst (since a
+            // pause of two minutes: PhoneLogBook.recentText).
+            if (!log.isBlank()) {
+                String recent = store.recentPhoneLogText();
+                tools.addView(ui.actions(ui.chip("전체 복사", () -> copy(log)), ui.chip("최근만 복사 · " + store.phoneLogs.recentCount() + "줄", () -> copy(recent))));
+                tools.addView(ui.actions(ui.chip("새로 보기", fill[0]), ui.chip("지우기", () -> { store.clearPhoneLog(); fill[0].run(); })));
+            }
             if (store.canUndoPhoneLog()) tools.addView(ui.actions(ui.chip("최근 정리 되돌리기 · 5분", () -> { store.undoPhoneLog(); fill[0].run(); })));
             TextView hint = ui.label("폰 조작이 이상하면 이 기록을 복사해서 보내 주세요. 어느 단계에서 멈췄는지 바로 알 수 있어요.", 12, MUTED); hint.setPadding(ui.dp(4), ui.dp(6), ui.dp(4), ui.dp(12));
             tools.addView(hint);
@@ -5166,31 +5805,9 @@ public final class MainActivity extends Activity {
         sheet.show();
     }
     /**
-     * 설정 → 화면 보기 (page "look"): one switch, what it never sees in two footers, the rest one tap away. Without 폰 조작's
-     * first step there is no screen to see, so the way there comes first.
-     */
-    private void pageLook() {
-        if (!PhoneService.connected()) { TextView need = ui.banner("다른 앱 화면까지 보려면 폰 조작 1단계(접근성)를 먼저 켜 주세요 ›", WARNING); need.setOnClickListener(v -> openSettings("phone")); Ui.pressable(need, true); add(need, 12); }
-        LinearLayout look = ui.group();
-        ui.addRow(look, ui.switchRow("화면 보기 허용", "“화면 봐 줘”라고 하면 지금 화면 한 장을 보고 이야기해요", store.screenView(), value -> {
-            store.settings.edit().putBoolean("screenView", value).apply();
-            store.status(value ? "화면 보기를 켰어요 · 다음 음성 대화부터 적용돼요" : "화면 보기를 껐어요"); store.changed();
-        }), false);
-        add(look, 0);
-        add(ui.footer("작은 음성 버튼 메뉴의 ‘화면 보기’로도 돼요. 계속 보는 영상 공유는 아니에요."), 0);
-        add(ui.footer("메인 대화·작업창·AI 브라우저·판서의 음성 대화(GPT·Grok)에서도 돼요. " + Brand.NAME + " 화면은 접근성 없이도 보고, 다른 앱 화면은 접근성이 켜져 있을 때 봐요. GPT 실시간은 화면을 직접 보고, Grok과 GPT 최신 음성은 ChatGPT 연결이 화면을 글로 풀어 전해 줘요."), 0);
-        add(ui.footer("잠금 화면은 보지 않고, 캡처를 막은 화면은 검게 보여요. 화면 이미지는 기기에 저장하지 않아요."), 0);
-        add(ui.details("자세히", "음성 대화 중 “화면 보면서 이야기하자”라고 하면 하던 폰 조작을 멈추고 화면 보기로 바꿔요. 그다음 “아래로 내려 줘”처럼 지시하면 다시 조작해요. 폰 조작도 허용했다면 화면의 글자·버튼 정보가 부족할 때만 화면 한 장을 함께 봐요. 비밀번호·인증 화면은 보내지 않고, 이 스위치를 끄면 이것도 꺼져요. 폰 조작 1단계(접근성)가 필요하고, 2단계(허용)는 없어도 돼요.\n"
-            + "업데이트 뒤 ‘캡처를 허용하지 않았어요’가 나오면 접근성에서 ‘" + Brand.NAME + " 폰 조작’을 껐다가 다시 켜 주세요."), 16);
-    }
-    /**
-     * 설정 → 기억 (page "memory"): the two switches, what is kept behind one row (기억한 것, page
-     * "memories"), the backup, and where memory goes, folded. Turning 장기 기억 off redraws the page, so the automatic
-     * switch waits, disabled, and says why.
-     */
-    /**
      * 설정 → 백업 · 복원: the app's data to Google Drive (DriveBackupUi, or the way to connect Drive first) and the memory
-     * alone as files (MemoryBackupUi), each saying where its file goes.
+     * alone as files (MemoryBackupUi), each saying where its file goes. Every backup row lives here only: 기억 and 커넥터 →
+     * Google Drive each had the same rows and now have one row that leads here.
      */
     private void pageBackup() {
         add(ui.sectionHeader("Google Drive 백업 · 폰을 바꿀 때"), 0);
@@ -5205,14 +5822,18 @@ public final class MainActivity extends Activity {
         add(ui.sectionHeader("기억만 파일로"), 0);
         add(memoryBackup().section(), 0);
         add(ui.footer("저장 위치: 휴대폰 내장 저장공간 › 들퍼레 › 백업 폴더에 ‘기억-날짜-시간.json’(가져오기용)과 같은 이름의 .md(읽기용)로 저장돼요. 내 파일 앱에서도 열 수 있어요."), 0);
+        add(ui.details("기억 백업에 들어가는 것", "기억·‘나에 대해’·메인 대화 고정 기억을 JSON과 읽기 쉬운 .md로 들퍼레/백업에 저장해요. 가져올 때는 지금 기억을 지우지 않고 합치고, 비밀번호 같은 정보는 빼요."), 16);
     }
     /**
-     * 설정 → 기억 → 먼저 챙기기 (Briefing): the switch, 나에 대한 이해 (read, changed, made again), when 오늘의 제안 comes, and
-     * a try now. Gemma 4 makes both on the Gemini key; the cards wait over 메인 대화's message box.
+     * 설정 → 먼저 챙기기 (page "briefing", Briefing): the switch, 나에 대한 이해 (read, changed, made again), when 오늘의 제안
+     * comes and a try now; then 하루 돌아보기. Gemma 4 makes both on the Gemini key; the cards wait over 메인 대화's message box.
+     * Its seven rows sat in the middle of 기억 (준: "흩어진 메뉴"): they are about what the app does by itself each day, not
+     * about what it remembers.
      */
-    private void proactiveSection() {
+    private void pageBriefing() {
         boolean on = Briefing.on(store);
-        add(ui.sectionHeader("먼저 챙기기"), 0);
+        add(ui.text("기억과 최근 대화를 바탕으로 아침에 오늘의 제안을, 저녁에 하루 돌아보기를 먼저 드려요.", 15, 400, MUTED), 4);
+        add(ui.sectionHeader("아침 제안"), 0);
         LinearLayout group = ui.group();
         ui.addRow(group, ui.switchRow("나를 이해하고 먼저 챙기기", "AI가 나에 대한 노트를 정리하고, 매일 아침 제안을 드려요", on, value -> { Briefing.turn(this, store, value); showTab(2); }), true);
         String note = Briefing.note(store).strip(); long at = Briefing.noteAt(store);
@@ -5255,13 +5876,16 @@ public final class MainActivity extends Activity {
                     else startActivity(new Intent(this, PagesActivity.class).putExtra(PagesActivity.OPEN, page).addFlags(Intent.FLAG_ACTIVITY_REORDER_TO_FRONT | Intent.FLAG_ACTIVITY_SINGLE_TOP)); });
             }, "review-now").start();
         }), false);
-        add(review, 0);
+        add(review, 16);
     }
     /**
      * 디시전 테스트: the ten made-up phone screens (core/DecisionBench) asked of Gemini 디시전 and of Flash-Lite with the user's
      * Gemini key, one after the other; how many each got right and how fast, then each screen's answers.
      */
     private void decisionBench() {
+        if (!store.intelligence.hasFreeGemini() && (store.intelligence.freeOnly() || store.intelligence.limit(DecisionIntelligence.EVAL,0)<=0)) {
+            store.error("디시전 페이지에서 평가 예산을 설정해 주세요."); return;
+        }
         String key;
         try { key = store.secrets.get(); } catch (Exception e) { key = ""; }
         if (key.isBlank()) { android.widget.Toast.makeText(this, "설정 → Gemini에서 API 키를 먼저 넣어 주세요.", android.widget.Toast.LENGTH_LONG).show(); return; }
@@ -5280,14 +5904,16 @@ public final class MainActivity extends Activity {
                 int at = i + 1; runOnUiThread(() -> { if (!closed[0]) out.setText("테스트 중 " + at + "/" + all.size() + " · " + one.name() + "\n\n" + lines); });
                 long started = System.nanoTime(); dev.jun.gyeot.core.DecisionBench.Result d;
                 try {
-                    JSONObject answer = GeminiDecisions.decide(gemini, one.request(), null);
+                    var provider = store.intelligence.testClient("gemini",dev.jun.gyeot.core.DecisionPhone.MODEL);
+                    if(provider==null)throw new IllegalStateException("평가 조건을 만족하는 Gemini 연결 없음");
+                    JSONObject answer = provider.decide(one.request());
                     JSONObject next = answer.optJSONObject("answers") == null ? null : answer.optJSONObject("answers").optJSONObject("next");
                     d = dev.jun.gyeot.core.DecisionBench.score(one, next == null ? "" : next.optString("choice"), next == null ? 0 : next.optDouble("confidence", 0), (System.nanoTime() - started) / 1_000_000, null);
                 } catch (Exception e) { d = dev.jun.gyeot.core.DecisionBench.score(one, "", 0, (System.nanoTime() - started) / 1_000_000, e.getMessage() == null ? "오류" : e.getMessage()); }
                 decision.add(d);
                 started = System.nanoTime(); dev.jun.gyeot.core.DecisionBench.Result f;
                 try {
-                    JSONObject answer = dev.jun.gyeot.core.DecisionBench.plainAnswer(GeminiAudioClient.summarize(gemini, dev.jun.gyeot.core.DecisionBench.plainInstructions(), dev.jun.gyeot.core.DecisionBench.plainInput(one)));
+                    JSONObject answer = dev.jun.gyeot.core.DecisionBench.plainAnswer(store.intelligence.flashBaseline(gemini,one));
                     f = dev.jun.gyeot.core.DecisionBench.score(one, answer.optString("choice"), answer.optDouble("confidence", Double.NaN), (System.nanoTime() - started) / 1_000_000, null);
                 } catch (Exception e) { f = dev.jun.gyeot.core.DecisionBench.score(one, "", Double.NaN, (System.nanoTime() - started) / 1_000_000, e.getMessage() == null ? "오류" : e.getMessage()); }
                 lite.add(f);
@@ -5371,6 +5997,102 @@ public final class MainActivity extends Activity {
         sheet.primary.setOnClickListener(v -> { Briefing.edit(store, field.getText().toString()); sheet.dismiss(); showTab(2); });
         sheet.show();
     }
+    /**
+     * 설정 → 화면별 설정 (page "screens"; 준: "설정메뉴들 정리 좀 해줘 / 흩어진 메뉴"): the settings that are kept on the screen
+     * they belong to, as one list. Nothing is set on this page, so no setting is in two places: a row opens that screen, or
+     * the sheet itself where the setting is a sheet (openOutside, which the search's guides use too).
+     */
+    private void pageScreens() {
+        add(ui.text("그 화면에서 바꾸는 설정들이에요. 누르면 그 화면이나 창이 바로 열려요.", 15, 400, MUTED), 4);
+        add(ui.sectionHeader("홈 화면 · 메인 대화"), 0);
+        LinearLayout home = ui.group();
+        outsideRow(home, "decor", "화면 꾸미기", "퍼레 두뇌 · 부르는 호칭 · 퍼레의 기억 · 내 목소리 · 하루 기록 · 홈 화면 페이지");
+        outsideRow(home, "chat", "메인 대화 설정", "프로필 · 답변 자동 읽기 · 이미지 만들기 · 기억 · 보내는 대화 분량");
+        add(home, 0);
+        add(ui.sectionHeader("비서 · 작업창"), 0);
+        LinearLayout talk = ui.group();
+        outsideRow(talk, "record", "화면 녹화", "화질 · 소리 · 알림창 타일");
+        outsideRow(talk, "recording", "녹음 요약 모델", "녹음을 요약할 AI와 생각 깊이");
+        outsideRow(talk, "keep", "기록 자동 정리", "지난 대화 기록을 얼마나 두고 지울지");
+        outsideRow(talk, "schedules", "예약 작업 · 조건 알림", "작업창이 정해 둔 때나 조건에 하는 일");
+        add(talk, 0);
+        add(ui.sectionHeader("브라우저 · 마이튜브 · 레이더"), 0);
+        LinearLayout web = ui.group();
+        outsideRow(web, "browser", "AI 브라우저", "⋯ 메뉴: 권한 · 기억 · 비밀번호 · 데스크톱 사이트");
+        outsideRow(web, "mytube", "마이튜브", "맨 아래 ‘재생’: 유튜브 로그인 · 오디오 도구 · 화면 꺼져도 계속 재생");
+        outsideRow(web, "radar", "메타 레이더", "‘설정’ 탭: 저절로 새로 고침 · 알림 · 조용한 시간 · AI 횟수 · ‘AI 데스크’의 모델");
+        add(web, 0);
+        add(ui.sectionHeader("내 휴대폰"), 0);
+        LinearLayout phone = ui.group();
+        outsideRow(phone, "security", "휴대폰 보안", "변경 알림 · 문자 사기 경고 · Wi-Fi 경고");
+        outsideRow(phone, "navigation", "내비게이션", "자주 가는 곳 · 안내 시작 버튼 대신 누르기");
+        outsideRow(phone, "notices", "알림 비서", "알림 비서 쓰기 · 알림 접근 권한");
+        add(phone, 0);
+        add(ui.footer("대화창의 모델과 생각 깊이는 그 대화의 입력창 아래 줄에서 골라요. 찾는 설정이 안 보이면 설정 맨 위 검색에 이름을 넣어 보세요."), 16);
+    }
+    private void outsideRow(LinearLayout group, String where, String title, String subtitle) {
+        int[] icon = outsideIcon(where);
+        LinearLayout row = ui.listRow(icon[0], icon[1], title, subtitle, ui.chevron(), () -> openOutside(where));
+        // What is kept there is the row's point: up to two lines, never cut with "…" (a phone shows about 22 letters a line).
+        TextView kept = ((Ui.ListRow) row).parts.subtitle(); kept.setSingleLine(false); kept.setMaxLines(2);
+        ui.addRow(group, row, true);
+    }
+    /** The icon of a place outside 설정 (화면별 설정's rows, the search's guides). */
+    private static int[] outsideIcon(String where) {
+        return switch (where) {
+            case "decor" -> new int[]{R.drawable.ic_layers, Ui.PURPLE};
+            case "chat" -> new int[]{R.drawable.ic_chat, Ui.BLUE};
+            case "work" -> new int[]{R.drawable.ic_work, Ui.INDIGO};
+            case "schedules" -> new int[]{R.drawable.ic_calendar, Ui.ORANGE};
+            case "record" -> new int[]{R.drawable.ic_video, Ui.RED};
+            case "recording" -> new int[]{R.drawable.ic_sparkle, Ui.ACCENT};
+            case "keep" -> new int[]{R.drawable.ic_history, Ui.TEAL};
+            case "browser" -> new int[]{R.drawable.ic_browser, Ui.INDIGO};
+            case "mytube" -> new int[]{R.drawable.ic_mytube, Ui.RED};
+            case "security" -> new int[]{R.drawable.ic_lock, Ui.GREEN};
+            case "navigation" -> new int[]{R.drawable.ic_navigation, Ui.BLUE};
+            case "notices" -> new int[]{R.drawable.ic_bell, Ui.ORANGE};
+            case "radar" -> new int[]{R.drawable.ic_radar, Ui.TEAL};
+            default -> new int[]{R.drawable.ic_layers, Ui.INDIGO};
+        };
+    }
+    /** The places outside 설정 that openOutside opens (a guide of the search names one of them). */
+    static final java.util.List<String> OUTSIDE = java.util.List.of("decor", "chat", "work", "schedules", "record", "recording", "keep", "browser", "mytube", "security", "navigation", "notices", "radar");
+    /**
+     * Opens a setting that is kept outside 설정: its screen, or the sheet itself. One place for 화면별 설정's rows and the
+     * search's guides (SettingsIndex.Entry.open), so a name found in the search opens what the row would.
+     */
+    void openOutside(String where) {
+        switch (where) {
+            case "decor" -> startActivity(new Intent(this, DecorActivity.class));
+            case "chat" -> openChatMenu();
+            case "work" -> showTab(3);
+            case "schedules" -> openSchedules();
+            case "record" -> screenRecord().sheet();
+            case "recording" -> pickRecordingModel();
+            case "keep" -> chooseKeepDays();
+            case "browser", "mytube", "radar" -> MainNavigation.open(this, where);
+            case "security" -> startActivity(new Intent(this, PhoneSecurityActivity.class));
+            case "navigation" -> startActivity(new Intent(this, NavigationActivity.class));
+            case "notices" -> startActivity(new Intent(this, NoticeActivity.class));
+            default -> openSettings("screens");
+        }
+    }
+    /** 메인 대화 with its ⋯ menu (대화 설정) open. */
+    private void openChatMenu() {
+        navigateMenu("chat");
+        root.post(() -> { if (!isFinishing() && !isDestroyed() && showingMainChat && mainChat != null) mainChat.openMenu(); });
+    }
+    /** 작업창 with 예약 작업 (and 조건 알림) open. */
+    private void openSchedules() {
+        showTab(3);
+        root.post(() -> { if (!isFinishing() && !isDestroyed()) schedules().show(); });
+    }
+    /**
+     * 설정 → 기억 (page "memory"): the two switches, what is kept behind one row (기억한 것, page "memories") with its tidying,
+     * the way to the backup (백업 · 복원 keeps the rows: they were here too) and where memory goes, folded. Turning 장기 기억
+     * off redraws the page, so the automatic switch waits, disabled, and says why.
+     */
     private void pageMemory() {
         add(ui.text("대화에서 알게 된 것과 배운 폰 사용법을 기억해 두고, 다음 대화에서 써요.", 15, 400, MUTED), 4);
         boolean memoryOn = store.memoryOn();
@@ -5385,7 +6107,6 @@ public final class MainActivity extends Activity {
         add(use, 0);
         add(ui.footer("“이거 기억해 줘”, “그건 잊어 줘”라고 말해도 돼요. 비밀번호·인증번호·카드번호는 기억하지 않아요."), 0);
         add(ui.details("자동으로 기억하는 방법", "대화가 끝난 뒤 오래 쓸 만한 내용(호칭, 가족, 취향, 진행 중인 일)만 골라 기억하고, 폰 조작으로 한 일은 실제로 누른 단계를 사용법으로 정리해 둬요. 다음에 같은 앱이나 사이트를 다룰 때 그 순서대로 해요."), 0);
-        proactiveSection();
         // Counted as the 기억한 것 page lists them.
         JSONArray notes = store.memories(); int about = 0, phone = 0;
         for (int i = 0; i < notes.length(); i++) {
@@ -5396,15 +6117,19 @@ public final class MainActivity extends Activity {
         LinearLayout kept = ui.group();
         ui.addRow(kept, ui.listRow(R.drawable.ic_bulb, Ui.ORANGE, "기억한 것 보기", about + phone == 0 ? "아직 없어요" : "나에 대해 " + about + "개 · 폰 사용법 " + phone + "개", ui.chevron(), () -> openSettings("memories")), true);
         // 기억 정리: Gemma 4 tidies the notes about the user; what it would change shows first, and the last tidy can be undone.
-        ui.addRow(kept, ui.listRow(R.drawable.ic_refresh, Ui.GREEN, "기억 정리 (AI)", "겹치는 기억은 합치고, 지난 일은 지워요 · 바꾸기 전에 보여 드려요", ui.chevron(), this::tidyMemory), true);
+        ui.addRow(kept, ui.listRow(R.drawable.ic_refresh, Ui.GREEN, "기억 정리 (AI)", "겹치면 합쳐요 · 바꾸기 전에 보여 드려요", ui.chevron(), this::tidyMemory), true);
         if (!store.settings.getString("memoryUndo", "").isEmpty())
             ui.addRow(kept, ui.listRow(R.drawable.ic_back, Ui.BLUE, "마지막 정리 되돌리기", "정리하기 전 기억으로 돌아가요", ui.chevron(), this::undoTidy), true);
         add(kept, 0);
         // Two lines at 360dp, so it keeps a footer's distance from the group above.
         TextView pinned = ui.quietRow("메인 대화의 고정 기억은 메인 대화 ⋯ → 기억·제약에서 고쳐요 ›", () -> navigateMenu("chat")); pinned.setPadding(ui.dp(16), ui.dp(8), ui.dp(16), ui.dp(4)); add(pinned, 0);
-        add(ui.sectionHeader("백업"), 0); add(memoryBackup().section(), 0);
+        // The three backup rows are on 백업 · 복원 (they were on both pages): one row leads there, at its section.
+        add(ui.sectionHeader("함께 보기"), 0);
+        LinearLayout related = ui.group();
+        ui.addRow(related, ui.listRow(R.drawable.ic_folder, Ui.GREEN, "기억 백업 · 가져오기", "내보내기 · 파일 · 다른 AI에서 가져오기", ui.chevron(), () -> { settingsJump = "기억만 파일로"; openSettings("backup"); }), true);
+        ui.addRow(related, ui.listRow(R.drawable.ic_calendar, Ui.GREEN, "먼저 챙기기", "기억을 바탕으로 한 아침 제안과 저녁 돌아보기", ui.chevron(), () -> openSettings("briefing")), true);
+        add(related, 0);
         add(ui.footer("앱을 지우거나 폰을 바꾸면 기억도 사라져요. 가끔 내보내 두세요."), 0);
-        add(ui.details("백업에 들어가는 것", "기억·‘나에 대해’·메인 대화 고정 기억을 JSON과 읽기 쉬운 .md로 들퍼레/백업에 저장해요. 내보낸 파일은 파일 앱에서도 열 수 있어요. 가져올 때는 지금 기억을 지우지 않고 합치고, 비밀번호 같은 정보는 빼요."), 0);
         add(ui.details("기억이 보관되는 방식", "기억은 이 기기에만 저장되고, 음성 대화를 시작할 때 Gemini에, 메인 대화에서는 선택한 메인 AI에, 작업창과 예약 작업에서는 그 대화의 AI에 함께 보내져요. 메인 대화와 작업창에는 요청과 관련된 기억부터 들어가요. 작업창은 대화 메뉴의 ‘기억 사용’으로 대화마다, 예약 작업은 예약 편집의 ‘기억 사용’으로 예약마다 끌 수 있어요. 자동 기억은 음성 대화가 끝난 뒤 그 대화를 Gemini에 한 번 더 보내 정리하고, 메인 대화는 몇 번 오갈 때마다 메인 AI로 정리해요. 메인 대화의 자동 기억은 메인 대화 메뉴 → 기억·제약에서 따로 끌 수 있어요."), 16);
     }
     /**
@@ -5495,25 +6220,6 @@ public final class MainActivity extends Activity {
         add(related, 0);
         add(ui.footer("‘나에 대해’는 기억 백업에도 들어가요. AI 브라우저에는 보내지 않아요."), 16);
     }
-    /**
-     * 설정 → 다른 앱 쓰는 동안: the small voice button over other apps (asking first before it sends the user to Android's
-     * overlay permission) and the app's battery settings.
-     */
-    private void pageBackground() {
-        TextView about = ui.text("음성 대화를 켠 채 다른 앱으로 가도 계속 들어요. 알림에서 음소거·종료할 수 있어요.", 13, 400, MUTED); about.setPadding(ui.dp(16), 0, ui.dp(16), 0); add(about, 12);
-        LinearLayout bubble = ui.group();
-        ui.addRow(bubble, ui.switchRow("작은 음성 버튼 표시", Settings.canDrawOverlays(this) ? "대화 중 다른 앱 위에 떠요" : "대화 중 다른 앱 위에 떠요 · 권한이 필요해요", store.bubble(), value -> {
-            store.settings.edit().putBoolean("bubble", value).apply();
-            if (value && !Settings.canDrawOverlays(this)) confirm("작은 음성 버튼을 다른 앱 위에 띄우려면 ‘다른 앱 위에 표시’를 허용해 주세요.", "설정 열기",
-                () -> startActivity(new Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:" + getPackageName()))));
-        }), false);
-        add(bubble, 0);
-        add(ui.footer("누르면 메뉴(음소거·화면 보기·음성 종료·" + Brand.NAME + " 열기)가 열리고, 길게 누르면 바로 끝나요. 끌어서 옮긴 위치는 기억하고, “그만”, “이제 끊어”라고 말해도 끝나요."), 16);
-        LinearLayout battery = ui.group();
-        ui.addRow(battery, ui.listRow(R.drawable.ic_settings, Ui.GRAY, "앱 배터리·권한 설정", "뒤에서 음성이 끊기면 확인해 주세요", ui.chevron(), this::openAppSettings), true);
-        add(battery, 4);
-        TextView edge = ui.quietRow("화면 가장자리 버튼은 ‘바로 부르기’에 있어요 ›", () -> openSettings("quick")); edge.setPadding(ui.dp(16), 0, ui.dp(16), 0); add(edge, 16);
-    }
     /** The 고급 rows of 업데이트 (the update token and 토큰 지우기); refreshUpdate redraws them when the token is saved or cleared. */
     private LinearLayout updateToken;
     /**
@@ -5552,13 +6258,17 @@ public final class MainActivity extends Activity {
         try { startActivity(new Intent(Settings.ACTION_SECURITY_SETTINGS)); }
         catch (Exception e) { try { startActivity(new Intent(Settings.ACTION_SETTINGS)); } catch (Exception ignored) { store.error("설정 앱을 열지 못했어요."); } }
     }
-    /** 설정 → 정보 (page "about"): the version and models, then 문제 해결 (report, media check, phone log, clearing errors) and 도움말. */
+    /**
+     * 설정 → 정보 (page "about"): the version and models, then 문제 해결 (report, media check, 퍼레's check, clearing errors).
+     * What another page has is not repeated here (준: "중복되는 메뉴 통합"): the phone log is 폰 조작 → 기록, the release page
+     * 업데이트, Gemini's prices and limits the Gemini page; one quiet line says where the log went.
+     */
     private void pageAbout() {
         String active = store.activeModel() == null ? store.liveModel() : store.activeModel();
         LinearLayout info = ui.group();
         ui.addRow(info, ui.listRow(0, 0, "버전", null, ui.text(versionName(), 16, 400, MUTED), null), false);
         ui.addRow(info, ui.listRow(0, 0, "음성 모델", AppStore.modelLabel(active), null, null), false);
-        ui.addRow(info, ui.listRow(0, 0, "전사 모델", AppStore.modelLabel(GeminiProtocol.TRANSCRIBE), null, null), false);
+        ui.addRow(info, ui.listRow(0, 0, "전사 모델", AppStore.modelLabel(GeminiProtocol.transcribeModel()), null, null), false);
         add(info, 0);
         add(ui.sectionHeader("문제 해결"), 0);
         LinearLayout fix = ui.group();
@@ -5577,18 +6287,11 @@ public final class MainActivity extends Activity {
         // 퍼레 자동 점검: its words, its brain (a dry run, nothing done) and the phone's readiness, the failures with their fix.
         String buddyChecked = BuddyCheckUi.last(this);
         ui.addRow(fix, ui.listRow(R.drawable.ic_check, Ui.GREEN, "퍼레 자동 점검", buddyChecked.isEmpty() ? "말 · 두뇌 · 준비 상태 · 실제로 하지는 않아요" : "마지막 " + buddyChecked, ui.chevron(), () -> BuddyCheckUi.show(this)), true);
-        ui.addRow(fix, ui.listRow(R.drawable.ic_history, Ui.TEAL, "최근 폰 조작 기록", "단계별 기록 · 복사해서 보내기", ui.chevron(), this::phoneLogSheet), true);
-        add(fix, 16);
+        add(fix, 0);
+        TextView log = ui.quietRow("폰 기록(조작·음성·호출어)은 폰 조작 → 기록에 있어요 ›", () -> { settingsJump = "최근 폰 조작 기록"; openSettings("phone"); }); log.setPadding(ui.dp(16), ui.dp(4), ui.dp(16), 0); add(log, 12);
         LinearLayout clear = ui.group();
         ui.addRow(clear, ui.dangerRow("오류 기록 지우기", "진단용 오류 요약만 지워요", () -> confirm("진단용 오류 기록을 모두 지울까요?", "지우기", () -> DiagnosticsExport.clear(this))), false);
         add(clear, 0);
-        add(ui.sectionHeader("도움말"), 0);
-        LinearLayout links = ui.group();
-        ui.addRow(links, ui.listRow(R.drawable.ic_globe, Ui.BLUE, "Gemini 요금·사용 제한", "ai.google.dev", ui.chevron(), () -> open("https://ai.google.dev/gemini-api/docs/pricing")), true);
-        ui.addRow(links, ui.listRow(R.drawable.ic_info, Ui.INDIGO, "모델별 한도 보기", "aistudio.google.com", ui.chevron(), () -> open("https://aistudio.google.com/rate-limit")), true);
-        ui.addRow(links, ui.listRow(R.drawable.ic_download, Ui.GRAY, "릴리스 페이지", "GitHub", ui.chevron(), () -> open(dev.jun.gyeot.core.UpdateCheck.RELEASES_PAGE)), true);
-        add(links, 0);
-        add(ui.footer("모델별 무료 티어와 프로젝트 할당량이 적용돼요."), 0);
         add(ui.footer(Brand.NAME + " · 개인용 시제품"), 16);
     }
     private void refreshUpdate() {
@@ -5687,12 +6390,21 @@ public final class MainActivity extends Activity {
             ? "설치를 취소했어요. 다시 하려면 ‘설치 화면 열기’를 누르세요. 삼성 ‘보안 위험 자동 차단’ 안내가 떴다면 아래 ‘설치가 안 될 때’를 봐 주세요."
             : "설치하지 못했어요 (Android 코드 " + code + "). 다시 시도하거나 릴리스 페이지에서 받아 설치해 주세요.");
     }
+    /** Draws 설정 → OpenAI API again only when what it shows changed (OpenAiApiUi.fingerprint), so a scroll or a sheet stays. */
+    private void refreshOpenAiApi() {
+        if (openAiApiBox == null) return;
+        String fingerprint = OpenAiApiUi.fingerprint(store);
+        if (fingerprint.equals(lastOpenAiApi)) return;
+        lastOpenAiApi = fingerprint; openAiApiBox.removeAllViews();
+        openAiApiBox.addView(new OpenAiApiUi(this, ui, store, () -> { lastOpenAiApi = ""; refreshOpenAiApi(); }, this::openSettings).page());
+    }
     /** Rebuilds only the ChatGPT connection block when its state changes, so other settings inputs keep their text. */
     private void refreshOpenAi() {
         JSONObject who = store.openai.describe();
         String fingerprint = who + "\u0000" + store.openai.notice + store.openai.signingIn + store.openai.modelsStatus() + store.openai.models() + store.openai.model() + "\u0000" + store.reasoningEffort() + "\u0000" + store.openai.speed(store.openai.model())
             + store.openai.refused("code_interpreter") + store.openai.refused("image_generation") + store.openai.refused("mcp")
-            + store.codexImages.describe() + store.codexImages.notice + store.codexImages.signingIn;
+            + store.codexImages.describe() + store.codexImages.notice + store.codexImages.signingIn + "\u0000" + checked.get(WorkBook.CHATGPT)
+            + "\u0000" + store.openaiApi.connected() + store.openaiApi.keyShown();
         if (fingerprint.equals(lastOpenAi)) return;
         lastOpenAi = fingerprint; openAiBox.removeAllViews();
         String connectionMode = who.optString("mode"), account = who.optString("label");
@@ -5700,7 +6412,7 @@ public final class MainActivity extends Activity {
         boolean planMissing = connectionMode.equals("chatgpt") && !plan;
         // Where the connection stands; a sign-in under way says so whatever was connected before.
         String state = signingIn ? "로그인하는 중…" : connectionMode.isEmpty() ? "연결 안 됨" : planMissing ? "확인이 필요해요" : "연결됨";
-        String detail = signingIn ? "브라우저에서 로그인을 마쳐 주세요" : connectionMode.isEmpty() ? "구독으로 로그인하거나 API 키로 연결해요" : key ? "OpenAI " + account
+        String detail = signingIn ? "브라우저에서 로그인을 마쳐 주세요" : connectionMode.isEmpty() ? "ChatGPT 구독 계정으로 로그인해요" : key ? "OpenAI " + account
             : plan ? "구독 로그인" + (account.isBlank() ? "" : " · " + account) : "‘ChatGPT 플랜 사용’을 허용하지 않았어요";
         openAiBox.addView(ui.statusCard(R.drawable.ic_sparkle, Ui.MINT, state, detail, !signingIn && planMissing ? "확인 필요" : null));
         String notice = who.optString("error", store.openai.notice);
@@ -5710,7 +6422,7 @@ public final class MainActivity extends Activity {
         else if (connectionMode.isEmpty()) {
             openAiBox.addView(ui.button("ChatGPT로 로그인", true, store.openai::signIn), first);
             TextView plain = ui.label("구독 사용량으로 써요. 로그인 화면에서 ‘ChatGPT 플랜 사용’을 허용해 주세요.", 12, MUTED); plain.setPadding(ui.dp(16), ui.dp(8), ui.dp(16), 0); openAiBox.addView(plain);
-            TextView byKey = ui.quietRow("API 키로 연결하기 · OpenAI Platform 요금 ›", this::connectOpenAiKey); byKey.setPadding(ui.dp(16), 0, ui.dp(16), 0); openAiBox.addView(byKey);
+            TextView byKey = ui.quietRow("API 키로 쓰려면 · 설정 → OpenAI API ›", () -> openSettings(OPENAI_API_PAGE)); byKey.setPadding(ui.dp(16), 0, ui.dp(16), 0); openAiBox.addView(byKey);
         } else if (planMissing) openAiBox.addView(ui.button("ChatGPT 다시 로그인", true, store.openai::signIn), first);
         if (!connectionMode.isEmpty()) {
             store.openai.refreshModelsIfDue();
@@ -5731,11 +6443,11 @@ public final class MainActivity extends Activity {
                 String[] efforts = profile.values(); int selected = 0;
                 String effort = store.openai.reasoningEffort(model);
                 for (int i = 0; i < efforts.length; i++) if (efforts[i].equals(effort)) selected = i;
-                if (efforts.length > 1) ui.addRow(choice, ui.choiceRow("추론 레벨", "추론 레벨", "모델마다 따로 기억해요 · 높을수록 깊게 생각하지만 느리고 사용량이 늘어요", profile.gptLabels(), selected,
+                if (efforts.length > 1) ui.addRow(choice, ui.choiceRow("생각 깊이", "생각 깊이", "모델마다 따로 기억해요 · 높을수록 깊게 생각하지만 느리고 사용량이 늘어요", profile.gptLabels(), selected,
                     position -> store.openai.reasoningEffort(model, efforts[position])), false);
                 else {
                     String fixed = profile.known ? "모델 기본값" : "모델 기본값 · 모델 새로고침으로 다시 확인해요";
-                    LinearLayout info = ui.listRow(0, 0, "추론 레벨", fixed, null, null); info.setContentDescription("추론 레벨, " + fixed); info.setScreenReaderFocusable(true);
+                    LinearLayout info = ui.listRow(0, 0, "생각 깊이", fixed, null, null); info.setContentDescription("생각 깊이, " + fixed); info.setScreenReaderFocusable(true);
                     ui.addRow(choice, info, false);
                 }
                 ui.addRow(choice, ui.valueRow("속도", "fast".equals(store.openai.speed(model)) ? "Fast" : "Standard", this::chatgptSpeedSheet), false);
@@ -5750,13 +6462,21 @@ public final class MainActivity extends Activity {
             if (noCode || noDrawing) {
                 // Only Claude's code sends files to the phone besides ChatGPT's; nobody draws without an image connection.
                 List<String> said = new ArrayList<>();
-                if (noCode) said.add(store.openai.usesPlan() ? "이 연결로는 작업창 코드 실행(파일 만들기)을 못 해요. 작업창에서 Claude를 고르거나 OpenAI API 키로 연결하면 만들어요."
-                    : "이 연결로는 작업창 코드 실행(파일 만들기)을 못 해요. 작업창에서 Claude를 고르면 만들어요.");
+                if (noCode) said.add("이 연결로는 작업창 코드 실행(파일 만들기)을 못 해요. 작업창에서 Claude나 OpenAI API를 고르면 만들어요.");
                 if (noDrawing) said.add("그림은 아래 ‘이미지용 Codex로 로그인’을 하면 그려요.");
                 if (store.openai.usesPlan() && store.codexImages.connected()) said.add("그림은 아래 ‘이미지용 Codex’ 연결로 그려요.");
                 LinearLayout.LayoutParams gap = new LinearLayout.LayoutParams(-1, -2); gap.topMargin = ui.dp(12);
                 openAiBox.addView(ui.banner(String.join(" ", said), WARNING), gap);
             }
+        }
+        // The API key is its own AI (준: "구독으로 쓰는것과 api로 쓰는건 구분해줘"), as Gemini's key and Antigravity are: one row there.
+        if (!signingIn) {
+            openAiBox.addView(ui.sectionHeader("API 키로 쓰기"));
+            LinearLayout api = ui.group();
+            int[] icon = settingsIcon(OPENAI_API_PAGE);
+            ui.addRow(api, ui.listRow(icon[0], icon[1], "OpenAI API", store.openaiApi.connected() ? "연결됨 · " + store.openaiApi.keyShown() + " · 구독과 따로 과금" : "구독과 따로 · 코드 실행 · GPT 디시전",
+                ui.chevron(), () -> openSettings(OPENAI_API_PAGE)), false);
+            openAiBox.addView(api);
         }
         JSONObject imageAccount = store.codexImages.describe();
         boolean imageConnected = imageAccount.optBoolean("connected");
@@ -5780,17 +6500,14 @@ public final class MainActivity extends Activity {
         if (!connectionMode.isEmpty()) {
             openAiBox.addView(ui.sectionHeader("연결 관리"));
             LinearLayout manage = ui.group();
+            if (!signingIn && !planMissing) ui.addRow(manage, ui.listRow(0, 0, "연결 확인", "고른 모델에 짧게 물어봐요", null, this::testOpenAi), false);
             ui.addRow(manage, ui.listRow(0, 0, "모델 새로고침", "최신 모델 목록을 다시 받아요", null, store.openai::refreshModelsAsync), false);
             ui.addRow(manage, ui.listRow(0, 0, "AI 역할 정하기", "두뇌로 ChatGPT를 쓸지 골라요", ui.chevron(), () -> openSettings("ai")), false);
-            // Not while a sign-in is under way, so it cannot replace a key saved meanwhile. Without the plan the button above is the fix.
-            if (!signingIn && key) {
-                ui.addRow(manage, ui.listRow(0, 0, "다른 API 키로 연결", "새 키로 바꿔요", ui.chevron(), this::connectOpenAiKey), false);
-                ui.addRow(manage, ui.listRow(0, 0, "ChatGPT 로그인으로 바꾸기", "구독 사용량으로 써요", null, store.openai::signIn), false);
-            } else if (!signingIn) {
-                if (plan) ui.addRow(manage, ui.listRow(0, 0, "ChatGPT 다시 로그인", "계정을 바꾸거나 플랜 사용을 다시 허용해요", null, store.openai::signIn), false);
-                ui.addRow(manage, ui.listRow(0, 0, "API 키로 바꾸기", "로그인 대신 OpenAI API 키로 연결해요", ui.chevron(), this::connectOpenAiKey), false);
-            }
+            // Not while a sign-in is under way. Without the plan the button above is the fix.
+            if (!signingIn && key) ui.addRow(manage, ui.listRow(0, 0, "ChatGPT 로그인으로 바꾸기", "구독 사용량으로 써요", null, store.openai::signIn), false);
+            else if (!signingIn && plan) ui.addRow(manage, ui.listRow(0, 0, "ChatGPT 다시 로그인", "계정을 바꾸거나 플랜 사용을 다시 허용해요", null, store.openai::signIn), false);
             openAiBox.addView(manage);
+            checkedLine(openAiBox, WorkBook.CHATGPT);
             LinearLayout off = ui.group();
             ui.addRow(off, ui.dangerRow("연결 해제", "진행 중인 분석은 실패로 끝날 수 있어요",
                 () -> confirm("이 기기의 ChatGPT 연결을 해제할까요? 진행 중인 분석 작업은 실패로 끝날 수 있어요.", "해제", store.openai::disconnect)), false);
@@ -5803,7 +6520,7 @@ public final class MainActivity extends Activity {
     /** 속도 of the voice assistant's GPT model: GptSpeedUi as it is, in its own sheet; a choice closes it. */
     private void chatgptSpeedSheet() {
         String model = store.openai.model(); if (model.isBlank()) return;
-        Ui.Sheet sheet = ui.selectionSheet("속도", "두뇌·분석·검색 요청에 써요 · 추론 레벨과 따로 정해요");
+        Ui.Sheet sheet = ui.selectionSheet("속도", "두뇌·분석·검색 요청에 써요 · 생각 깊이와 따로 정해요");
         GptSpeedUi.add(this, ui, sheet.body, store.openai, model, store.openai.speed(model), value -> {
             try { store.openai.speed(model, value); } catch (Exception e) { store.error(e.getMessage()); }
             sheet.dismiss();
@@ -5833,18 +6550,6 @@ public final class MainActivity extends Activity {
         return store.codexImages.connected() || (!store.openai.usesPlan()
             && (!store.openai.refused("image_generation") || !store.openai.refused(dev.jun.gyeot.core.Drawing.OPENAI_REFUSAL)));
     }
-    /** An OpenAI API key, typed only in this sheet; saving it replaces a ChatGPT sign-in. Closing the sheet saves nothing. */
-    private void connectOpenAiKey() {
-        boolean replaces = store.openai.describe().optString("mode").equals("chatgpt");
-        Ui.Sheet sheet = ui.secretSheet(replaces ? "OpenAI API 키로 바꾸기" : "OpenAI API 키로 연결", "키는 이 기기에 암호화해 보관해요", "sk-로 시작하는 OpenAI API 키", 300, "연결", (s, field) -> {
-            try { store.openai.saveApiKey(field.getText().toString()); }
-            catch (Exception e) { field.setError(e.getMessage() == null ? "API 키를 저장하지 못했어요." : e.getMessage()); return; }
-            s.dismiss(); store.status("OpenAI API 키를 연결했어요");
-        });
-        sheet.body.addView(ui.label("API 키 사용량은 OpenAI Platform 계정으로 별도 과금돼요.", 12, MUTED));
-        if (replaces) { TextView note = ui.label("저장하면 ChatGPT 로그인 연결은 이 키로 바뀌어요.", 12, MUTED); note.setPadding(0, ui.dp(6), 0, 0); sheet.body.addView(note); }
-        sheet.show();
-    }
     /** 연결 확인 asks first, because each check opens a real Live connection on the key; never during a voice conversation. */
     private void geminiCheck(TextView probe, LinearLayout probeFix) {
         if (store.voiceActive) { store.error("음성 대화를 끝낸 뒤 확인해 주세요."); return; }
@@ -5859,8 +6564,10 @@ public final class MainActivity extends Activity {
         // Every offered Live model, then the transcriber: {mode, model id, label}.
         List<String[]> targets = new ArrayList<>();
         for (String[] model : GeminiProtocol.LIVE_MODELS) targets.add(new String[]{ASSISTANT, model[0], model[1]});
-        targets.add(new String[]{INTERPRETER, GeminiProtocol.TRANSLATE, "3.5 Live Translate (통역)"});
-        targets.add(new String[]{DICTATION, GeminiProtocol.TRANSCRIBE, "3.5 Transcribe (자막·받아쓰기)"});
+        targets.add(new String[]{INTERPRETER, GeminiProtocol.TRANSLATE, "4 Live Translate (통역)"});
+        targets.add(new String[]{INTERPRETER, GeminiProtocol.TRANSLATE_35, "3.5 Live Translate (통역 예비)"});
+        targets.add(new String[]{DICTATION, GeminiProtocol.TRANSCRIBE, "Transcribe Live 1 (자막·받아쓰기)"});
+        targets.add(new String[]{DICTATION, GeminiProtocol.TRANSCRIBE_35, "3.5 Transcribe Live (받아쓰기 예비)"});
         // One line per target, plus the search provider check at the end.
         String[] lines = new String[targets.size() + 1]; boolean[] ok = new boolean[targets.size()];
         for (int i = 0; i < targets.size(); i++) lines[i] = targets.get(i)[2] + ": 대기 중";
@@ -5879,7 +6586,7 @@ public final class MainActivity extends Activity {
         try { key = store.secrets.get(); } catch (Exception e) { key = ""; }
         if (key.isBlank() || store.voiceActive) return;
         String voiceModel = GeminiProtocol.liveModel(store.activeModel() == null ? store.liveModel() : store.activeModel());
-        List<String[]> targets = List.of(new String[]{ASSISTANT, voiceModel, "Gemini Live 음성"}, new String[]{DICTATION, GeminiProtocol.TRANSCRIBE, "Gemini 전사"});
+        List<String[]> targets = List.of(new String[]{ASSISTANT, voiceModel, "Gemini Live 음성"}, new String[]{DICTATION, GeminiProtocol.transcribeModel(), "Gemini 전사"});
         AlertDialog.Builder builder = Ui.dialog(this);
         TextView view = new TextView(builder.getContext()); view.setText("확인 중…"); view.setTextSize(14); view.setTextIsSelectable(true);
         int padding = ui.dp(20); view.setPadding(padding, padding / 2, padding, 0);
@@ -5898,6 +6605,7 @@ public final class MainActivity extends Activity {
         }
         String[] target = targets.get(index);
         GeminiProtocol.Options options = new GeminiProtocol.Options(); options.model = target[1]; options.search = false;
+        if (DICTATION.equals(target[0])) options.transcribe = target[1];
         long started = android.os.SystemClock.elapsedRealtime();
         GeminiSession[] self = new GeminiSession[1];
         java.util.function.Consumer<String> done = result -> runOnUiThread(() -> {
@@ -5932,6 +6640,8 @@ public final class MainActivity extends Activity {
         lines[index] = target[2] + (step == WITHOUT_SEARCH ? ": Google 검색 없이 다시 확인 중…" : step == SEARCH_AGAIN ? ": Google 검색 한 번 더 확인 중…" : ": 확인 중…");
         show(result, String.join("\n", lines));
         GeminiProtocol.Options options = store.options(false, target[1]); options.search = searched;
+        if (INTERPRETER.equals(target[0])) options.translate = target[1];
+        if (DICTATION.equals(target[0])) options.transcribe = target[1];
         int run = probeRun;
         Runnable next = () -> main.postDelayed(() -> probeNext(key, targets, index + 1, WITH_SEARCH, null, lines, ok, result, fix), 1500);
         GeminiSession[] self = new GeminiSession[1];
@@ -6130,22 +6840,26 @@ public final class MainActivity extends Activity {
         sheet.primary.setText("닫기"); sheet.show();
     }
     /**
-     * 커넥터 추가 in a sheet: Runpod's browser sign-in until a Runpod connector exists, or an https address with an optional
-     * name and token. A connector is saved only after its tools are listed; closing the sheet saves nothing.
+     * 커넥터 추가 in a sheet: the hosted servers that sign in through the browser (Runpod, TradingView) until each is added, or
+     * an https address with an optional name and token. A connector is saved only after its tools are listed; closing the
+     * sheet saves nothing.
      */
     private void enterConnector() {
         Ui.Sheet sheet = ui.selectionSheet("커넥터 추가", "MCP 서버를 연결해요");
-        boolean runpod = false; JSONArray added = store.connectors();
-        for (int i = 0; i < added.length(); i++) runpod |= added.optJSONObject(i) != null && Mcp.host(dev.jun.gyeot.core.McpOAuth.RUNPOD).equalsIgnoreCase(added.optJSONObject(i).optString("host"));
-        if (!runpod) {
-            // Runpod's hosted MCP server signs in through the browser ("Sign in with Runpod"): no API key is pasted.
-            LinearLayout hosted = ui.group(), runpodRow = ui.listRow(R.drawable.ic_plug, Ui.TEAL, "Runpod", "GPU Pod·서버리스 관리 · Runpod 계정으로 로그인", ui.chevron(), () -> {
-                sheet.dismiss(); signInConnector(null, dev.jun.gyeot.core.McpOAuth.RUNPOD_NAME, dev.jun.gyeot.core.McpOAuth.RUNPOD, "");
-            });
-            // Two lines, so what it manages and how it signs in stay whole in the sheet at 360dp.
-            TextView about = ((Ui.ListRow) runpodRow).parts.subtitle(); about.setSingleLine(false); about.setMaxLines(2);
-            ui.addRow(hosted, runpodRow, true); sheet.body.addView(hosted);
+        // Each hosted server signs in through the browser with its own account: no API key is pasted. TradingView's needs a paid
+        // plan and counts each tool call against the plan's calls a day (tradingview.com/mcp/docs).
+        String[][] hostedServers = {
+            {dev.jun.gyeot.core.McpOAuth.RUNPOD_NAME, dev.jun.gyeot.core.McpOAuth.RUNPOD, "GPU Pod·서버리스 관리 · Runpod 계정으로 로그인"},
+            {dev.jun.gyeot.core.McpOAuth.TRADINGVIEW_NAME, dev.jun.gyeot.core.McpOAuth.TRADINGVIEW, "시세·차트·스크리너·뉴스·관심 목록·알림 · 트레이딩뷰 계정(유료 플랜)으로 로그인"}};
+        LinearLayout hosted = ui.group(); int shown = 0;
+        for (String[] server : hostedServers) {
+            if (connectorAdded(server[1])) continue;
+            View row = ui.listRow(R.drawable.ic_plug, Ui.TEAL, server[0], server[2], ui.chevron(), () -> { sheet.dismiss(); signInConnector(null, server[0], server[1], ""); });
+            // Two lines, so what it does and how it signs in stay whole in the sheet at 360dp.
+            TextView about = ((Ui.ListRow) row).parts.subtitle(); about.setSingleLine(false); about.setMaxLines(2);
+            ui.addRow(hosted, row, true); shown++;
         }
+        if (shown > 0) sheet.body.addView(hosted);
         sheet.body.addView(ui.sectionHeader("직접 입력"));
         EditText address = ui.input("https://… (MCP 서버 주소)", 1, 500), name = ui.input("이름 (선택 · 예: 내 메모)", 1, 30), token = ui.input("인증 토큰 (선택)", 1, 2000);
         for (EditText secret : new EditText[]{address, token}) {
@@ -6154,7 +6868,7 @@ public final class MainActivity extends Activity {
         }
         for (EditText field : new EditText[]{address, name, token}) ui.add(sheet.body, field, 10);
         sheet.body.addView(ui.label("로그인이 필요한 서버는 토큰을 비워 두면 브라우저 로그인 창이 열려요. 로그인 결과는 이 폰 안(127.0.0.1)으로만 받아요.", 12, MUTED));
-        TextView kept = ui.label("주소·토큰·로그인은 이 기기에 암호화해 두고 그 서버로만 보내요. 커넥터마다 도구를 " + Mcp.TOOLS_PER_CONNECTOR + "개까지 써요.", 12, MUTED); kept.setPadding(0, ui.dp(6), 0, 0);
+        TextView kept = ui.label("주소·토큰·로그인은 이 기기에 암호화해 두고 그 서버로만 보내요. 서버의 도구를 모두 써요.", 12, MUTED); kept.setPadding(0, ui.dp(6), 0, 0);
         sheet.body.addView(kept);
         sheet.primary.setText("확인하고 추가");
         sheet.primary.setOnClickListener(v -> {
@@ -6166,6 +6880,12 @@ public final class MainActivity extends Activity {
             } catch (Exception e) { store.error(e.getMessage()); }
         });
         sheet.show();
+    }
+    /** Whether a connector at that server's host is added already (its row then leaves 커넥터 추가). */
+    private boolean connectorAdded(String address) {
+        JSONArray added = store.connectors();
+        for (int i = 0; i < added.length(); i++) if (added.optJSONObject(i) != null && Mcp.host(address).equalsIgnoreCase(added.optJSONObject(i).optString("host"))) return true;
+        return false;
     }
     private void addConnector(String existing, String name, String address, String token) { addConnector(existing, name, address, token, null); }
     /**
@@ -6190,7 +6910,7 @@ public final class MainActivity extends Activity {
                 }
                 String slug = previous.isEmpty() ? Mcp.slug(name, "c" + id) : previous;
                 for (int n = 2; slugs.contains(slug); n++) slug = Mcp.slug(name, "c" + id) + "_" + n;
-                JSONArray tools = Mcp.tools(name, slug, listed, Mcp.TOOLS_PER_CONNECTOR);
+                JSONArray tools = Mcp.tools(name, slug, listed);
                 if (tools.length() == 0) throw new IllegalStateException("‘" + name + "’ 서버에 쓸 수 있는 도구가 없어요.");
                 if (address != null) {
                     store.connectorSecret(id, "url", url); store.connectorSecret(id, "token", session != null ? "" : token);

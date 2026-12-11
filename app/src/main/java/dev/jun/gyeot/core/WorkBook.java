@@ -25,6 +25,13 @@ public final class WorkBook {
     public static final String HEARD = "heard";
     /** The engines a thread can run on; a code container belongs to the engine that made it. */
     public static final String CHATGPT = "chatgpt", CLAUDE = "claude", GEMINI = "gemini", GROK = "grok", NIM = "nim", ANTIGRAVITY = "antigravity", GROQ = "groq";
+    /**
+     * OpenAI API: GPT on the user's API key, paid on the OpenAI Platform account, an AI of its own beside ChatGPT (the plan
+     * sign-in), as Gemini's key is beside Antigravity's sign-in. Same Responses API, its own models, levels and settings.
+     */
+    public static final String OPENAI = "openai";
+    /** A GPT engine (ChatGPT or OpenAI API): OpenAI's Responses API, its levels' words, its web search. */
+    public static boolean gpt(String engine) { return CHATGPT.equals(engine) || OPENAI.equals(engine); }
     public static final String EMPTY_REPLY = "ChatGPT가 내용이 없는 응답을 보냈어요. 같은 요청을 다시 보내 주세요.";
     /** Fix the old, image-specific app error when displaying saved conversations; never rewrite assistant/user text. */
     public static String errorText(String text) {
@@ -252,7 +259,7 @@ public final class WorkBook {
     /** As above, saying which AI failed (the thread's own engine is the one that last answered). */
     public static void fail(JSONObject thread, String reason, long now, String engine) {
         JSONObject message = obj("role", ERROR, "text", reason == null || reason.isBlank() ? "작업을 마치지 못했어요." : reason, "at", now);
-        if (CHATGPT.equals(engine) || CLAUDE.equals(engine) || GEMINI.equals(engine) || GROK.equals(engine) || NIM.equals(engine)) put(message, "by", engine);
+        if (CHATGPT.equals(engine) || CLAUDE.equals(engine) || GEMINI.equals(engine) || GROK.equals(engine) || NIM.equals(engine) || OPENAI.equals(engine) || ANTIGRAVITY.equals(engine)) put(message, "by", engine);
         add(thread, message);
         put(thread, "state", IDLE); put(thread, "updatedAt", now);
         thread.remove("activeEngine");
@@ -464,9 +471,9 @@ public final class WorkBook {
         return text.toString();
     }
     /** The AI's name as the user reads it. */
-    public static String author(String engine) { return CLAUDE.equals(engine) ? "Claude" : GEMINI.equals(engine) ? "Gemini" : GROK.equals(engine) ? "Grok" : NIM.equals(engine) ? "NVIDIA NIM" : ANTIGRAVITY.equals(engine) ? "Antigravity" : GROQ.equals(engine) ? "Groq" : "ChatGPT"; }
+    public static String author(String engine) { return CLAUDE.equals(engine) ? "Claude" : GEMINI.equals(engine) ? "Gemini" : GROK.equals(engine) ? "Grok" : NIM.equals(engine) ? "NVIDIA NIM" : ANTIGRAVITY.equals(engine) ? "Antigravity" : GROQ.equals(engine) ? "Groq" : OPENAI.equals(engine) ? "OpenAI API" : "ChatGPT"; }
     /** One of the three engines; anything else (an old record) is ChatGPT, the first one there was. */
-    public static String engine(String value) { return CLAUDE.equals(value) || GEMINI.equals(value) || GROK.equals(value) || NIM.equals(value) || ANTIGRAVITY.equals(value) || GROQ.equals(value) ? value : CHATGPT; }
+    public static String engine(String value) { return CLAUDE.equals(value) || GEMINI.equals(value) || GROK.equals(value) || NIM.equals(value) || ANTIGRAVITY.equals(value) || GROQ.equals(value) || OPENAI.equals(value) ? value : CHATGPT; }
 
     // ── Attachments ─────────────────────────────────────────────────────────
 

@@ -36,6 +36,8 @@ public class GptLiveInputTests {
     final List<JSONObject> sent = new ArrayList<>(); int jobs;
     /** Words taken in as said before the answer playing, so they do not cut it (heardBefore). */
     final List<String> kept = new ArrayList<>();
+    /** The mode's words the app took (modeSwitch), and the words it looked at over a song (quickOverSound) with what it did. */
+    final List<String> switched = new ArrayList<>(), overSound = new ArrayList<>(); JSONObject overSoundDid; boolean looksOverSound;
 
     @Before public void setUp() {
         Context app = RuntimeEnvironment.getApplication();
@@ -54,6 +56,14 @@ public class GptLiveInputTests {
                 handsAnswers.add(text); pending.add(said);
             }
             @Override public void handsJob() { jobs++; }
+            @Override public boolean modeSwitch(String words) {
+                if (dev.jun.gyeot.core.VoiceControl.command(words) != dev.jun.gyeot.core.VoiceControl.Command.TO_CONTROL) return false;
+                switched.add(words); return true;
+            }
+            @Override public boolean quickOverSound(String words, java.util.function.Consumer<JSONObject> done) {
+                if (!looksOverSound) return false;
+                overSound.add(words); done.accept(overSoundDid); return true;
+            }
             @Override public boolean direct(String function, JSONObject args, java.util.function.Consumer<JSONObject> done) {
                 if (!taking) return false;
                 directs.add(function + " " + args);
@@ -271,6 +281,45 @@ public class GptLiveInputTests {
         assertEquals(1, directs.size());
         assertTrue(directs.get(0), directs.get(0).startsWith(dev.jun.gyeot.core.PlayRequest.FUNCTION + " ") && new JSONObject(directs.get(0).substring(directs.get(0).indexOf('{'))).optString("query").equals("한로로 입춘"));
         assertEquals(List.of("input:한로로 입춘 틀어줘"), inputs());
+    }
+    /**
+     * 2026-12-09 02:41 (GPT-Live over YouTube Music): "음성 저장 모드로 바꿔줘" went to the hands to be checked and the talk went on;
+     * "여, 홈 화면으로 가자" waited for the hands and a decision (2.7 s). The mode's words are the app's before anything; over music
+     * the app looks at the words heard by 음성조작's rules for music, and what is no order there still goes to the hands.
+     */
+    @Test public void theModesWordsAndAPlainOrderOverMusicAreTheAppsAtOnce() {
+        scene = new VoiceAddress.Scene(true, "YouTube Music"); looksOverSound = true;
+        userDone("음, 음성 저장 모드로 바꿔줘");
+        idle();
+        assertEquals(List.of("음, 음성 저장 모드로 바꿔줘"), switched);
+        assertFalse("not handed to the hands: " + store.phoneLogText(), store.phoneLogText().contains("음성 저장 모드로 바꿔줘"));
+        assertTrue("the app's look is for words over music only: " + overSound, overSound.isEmpty());
+        overSoundDid = new JSONObject(java.util.Map.of("ok", true, "done", "홈 화면으로 갔어요"));
+        userDone("여, 홈 화면으로 가자");
+        handOff("d2", "홈 화면으로 가 줘");
+        idle();
+        assertEquals("the words heard, not the voice's request", List.of("여, 홈 화면으로 가자"), overSound);
+        assertTrue(toVoice().toString(), toVoice().contains("d2: 홈 화면으로 갔어요"));
+        assertTrue(store.phoneLogText(), store.phoneLogText().contains("소리 나는 중이지만 분명한 명령이라 앱이 바로 함"));
+        assertFalse("not checked by the hands", store.phoneLogText().contains("소리 나는 중이라 확인 · YouTube Music · 홈 화면으로 가 줘"));
+        // A line of the song is no order there: the hands check it as before.
+        overSoundDid = null; overSound.clear();
+        userDone(LYRIC);
+        handOff("d3", "날짜 알림 정리해 줘");
+        idle();
+        assertEquals(List.of(LYRIC), overSound);
+        assertTrue(store.phoneLogText(), store.phoneLogText().contains("소리 나는 중이라 확인 · YouTube Music · 날짜 알림 정리해 줘"));
+        assertTrue("no word for it from the app: " + toVoice(), toVoice().stream().noneMatch(v -> v.startsWith("d3:")));
+    }
+    @Test public void switchBackUsesOnlyCompletedUserAudioEvenWhenMusicPlays() {
+        scene = new VoiceAddress.Scene(true, "YouTube Music");
+        voiceSays("음성 조작 모드로 바꾸자"); voiceDone();
+        handOff("d1", "음성 조작 모드로 바꾸자");
+        userSays("음성 조작 모드"); userDone("음성 조작 모드로 바꾸지 마");
+        userSays("음성 조작 모드");
+        assertTrue(switched.isEmpty());
+        userSays("로 바꾸자"); userDone("");
+        assertEquals(List.of("음성 조작 모드로 바꾸자"), switched);
     }
     /** Over music a play nothing marks as said to the assistant may be the song's line: checked by the hands, never done at once. */
     @Test public void wordsStillToBeCheckedAreNeverDoneAtOnce() {

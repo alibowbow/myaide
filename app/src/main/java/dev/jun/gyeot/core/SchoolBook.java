@@ -213,6 +213,55 @@ public final class SchoolBook {
             - 학생과 같은 언어로 답하고, 선생님 캐릭터를 끝까지 지켜.""");
         return out.toString();
     }
+    // ── 웹 검색 (준: "검색을해봐" → "지금 이 채팅에서는 웹을 실시간으로 검색할 수 없어요": the teacher's request went without the
+    // provider's search, which 메인 대화 has had all along) ──
+    /**
+     * What the teacher is told about the web: with search (the connection carries it), to look things up when the student asks
+     * or when a fact may have changed, and to answer from what it found with the pages; without, to say so in a line and how
+     * to get it (another AI on the model line), and not to state news it could not check.
+     */
+    public static String webGuide(boolean search) {
+        return search
+            ? "\n- 웹 검색: 학생이 찾아보라고 하거나 최신 소식·발표·통계·사실 확인이 필요하면 웹 검색으로 찾아보고, 찾은 내용과 출처로 답해. 찾아보지도 않고 '검색할 수 없다'고 하지 마. 찾지 못했으면 무엇을 찾아봤는지 말해. 검색어에 학생의 개인 정보를 넣지 마."
+            : "\n- 웹 검색: 지금 연결된 AI에는 웹 검색이 없어. 학생이 찾아보라고 하면 이 AI로는 검색하지 못한다고 한 줄로 말하고, 입력창 아래 모델 줄에서 ChatGPT·Claude·Gemini·Grok을 고르면 검색해서 답할 수 있다고 알려 줘. 확인하지 못한 최신 소식을 단정하지 마.";
+    }
+    /**
+     * The guide for the teacher's connection: with search, without it (NIM, Groq: say so when asked), or none for Antigravity,
+     * which answers with its own tools and is never told it has no search.
+     */
+    public static String webGuide(String engine) {
+        String chosen = WorkBook.engine(engine);
+        if (WorkBook.ANTIGRAVITY.equals(chosen)) return "";
+        return webGuide(MainRequest.supported(chosen).contains(MainRequest.Option.SEARCH));
+    }
+    /** The student's words ask for a search ("검색해봐", "찾아봐", "최신 뉴스", "출처"): the search is then made where it can be (ChatGPT). */
+    public static boolean searchAsked(String words) {
+        String t = words == null ? "" : words.toLowerCase(java.util.Locale.ROOT).replaceAll("\\s+", "");
+        return SEARCH_ASK.matcher(t).find();
+    }
+    private static final java.util.regex.Pattern SEARCH_ASK = java.util.regex.Pattern.compile(
+        "검색|찾아(봐|줘|봐요|줘요|볼래|줄래|보세요|주세요|보자|봐줘|봐줄래|와|올래)|구글링|최신(소식|뉴스|정보|발표|자료|버전)|최근(소식|뉴스|발표|기사)|출처|팩트체크|사실이야\\?|사실인가|search|lookitup");
+    /**
+     * The answer with the pages its search used, under it as links (core/MainSearch.strip: cited first, at most eight, titles as
+     * plain text), each page once and none the answer already links.
+     */
+    public static String withSources(String answer, JSONArray strip) {
+        String text = answer == null ? "" : answer.strip();
+        if (strip == null || strip.length() == 0) return text;
+        StringBuilder list = new StringBuilder();
+        for (int i = 0; i < strip.length(); i++) {
+            JSONObject page = strip.optJSONObject(i); if (page == null) continue;
+            String uri = page.optString("uri"); if (uri.isBlank() || text.contains(uri)) continue;
+            String title = page.optString("title").replaceAll("[\\[\\]]", " ").strip(), site = page.optString("site").replaceAll("[\\[\\]]", " ").strip();
+            String name = title.isEmpty() ? site : site.isEmpty() || title.contains(site) ? title : title + " · " + site;
+            if (name.isEmpty()) name = uri;
+            list.append("\n- [").append(name).append("](").append(uri.replace("(", "%28").replace(")", "%29")).append(')');
+        }
+        return list.length() == 0 ? text : text + "\n\n출처" + list;
+    }
+    /** The line under an answer the student asked to search for that came without one (the connection refused it). */
+    public static final String UNSEARCHED = "· 이번 답은 검색 없이 했어요(연결이 검색을 받지 않았어요).";
+
     /** The lesson so far as role/text pairs, newest kept, at most chars long in all (oldest dropped first). */
     public static List<Line> history(List<Line> all, int chars) {
         List<Line> out = new ArrayList<>(); int used = 0;

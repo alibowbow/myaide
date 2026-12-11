@@ -29,6 +29,8 @@ public final class RealtimeVoice {
         public final String label, model, voice; private final String base; private final String[] voices;
         Kind(String label, String base, String model, String voice, String[] voices) { this.label = label; this.base = base; this.model = model; this.voice = voice; this.voices = voices; }
         public String url() { return base + model; }
+        /** The socket for one of this kind's models (a model the account's list offered: VoiceModels). */
+        public String url(String chosen) { return base + (chosen == null || !chosen.matches("[a-z0-9][a-z0-9.-]{1,80}") ? model : chosen); }
         public String[] voices() { return voices.clone(); }
         /** A voice this one has, else its own default. */
         public String voice(String wanted) { for (String v : voices) if (v.equals(wanted)) return v; return voice; }

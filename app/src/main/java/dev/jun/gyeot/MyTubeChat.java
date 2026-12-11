@@ -1,5 +1,7 @@
 package dev.jun.gyeot;
 
+import dev.jun.gyeot.core.GeminiProtocol;
+
 import android.app.Activity;
 import android.text.TextUtils;
 import android.view.Gravity;
@@ -94,6 +96,7 @@ final class MyTubeChat {
         bar.addView(ui.bareIcon(R.drawable.ic_mic, TEXT, "음성 입력 · 입력창에만 넣기", this::dictate), new LinearLayout.LayoutParams(ui.dp(44), ui.dp(44)));
         voice = new VoiceBar(activity, store, ui, "mytube", () -> VoiceTargets.mytube(activity.getApplicationContext()));
         send = ui.sendButton("메시지 보내기", () -> { if (offersVoice()) voice.start(); else submit(); });
+        FrontAgent.put(activity, "마이튜브 대화", input, this::submit, () -> thinking, null);
         send.setOnLongClickListener(v -> { if (!offersVoice()) return false; voice.settings(""); return true; });
         bar.addView(send, new LinearLayout.LayoutParams(ui.dp(44), ui.dp(44)));
         box.addView(bar, new LinearLayout.LayoutParams(-1, -2));
@@ -113,7 +116,7 @@ final class MyTubeChat {
         if (!store.secrets.hasWorkKey()) { android.widget.Toast.makeText(activity, "음성 입력에 쓸 Gemini API 키가 없어요. 설정에서 Gemini를 연결해 주세요.", android.widget.Toast.LENGTH_LONG).show(); return; }
         store.stopReading(null);
         if (dictation == null) dictation = new ComposerDictation(activity, input, () -> "mytube", message -> android.widget.Toast.makeText(activity, message, android.widget.Toast.LENGTH_LONG).show());
-        dictation.begin(() -> new GeminiComposerSession(store.secrets.workKey()), "Gemini 3.5 Transcribe Live");
+        dictation.begin(() -> new GeminiComposerSession(store.secrets.workKey()), GeminiProtocol.transcribeLabel());
     }
     private void looks() { VoiceBar.glyph(send, offersVoice(), "메시지 보내기"); }
 
@@ -179,7 +182,7 @@ final class MyTubeChat {
         } catch (Exception unavailable) { return new String[]{"AI 연결·선택", ""}; }
     }
     static String effortWord(String engine, String effort) {
-        return dev.jun.gyeot.core.WorkBook.CHATGPT.equals(engine) ? dev.jun.gyeot.core.Reasoning.gptShortLabel(effort)
+        return dev.jun.gyeot.core.WorkBook.gpt(engine) ? dev.jun.gyeot.core.Reasoning.gptShortLabel(effort)
             : dev.jun.gyeot.core.WorkBook.CLAUDE.equals(engine) ? dev.jun.gyeot.core.Reasoning.claudeLabel(effort) : MainActivity.effortName(effort);
     }
     /** The menu over the model (ModelPopover): its models, 생각 깊이, 다른 AI and 모든 모델·설정; with none connected, the AI to connect. */

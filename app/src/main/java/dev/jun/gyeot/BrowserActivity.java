@@ -70,6 +70,8 @@ public final class BrowserActivity extends Activity {
      * even when the screen is made again (rotation, or the process restarting) with the same intent or an older one.
      */
     static final String OPEN = "dev.jun.gyeot.browser.OPEN", OPEN_ID = "dev.jun.gyeot.browser.OPEN_ID";
+    /** An order said for this browser (음성조작, openSaying), given to its own AI once the tabs are back, once per id. */
+    static final String SAY = "dev.jun.gyeot.browser.SAY", SAY_ID = "dev.jun.gyeot.browser.SAY_ID";
     /**
      * Opened from the home screen's left page (ClaudePage): its claude.ai tab again if one is open, and ways back to 홈 (준: "뒤로가기로
      * 홈페이지 돌아가는 건 넣지마, 홈버튼이나 우측 스와이프로"): the ⌂ button and a swipe in from the right edge (HomeEdge); back stays
@@ -289,6 +291,11 @@ public final class BrowserActivity extends Activity {
         deepChip.setVisibility(View.GONE); deepChip.setContentDescription("끝까지 조사 켜짐, 눌러서 끄기"); deepChip.setOnClickListener(v -> deep(false));
         LinearLayout.LayoutParams deepParams = new LinearLayout.LayoutParams(-2, -2); deepParams.bottomMargin = ui.dp(6); pane.addView(deepChip, deepParams);
         composer.addTo(pane);
+        // 음성조작 and any agent with the AI 브라우저 in front give their words here (FrontAgent): this screen's AI works on the tab
+        // shown, and its short orders (새 탭, 탭 닫기, 새로고침, 뒤로, 스크롤) are done at once (준: "Ai브라우저 화면을 띄운상태인데
+        // 음성조작으로 브라우저 자유자재 조작이 안돼").
+        FrontAgent.put(this, "AI 브라우저", getWindow().getDecorView(), false, true, this::spoken, this::spokenOrder,
+            () -> engine != null && engine.running(), () -> { if (engine != null && engine.running()) engine.stop("AI 작업을 중지했어요"); });
         modelLine = composer.modelLine;
         updateComposerLines(false);
         return pane;
@@ -348,8 +355,11 @@ public final class BrowserActivity extends Activity {
         LinearLayout.LayoutParams ap = new LinearLayout.LayoutParams(0, pillHeight(), 1); ap.leftMargin = ap.rightMargin = ui.dp(4); ap.gravity = Gravity.CENTER_VERTICAL; toolbar.addView(omnibox, ap);
         paneToggle = new BrowserProgressUi.Indicator(this); paneToggle.setImageDrawable(new AiMark(getResources().getDisplayMetrics().density)); paneToggle.setPadding(ui.dp(11), ui.dp(11), ui.dp(11), ui.dp(11));
         paneToggle.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_NONE);
-        paneToggle.setOnClickListener(v -> { haptic(HapticFeedbackConstants.CLOCK_TICK); if (hasAiAttention()) detail(); else setPaneVisible(!paneVisible); });
-        paneToggle.setOnLongClickListener(v -> { setPaneVisible(!paneVisible); return true; }); Ui.pressable(paneToggle, false); toolbar.addView(paneToggle, dockSquare());
+        // A tap always opens (or folds) the AI chat, whatever the AI is doing: its question, answer or error is the chat's last
+        // line, and 중지 and 작업 상세 are in the chat (the thinking line, the ⋯ menu). 준: "이거 안 뜨고 바로 ai대화창 열리게 해줘" —
+        // with the AI asking or stopped, the ⓘ opened the 브라우저 작업 sheet instead. A long press opens 작업 상세.
+        paneToggle.setOnClickListener(v -> { haptic(HapticFeedbackConstants.CLOCK_TICK); setPaneVisible(!paneVisible); });
+        paneToggle.setOnLongClickListener(v -> { detail(); return true; }); Ui.pressable(paneToggle, false); toolbar.addView(paneToggle, dockSquare());
         tabButton = ui.text("1", 12.5f, 700, TEXT); tabButton.setGravity(Gravity.CENTER); tabButton.setOnClickListener(v -> tabs());
         android.graphics.drawable.GradientDrawable tabFrame = ui.shape(android.graphics.Color.TRANSPARENT, 7); tabFrame.setStroke(ui.dp(1.6f), TEXT); tabButton.setBackground(new android.graphics.drawable.InsetDrawable(tabFrame, ui.dp(8))); Ui.pressable(tabButton, false);
         // Keep the overview available beside the strip, not at the expense of address width.
@@ -551,10 +561,11 @@ public final class BrowserActivity extends Activity {
      * moment after the swipe had ended (준: video 14:54, after 0.4.686).
      */
     @Override protected void onStart() { super.onStart(); slideReset(); coverWithShot(); }
-    @Override protected void onResume() { super.onResume(); BrowserRuntime.configurationChanged(getResources().getConfiguration()); if (voice != null) voice.attach(); navigationResumed = true; AppNavigator.browserInFront(true); AppNavigator.inFront("browser"); updateAiToolbarState(); engine.attach(this::refresh, prompts); progressUiHandler.removeCallbacks(freshShot); progressUiHandler.postDelayed(freshShot, 1500); engine.externalAppLink = this::offerYouTube; engine.appLink = this::openAppLink; engine.screenPixels = this::tabPixels; engine.store.observe(storeObserver); consumeTaskNotification(); consumeOpen(); consumeReview(); consumeQuestion(); acknowledgeNavigation(); }
+    @Override protected void onResume() { super.onResume(); BrowserRuntime.configurationChanged(getResources().getConfiguration()); if (voice != null) voice.attach(); navigationResumed = true; AppNavigator.browserInFront(true); AppNavigator.inFront("browser"); updateAiToolbarState(); engine.attach(this::refresh, prompts); progressUiHandler.removeCallbacks(freshShot); progressUiHandler.postDelayed(freshShot, 1500); engine.externalAppLink = this::offerYouTube; engine.appLink = this::openAppLink; engine.screenPixels = this::tabPixels; engine.store.observe(storeObserver); consumeTaskNotification(); consumeOpen(); consumeSay(); consumeReview(); consumeQuestion(); acknowledgeNavigation(); }
     @Override protected void onPause() {
         // The left page shows this screen as it was in its last picture (freshShot): one taken now would be black (the page lets go).
         progressUiHandler.removeCallbacks(freshShot);
+        progressUiHandler.removeCallbacks(paintWatch); if (engine.current != null) engine.current.paint.hidden();
         if (voice != null) voice.detach();
         recoveryViewSequence++;
         navigationResumed = false; AppNavigator.browserInFront(false); stopProgressUiClock(); detailRefresh = null; progressDetails = null;
@@ -619,7 +630,7 @@ public final class BrowserActivity extends Activity {
     }
     @Override protected void onNewIntent(android.content.Intent intent) {
         super.onNewIntent(intent); setIntent(intent); fromHome(intent);
-        web.post(() -> { consumeTaskNotification(); consumeOpen(); consumeReview(); consumeQuestion(); acknowledgeNavigation(); });
+        web.post(() -> { consumeTaskNotification(); consumeOpen(); consumeSay(); consumeReview(); consumeQuestion(); acknowledgeNavigation(); });
     }
     /**
      * Opens url in a new tab of the app's browser, the screen brought to the front: a source the main chat cited, or a
@@ -629,6 +640,30 @@ public final class BrowserActivity extends Activity {
         String page = BrowserTools.url(url);
         context.startActivity(new android.content.Intent(context, BrowserActivity.class).putExtra(OPEN, page).putExtra(OPEN_ID, UUID.randomUUID().toString())
             .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK | android.content.Intent.FLAG_ACTIVITY_REORDER_TO_FRONT));
+    }
+    /**
+     * This browser brought to the front with words said for it (음성조작: "AI 브라우저에서 탭 하나 새로 띄우고 AI 타임스 들어가 줘",
+     * 준: "퍼레 대화창으로 넘어가는거 없애줘": such orders had gone to the main chat): a short order of its own done at once
+     * (core/BrowserSpoken), else the words given to its AI on the tab shown, as if typed in its panel. Started from the
+     * accessibility service when it is on (it may start a screen from behind). False when it could not start.
+     */
+    static boolean openSaying(android.content.Context context, String words) {
+        android.content.Intent intent = new android.content.Intent(context, BrowserActivity.class).putExtra(SAY, words).putExtra(SAY_ID, UUID.randomUUID().toString())
+            .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK | android.content.Intent.FLAG_ACTIVITY_REORDER_TO_FRONT);
+        PhoneService service = PhoneService.current();
+        try { (service != null ? service : context.getApplicationContext()).startActivity(intent); return true; }
+        catch (RuntimeException refused) { return false; }
+    }
+    /** The words openSaying brought, once the tabs are back: its short order, else its AI's task (said in a toast when not taken). */
+    private void consumeSay() {
+        android.content.Intent intent = getIntent();
+        if (!navigationResumed || engine == null || engine.historyRestorePending() || intent == null || !intent.hasExtra(SAY)) return;
+        String words = intent.getStringExtra(SAY), id = intent.getStringExtra(SAY_ID);
+        intent.removeExtra(SAY); intent.removeExtra(SAY_ID);
+        if (words == null || words.isBlank() || id == null || id.isBlank() || opened.contains(id)) return;
+        opened.add(id); while (opened.size() > OPENED_KEPT) opened.remove(opened.iterator().next());
+        if (spokenOrder(words)) return;
+        if (!spoken(words)) toast("AI 브라우저가 아직 준비 중이라 못 받았어요 · 다시 말해 주세요");
     }
     /**
      * The AI 브라우저 from the home screen's left page (ClaudePage): fading in where the left page's card stands, its claude.ai tab
@@ -703,6 +738,60 @@ public final class BrowserActivity extends Activity {
         }
     };
 
+    // ── the page back on screen (core/PagePaint; 준: "다른데 나갔다 오거나 들퍼레 업데이트 하고 들어오면 자꾸 로드가 고장나") ──
+    /** The page was put on the screen: watched until it shows something. */
+    private void pageShown(BrowserEngine.Tab tab) {
+        tab.paint.shown(android.os.SystemClock.elapsedRealtime());
+        progressUiHandler.removeCallbacks(paintWatch); progressUiHandler.postDelayed(paintWatch, 500);
+    }
+    private final Runnable paintWatch = new Runnable() {
+        @Override public void run() {
+            if (!navigationResumed || isFinishing() || web == null) return;
+            BrowserEngine.Tab tab = engine.current; if (tab == null || web.getSession() != tab.session) return;
+            dev.jun.gyeot.core.PagePaint.Act act = tab.paint.check(android.os.SystemClock.elapsedRealtime(), tab.loading || tab.needsLoad, tab.movedAt);
+            if (act == dev.jun.gyeot.core.PagePaint.Act.LOOK) lookAtPage(tab); else paintStep(tab, act);
+            if (tab.paint.onScreen() && !tab.paint.isPainted() && tab.paint.step() < 3) progressUiHandler.postDelayed(this, 500);
+        }
+    };
+    /** One picture of the page as it is on screen: blank (one clear colour, or none could be taken) takes the next step. */
+    private void lookAtPage(BrowserEngine.Tab tab) {
+        org.mozilla.geckoview.GeckoResult<android.graphics.Bitmap> shot;
+        try { shot = web.capturePixels(); } catch (RuntimeException failed) { shot = null; }
+        java.util.function.Consumer<Boolean> seen = blank -> runOnUiThread(() -> {
+            if (engine.current != tab || web.getSession() != tab.session) return;
+            paintStep(tab, tab.paint.looked(android.os.SystemClock.elapsedRealtime(), blank));
+        });
+        if (shot == null) { seen.accept(true); return; }
+        shot.accept(bitmap -> seen.accept(blankPicture(bitmap)), failure -> seen.accept(true));
+    }
+    /** The picture sampled on a 48 × 48 grid (core/PagePaint.blank); the bitmap is let go. */
+    private static boolean blankPicture(android.graphics.Bitmap bitmap) {
+        if (bitmap == null || bitmap.getWidth() <= 0 || bitmap.getHeight() <= 0) return true;
+        try {
+            int n = 48, w = bitmap.getWidth(), h = bitmap.getHeight(); int[] samples = new int[n * n];
+            for (int y = 0; y < n; y++) for (int x = 0; x < n; x++) samples[y * n + x] = bitmap.getPixel(Math.min(w - 1, x * w / n), Math.min(h - 1, y * h / n));
+            return dev.jun.gyeot.core.PagePaint.blank(samples, n, n);
+        } finally { bitmap.recycle(); }
+    }
+    /** A step taken for a page that did not come back, written to the phone log with what was seen. */
+    private void paintStep(BrowserEngine.Tab tab, dev.jun.gyeot.core.PagePaint.Act act) {
+        if (act == null || act == dev.jun.gyeot.core.PagePaint.Act.NONE || act == dev.jun.gyeot.core.PagePaint.Act.LOOK) return;
+        String line = dev.jun.gyeot.core.PagePaint.line(act, host(tab.url), tab.paint.since(android.os.SystemClock.elapsedRealtime()));
+        switch (act) {
+            case REATTACH -> {
+                // The display let go and taken again: Gecko starts drawing this page into the screen anew.
+                if (web.getSession() == tab.session) {
+                    BrowserImeGuard.cancelGesture(tab.session); web.releaseSession();
+                    tab.session.setActive(true); tab.session.setSelectionActionDelegate(selection); web.setSession(tab.session);
+                }
+            }
+            case RELOAD -> { if (!engine.reloadBlank(tab)) line = dev.jun.gyeot.core.PagePaint.held(host(tab.url), tab.paint.since(android.os.SystemClock.elapsedRealtime())); }
+            case TELL -> { engine.status = dev.jun.gyeot.core.PagePaint.STUCK; engine.changed(); }
+            default -> { }
+        }
+        engine.store.phoneLog(line);
+    }
+
     /** The last picture over this screen while Gecko draws again, then faded away. */
     private void coverWithShot() {
         android.graphics.Bitmap shot = shotInMemory;
@@ -716,7 +805,14 @@ public final class BrowserActivity extends Activity {
         if (shotCover.getParent() == null) content.addView(shotCover, new FrameLayout.LayoutParams(-1, -1));
         android.widget.ImageView cover = shotCover;
         cover.postDelayed(() -> cover.animate().alpha(0f).setDuration(160).withEndAction(() -> { android.view.ViewParent parent = cover.getParent(); if (parent instanceof android.view.ViewGroup g) g.removeView(cover); }).start(), 380);
+        // Gone by 1.2 s whatever became of the fade (an animation paused while the screen was away never ends): an old picture
+        // never stands over the page.
+        progressUiHandler.removeCallbacks(dropCover); progressUiHandler.postDelayed(dropCover, 1200);
     }
+    private final Runnable dropCover = () -> {
+        android.widget.ImageView cover = shotCover; if (cover == null) return;
+        cover.animate().cancel(); android.view.ViewParent parent = cover.getParent(); if (parent instanceof android.view.ViewGroup g) g.removeView(cover);
+    };
     // ── the swipe back to 홈, under the finger (준: "Ai브라우저에서 우측 홈으로 돌아갈때 슬라이드 방식으로 전환되게해줘") ──
     private android.widget.ImageView homeCover; private View slid;
     /** When this screen's picture was last taken as a finger came down at the edge (not again within the same touch). */
@@ -929,6 +1025,7 @@ public final class BrowserActivity extends Activity {
         // Resolve notification targets only after asynchronous identity/task restoration has settled.
         consumeTaskNotification();
         consumeOpen();
+        consumeSay();
         bindDraftScope();
         if (dictation != null) dictation.validateScope();
         updatePageNavigation();
@@ -940,7 +1037,7 @@ public final class BrowserActivity extends Activity {
         installInputGuards();
         // A tab moving from the side of 화면 분할 to the main page leaves the side view first (one view per page).
         if (splitView != null && splitView.getSession() == tab.session) splitView.releaseSession();
-        if (web.getSession() != tab.session && tab.session.isOpen()) { if (web.getSession() != null) { BrowserImeGuard.cancelGesture(web.getSession()); web.releaseSession(); } tab.session.setSelectionActionDelegate(selection); web.setSession(tab.session); }
+        if (web.getSession() != tab.session && tab.session.isOpen()) { if (web.getSession() != null) { BrowserImeGuard.cancelGesture(web.getSession()); web.releaseSession(); } tab.session.setSelectionActionDelegate(selection); web.setSession(tab.session); pageShown(tab); }
         refreshSplit();
         // At rest the compact address field shows the site, with a lock on secure pages; while editing it holds the full address.
         boolean editing = address.hasFocus(), secure = tab.url != null && tab.url.startsWith("https://");
@@ -1044,7 +1141,8 @@ public final class BrowserActivity extends Activity {
         boolean attention = engine != null && !otherTask && (engine.paused || "paused".equals(engine.resultState));
         String state = running ? "AI 작업 중" : otherTask ? "다른 탭 AI 작업 중" : failed ? "AI 작업 오류" : attention ? "AI 확인 필요" : "";
         if (running) state += " · " + BrowserProgressUi.stage(engine.status);
-        String action = state.isBlank() ? (paneVisible ? "AI 패널 접기" : "AI 패널 열기") : state + (running ? " · 작업 상세와 중지 열기" : " · 확인 내용 열기");
+        String open = paneVisible ? "AI 대화 접기" : "AI 대화 열기";
+        String action = state.isBlank() ? open : state + " · " + open;
         progressAction = action; paneToggle.setTooltipText(action);
         paneToggle.setStateDescription(state); paneToggle.setSelected(paneVisible || hasAiAttention());
         // The AI mark drawn in code (AiMark), light like the toolbar's other icons; the 확인/오류 mark in its place when needed.
@@ -1219,6 +1317,139 @@ public final class BrowserActivity extends Activity {
             followNextConversation = true;
             if (failed) toast("작업이 중단됐어요. 요청은 이 탭의 대화에 보관했어요.");
         } else if (failed) toast("작업을 시작하지 못했어요. 입력은 유지했어요.");
+    }
+    /**
+     * Words an agent gives this screen (FrontAgent: 음성조작's order with the browser in front), sent as if typed in the panel: a
+     * new task on the tab shown, or an instruction added to the one that runs. A draft in the field is kept. False when it was
+     * not taken (no connection, the tab still loading its memory).
+     */
+    private boolean spoken(String words) {
+        if (engine == null || engine.current == null || engine.historyRestorePending() || words == null || words.isBlank()) return false;
+        setPaneVisible(true);
+        String draft = request.getText().toString();
+        BrowserEngine.Tab target = engine.current; String before = target.task.snapshot(); long lease = engine.lease();
+        submit(words.strip(), words.strip(), false);
+        boolean taken = engine.current == target && (!before.equals(target.task.snapshot()) || engine.lease() != lease);
+        if (!draft.isBlank() && request.length() == 0 && !draft.strip().equals(words.strip())) { request.setText(draft); request.setSelection(request.length()); }
+        return taken;
+    }
+    /** A short order of the browser's said whole (core/BrowserSpoken): done here at once, with no AI. */
+    private boolean spokenOrder(String words) {
+        BrowserEngine.Tab tab = engine == null ? null : engine.current;
+        if (tab == null || engine.historyRestorePending()) return false;
+        dev.jun.gyeot.core.BrowserSpoken.Order o = dev.jun.gyeot.core.BrowserSpoken.of(words);
+        if (o == null) {
+            String tabName = dev.jun.gyeot.core.BrowserSpoken.switchTab(words);
+            if (!tabName.isEmpty()) return switchTabByName(tabName);
+            // A site said whole ("새 탭에서 특이점이 온다 갤러리 들어가죠", "루리웹 들어가 줘"): gone to here, with no AI (준: "새탭 띄우는
+            // 것 사이트 들어가는 것은 직접할 수 있는 것임에도 … ai대화탭을 열어서 명령내림").
+            dev.jun.gyeot.core.BrowserSpoken.Go go = dev.jun.gyeot.core.BrowserSpoken.go(words);
+            if (go == null) return false;
+            String url = dev.jun.gyeot.core.BrowserSpoken.address(go);
+            try {
+                saveDraft(); if (dictation != null) dictation.cancel(); hideKeyboard();
+                if (go.newTab()) engine.newTab(url, true); else engine.navigate(url);
+            } catch (Exception refused) { toast(refused.getMessage()); return true; }
+            toast((go.newTab() ? "새 탭에서 ‘" : "‘") + go.name() + "’ 열었어요");
+            return true;
+        }
+        boolean done = true;
+        switch (o) {
+            case NEW_TAB -> { try { saveDraft(); if (dictation != null) dictation.cancel(); engine.newTab("https://www.google.com/", true); } catch (Exception refused) { toast(refused.getMessage()); return true; } }
+            case CLOSE_TAB -> { if (engine.tabs.size() <= 1) { toast("마지막 탭이라 닫지 않았어요"); return true; } hideKeyboard(); engine.close(tab); }
+            case RELOAD -> { if (!pageReady(tab)) { toast("페이지를 준비 중이에요"); return true; } engine.manual(); tab.session.reload(); }
+            case BACK -> done = goBackInPage();
+            case FORWARD -> done = goForwardInPage();
+            case PANEL_OPEN -> setPaneVisible(true);
+            case PANEL_CLOSE -> setPaneVisible(false);
+            case DOWN, UP, TOP, BOTTOM -> {
+                org.mozilla.geckoview.PanZoomController pan = tab.session.getPanZoomController();
+                if (o == dev.jun.gyeot.core.BrowserSpoken.Order.TOP) pan.scrollToTop();
+                else if (o == dev.jun.gyeot.core.BrowserSpoken.Order.BOTTOM) pan.scrollToBottom();
+                else pan.scrollBy(org.mozilla.geckoview.ScreenLength.zero(), org.mozilla.geckoview.ScreenLength.fromVisualViewportHeight(o == dev.jun.gyeot.core.BrowserSpoken.Order.DOWN ? 0.8 : -0.8), org.mozilla.geckoview.PanZoomController.SCROLL_BEHAVIOR_SMOOTH);
+            }
+        }
+        if (done) toast(dev.jun.gyeot.core.BrowserSpoken.done(o));
+        return true;
+    }
+    /** Switches to an open tab whose title, URL, host, or Korean alias matches tabName ("TradingView", "트레이딩뷰"). */
+    private boolean switchTabByName(String tabName) {
+        if (engine == null || engine.tabs.isEmpty()) return false;
+        String want = normalizeTabKey(tabName);
+        if (want.isEmpty()) return false;
+        java.util.List<String> keys = new java.util.ArrayList<>();
+        keys.add(want);
+        String knownUrl = dev.jun.gyeot.core.WebSites.url(tabName);
+        if (!dev.jun.gyeot.core.WebSites.searched(knownUrl)) {
+            String host = normalizeTabKey(hostOf(knownUrl));
+            if (!host.isEmpty() && !keys.contains(host)) keys.add(host);
+        }
+        String alias = tabAlias(want);
+        if (!alias.isEmpty() && !keys.contains(alias)) keys.add(alias);
+        BrowserEngine.Tab best = null;
+        int bestScore = 0;
+        for (BrowserEngine.Tab candidate : engine.tabs) {
+            String title = normalizeTabKey(candidate.title);
+            String host = normalizeTabKey(hostOf(candidate.url));
+            String url = normalizeTabKey(candidate.url);
+            int score = 0;
+            for (String k : keys) {
+                if (k.isEmpty()) continue;
+                if (title.equals(k) || host.equals(k)) score = Math.max(score, 100);
+                else if (!title.isEmpty() && (title.contains(k) || k.length() >= 3 && k.contains(title))) score = Math.max(score, 80);
+                else if (!host.isEmpty() && (host.contains(k) || k.length() >= 3 && k.contains(host))) score = Math.max(score, 75);
+                else if (!url.isEmpty() && url.contains(k)) score = Math.max(score, 60);
+            }
+            if (score > bestScore || (score > 0 && score == bestScore && candidate != engine.current && best == engine.current)) {
+                bestScore = score; best = candidate;
+            }
+        }
+        if (best == null) {
+            toast("열린 탭 중 ‘" + tabName + "’ 탭을 찾지 못했어요");
+            return true;
+        }
+        String label = best.title != null && !best.title.isBlank() ? best.title : hostOf(best.url);
+        if (label.length() > 24) label = label.substring(0, 24) + "…";
+        if (best == engine.current) { toast("이미 ‘" + label + "’ 탭이에요"); return true; }
+        saveDraft(); if (dictation != null) dictation.cancel();
+        engine.select(best);
+        toast("‘" + label + "’ 탭으로 옮겼어요");
+        return true;
+    }
+    private static String normalizeTabKey(String s) {
+        return s == null ? "" : s.toLowerCase(java.util.Locale.ROOT).replaceAll("[\\s.,!?·…\"'“”‘’\\-_/]+", "");
+    }
+    private static String hostOf(String url) {
+        if (url == null || url.isBlank()) return "";
+        try {
+            String h = android.net.Uri.parse(url).getHost();
+            if (h == null) return "";
+            if (h.startsWith("www.")) h = h.substring(4);
+            if (h.startsWith("m.")) h = h.substring(2);
+            int dot = h.lastIndexOf('.');
+            return dot > 0 ? h.substring(0, dot) : h;
+        } catch (RuntimeException bad) { return ""; }
+    }
+    private static String tabAlias(String flat) {
+        return switch (flat) {
+            case "트레이딩뷰", "트레이딩" -> "tradingview";
+            case "유튜브", "유투브" -> "youtube";
+            case "클로드", "클로드코드" -> "claude";
+            case "네이버" -> "naver";
+            case "구글" -> "google";
+            case "깃허브", "기트허브", "깃헙" -> "github";
+            case "지메일" -> "mailgoogle";
+            case "챗지피티", "지피티" -> "chatgpt";
+            case "그록", "그로크" -> "grok";
+            case "제미나이", "제미니" -> "gemini";
+            case "나무위키" -> "namu";
+            case "쿠팡" -> "coupang";
+            case "루리웹" -> "ruliweb";
+            case "디시", "디시인사이드" -> "dcinside";
+            case "인스타", "인스타그램" -> "instagram";
+            case "트위터", "엑스" -> "x";
+            default -> "";
+        };
     }
     /** Runs the newest request again exactly as it was sent, context included. */
     private void again() { if (engine.lastRequest.isBlank()) return; run(engine.lastAsk.isBlank() ? "같은 지시 다시 실행" : engine.lastAsk, engine.lastRequest); }

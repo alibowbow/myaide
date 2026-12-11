@@ -54,6 +54,16 @@ public final class NoticeActivity extends Activity {
         // 알림을 행동으로: what the home screen does with them (core/NoticeActions).
         body.addView(ui.footer("택배·예약·메신저 약속은 홈 화면에 작은 버튼으로 떠요(택배 오늘 도착 · 일정에 넣기 · 답장). 답장은 보내기를 눌러야만 보내져요. 카드·은행·증권 알림은 읽지 않아요."));
 
+        body.addView(ui.sectionHeader("카톡 작업대"));
+        LinearLayout kakao = ui.group();
+        ui.addRow(kakao, ui.switchRow("카톡 옆에 작업대 표시",
+            "카톡에만 ‘톡’ 버튼 · 분석·폰유즈·매크로 바로가기", store.settings.getBoolean(KakaoDesk.KEY, false), value -> {
+                store.settings.edit().putBoolean(KakaoDesk.KEY, value).apply();
+                store.changed(); draw();
+            }), true);
+        body.addView(kakao);
+        body.addView(ui.footer("폰 접근성 서비스가 필요해요. 대화 분석은 화면 보기 설정과 사용자 선택이 필요하고, 알림 보기는 알림 비서를 사용해요."));
+
         List<Notices.Notice> list = NoticeListener.list(this);
         body.addView(ui.sectionHeader("오늘 온 알림 · " + list.size() + "개"));
         LinearLayout actions = ui.row();

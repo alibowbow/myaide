@@ -63,6 +63,23 @@ final class GeminiSession implements dev.jun.gyeot.core.LiveVoiceSession {
          */
         default boolean direct(String function, JSONObject args, java.util.function.Consumer<JSONObject> done) { return false; }
         /**
+         * A hand-off the app looks at first, the 음성조작 way (TalkHands: the words on the phone, then one pick of the 폰 조작
+         * 디시전): done gets the result once (any thread), or null when it is not for here (the hands do it then). Main thread;
+         * false when the app does not look at all.
+         */
+        default boolean quick(String words, java.util.function.Consumer<JSONObject> done) { return false; }
+        /**
+         * The talk's words asking for 음성조작 모드 ("음성조작 모드로 바꿔 줘"): read on the phone, the talk ended and the mode
+         * started, as Gemini Live's words are (AssistantService.commitHeard). True when the final user transcript switched the mode.
+         * Main thread.
+         */
+        default boolean modeSwitch(String words) { return false; }
+        /**
+         * As quick, for words handed off while a song or a video plays (to be checked as background sound): only what is an order
+         * over music by 음성조작's rules, done with no decision. Main thread; false when the app does not look at all.
+         */
+        default boolean quickOverSound(String words, java.util.function.Consumer<JSONObject> done) { return false; }
+        /**
          * An answer of GPT-Live's hands, before the voice says anything of it (GPT-Live speaks in real time, so its sound is
          * never held for a check: the answer is). said.result gets what the voice is to say, once; said.meanwhile a short word
          * while a check takes a while. Nothing at all when the hands are to go on (a progress line): their next answer comes
@@ -105,6 +122,13 @@ final class GeminiSession implements dev.jun.gyeot.core.LiveVoiceSession {
     private final GeminiProtocol.Options options;
     private final Listener listener;
     private final boolean extended, translating;
+    /**
+     * This connection thinks with a level (GeminiProtocol.deep: Extended Thinking, 4 Live with LOW · MEDIUM · HIGH): its turn
+     * ends by interaction status (IDLE). 4 Live is followed by its status once one comes (statusSeen); until then its
+     * turnComplete ends the turn, so a turn never stays open on an endpoint that sends no status.
+     */
+    private final boolean deep;
+    private volatile boolean statusSeen;
     private boolean interactionOpen, idleSeen;
     volatile boolean reasoning;
     // Ordinary Live cannot use NON_BLOCKING scheduling. Keep receipt-only audio local and silent too.
@@ -161,7 +185,10 @@ final class GeminiSession implements dev.jun.gyeot.core.LiveVoiceSession {
         this.key = key; this.mode = mode; this.options = options; this.listener = listener;
         translating = GeminiProtocol.INTERPRETER.equals(mode);
         extended = !translating && !GeminiProtocol.DICTATION.equals(mode) && GeminiProtocol.extended(options.model);
+        deep = extended || !translating && !GeminiProtocol.DICTATION.equals(mode) && !GeminiProtocol.NARRATOR.equals(mode) && GeminiProtocol.deep(options);
     }
+    /** Whether the turn ends by interaction status now (Extended Thinking always; 4 Live once it sent one). */
+    private boolean byStatus() { return extended || deep && statusSeen; }
     String endpoint() { return extended ? ENDPOINT.replace(".v1beta.", ".v1alpha.") : ENDPOINT; }
     void connect() { connect(""); }
     @Override public void connect(String resume) {
@@ -273,10 +300,12 @@ final class GeminiSession implements dev.jun.gyeot.core.LiveVoiceSession {
             JSONObject content = GeminiProtocol.serverContent(message);
             String status = message.optString("interactionStatus", message.optString("interaction_status"));
             if (content != null) status = content.optString("interactionStatus", content.optString("interaction_status", status));
+            if (deep && !status.isBlank()) statusSeen = true;
             boolean interrupted = content != null && content.optBoolean("interrupted");
-            if (extended && interrupted) { interactionOpen = false; idleSeen = true; setReasoning(false); }
-            if (extended && "IN_PROGRESS".equals(status)) idleSeen = false;
-            if (extended && !interrupted && !idleSeen && ("IN_PROGRESS".equals(status) || call != null || content != null &&
+            boolean byStatus = byStatus();
+            if (byStatus && interrupted) { interactionOpen = false; idleSeen = true; setReasoning(false); }
+            if (byStatus && "IN_PROGRESS".equals(status)) idleSeen = false;
+            if (byStatus && !interrupted && !idleSeen && ("IN_PROGRESS".equals(status) || call != null || content != null &&
                 (GeminiProtocol.child(content, "modelTurn", "model_turn") != null || GeminiProtocol.child(content, "outputTranscription", "output_transcription") != null))) {
                 interactionOpen = true;
                 setReasoning(true);
@@ -326,7 +355,7 @@ final class GeminiSession implements dev.jun.gyeot.core.LiveVoiceSession {
                 listener.utteranceComplete();
                 // A silent browser receipt silences the rest of its own turn only: the next turn's audio plays even when its
                 // input transcript comes after it.
-                if (!extended) { meaningfulToolReply = false; browserQuietOutput = false; listener.turnComplete(); }
+                if (!byStatus()) { meaningfulToolReply = false; browserQuietOutput = false; listener.turnComplete(); }
             }
             if (!interrupted) completeInteraction(status);
         } catch (Exception error) { fail("Gemini 응답을 처리하지 못했어요: " + Jsons.message(error, key), false); }
@@ -401,7 +430,10 @@ final class GeminiSession implements dev.jun.gyeot.core.LiveVoiceSession {
     /** Adds context without prompting a reply. */
     @Override public void note(String text) { dropPrimer(); send(GeminiProtocol.note(text)); }
     @Override public void tool(String id, String name, JSONObject value) { dropPrimer(); long millis = opened(id); meaningfulToolReply = true; browserQuietOutput = false; send(GeminiProtocol.toolResponse(id, name, value)); listener.replied(id, name, value, millis, null); }
-    /** Only Extended Thinking declares all its functions NON_BLOCKING. */
+    /**
+     * A thinking connection declares all its functions NON_BLOCKING (deep); only Extended Thinking schedules their replies:
+     * 4 Live's deeper thinking takes no scheduling (its default is WHEN_IDLE), so a receipt stays silent here (browserQuietOutput).
+     */
     @Override public void tool(String id, String name, JSONObject value, String scheduling) {
         dropPrimer(); long millis = opened(id);
         if (!"SILENT".equals(scheduling)) { meaningfulToolReply = true; browserQuietOutput = false; }
@@ -426,7 +458,7 @@ final class GeminiSession implements dev.jun.gyeot.core.LiveVoiceSession {
         reasoning = busy; listener.interactionStatus(busy);
     }
     private void completeInteraction(String status) {
-        if (!extended || !"IDLE".equals(status)) return;
+        if (!byStatus() || !"IDLE".equals(status)) return;
         boolean complete = interactionOpen; interactionOpen = false; idleSeen = true; meaningfulToolReply = false; browserQuietOutput = false; setReasoning(false);
         if (complete) listener.turnComplete();
     }

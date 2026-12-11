@@ -50,7 +50,7 @@ final class Speaker implements AutoCloseable {
     private final AtomicLong queuedBytes = new AtomicLong();
     private final AtomicInteger epoch = new AtomicInteger();
     /**
-     * 목소리 크기 (목소리와 대화 → 말하기와 알림): each chunk is brought up to the chosen level just before it is written
+     * 목소리 크기 (음성 대화 · 조작 → 말하기와 알림): each chunk is brought up to the chosen level just before it is written
      * (core/VoiceLevel), higher while a car or a Bluetooth speaker is connected. The writer thread alone uses these.
      */
     private final dev.jun.gyeot.core.VoiceLevel leveler = new dev.jun.gyeot.core.VoiceLevel();
@@ -100,13 +100,21 @@ final class Speaker implements AutoCloseable {
      */
     static Speaker media(Context context) { return new Speaker(context, false, true); }
     /**
+     * 음성조작's lines in a Live voice (VoiceControlVoice), played as navigation guidance: the music ducks for them as for the
+     * map's voice, as the phone's own voice did for these lines before.
+     */
+    static Speaker guidance(Context context) { return new Speaker(context, AudioAttributes.USAGE_ASSISTANCE_NAVIGATION_GUIDANCE); }
+    /**
      * call: played as a call's voice (with CallRoute), so the phone's echo cancelling hears it and takes it out of the
      * microphone, and a user speaking over it is heard at an ordinary voice; otherwise as an assistant's speech.
      */
     private Speaker(Context context, boolean call, boolean media) {
+        this(context, call ? AudioAttributes.USAGE_VOICE_COMMUNICATION : media ? AudioAttributes.USAGE_MEDIA : AudioAttributes.USAGE_ASSISTANT);
+    }
+    private Speaker(Context context, int usage) {
         app = context.getApplicationContext();
         manager = (AudioManager) context.getSystemService(Context.AUDIO_SERVICE);
-        AudioAttributes attributes = new AudioAttributes.Builder().setUsage(call ? AudioAttributes.USAGE_VOICE_COMMUNICATION : media ? AudioAttributes.USAGE_MEDIA : AudioAttributes.USAGE_ASSISTANT).setContentType(AudioAttributes.CONTENT_TYPE_SPEECH).build();
+        AudioAttributes attributes = new AudioAttributes.Builder().setUsage(usage).setContentType(AudioAttributes.CONTENT_TYPE_SPEECH).build();
         focus = new AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK).setAudioAttributes(attributes)
             .setOnAudioFocusChangeListener(this::focusChanged, main).build();
         track = new AudioTrack.Builder().setAudioAttributes(attributes)

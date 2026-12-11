@@ -21,7 +21,7 @@ import dev.jun.gyeot.core.VoiceSteps;
 /**
  * 음성조작 모드's only answer (준: "답은 간결하게 말풍선만으로만", "듣고 있는지 생각 중인지 조작 준비중인지 등등 알 수가 없어", "말풍선 크기가
  * 작아"): a pill beside the edge handle, drawn as EdgeButton draws its menu (the accessibility service's overlay, the same warm
- * dark), never over the handle and never taking a touch. It always says what the mode is doing with an icon and a word or two:
+ * dark), a tap on the pill opens the keyboard, leaving the edge handle free. It always says what the mode is doing with an icon and a word or two:
  * 듣는 중 (the microphone with the live level: bars that move with the sound, so 준 sees it hears), 받아쓰는 중, 생각 중 (the AI's
  * short name after it), 하는 중, then the result line (two lines at most, the model's name small after it); ignored speech
  * goes quietly back to 듣는 중. The words heard are never shown (lyrics, radio and navigation prompts would scroll by the handle
@@ -79,9 +79,9 @@ final class VoiceControlBubble implements AutoCloseable {
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-2, -2); lp.setMarginStart(dp(8)); pill.addView(line, lp);
         model = new TextView(context); model.setTextSize(MODEL_SP); model.setTextColor(QUIET); model.setSingleLine(true); model.setEllipsize(TextUtils.TruncateAt.END); model.setMaxWidth(dp(96));
         LinearLayout.LayoutParams mp = new LinearLayout.LayoutParams(-2, -2); mp.setMarginStart(dp(8)); pill.addView(model, mp);
-        pill.setContentDescription("음성조작 모드");
+        pill.setTooltipText("글로 조작");
         WindowManager.LayoutParams made = new WindowManager.LayoutParams(WindowManager.LayoutParams.WRAP_CONTENT, WindowManager.LayoutParams.WRAP_CONTENT, type,
-            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE | WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE | WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE | WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL | WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
             PixelFormat.TRANSLUCENT);
         params = made;
         quiet();
@@ -178,7 +178,7 @@ final class VoiceControlBubble implements AutoCloseable {
         line.setText(word); line.setVisibility(word.isEmpty() ? View.GONE : View.VISIBLE);
         boolean named = next == VoiceSteps.Stage.THINKING && !who.isBlank();
         model.setText(named ? who : ""); model.setVisibility(named ? View.VISIBLE : View.GONE);
-        pill.setContentDescription("음성조작 모드 · " + word);
+        pill.setContentDescription("음성조작 · " + word + " · 탭해서 글로 조작");
         relayout();
         if (!listening) main.postDelayed(stale, 20_000);
     }
@@ -192,18 +192,24 @@ final class VoiceControlBubble implements AutoCloseable {
     void say(String words, String who) { say(words, who, SHOWN_MS); }
     /** shownMs: how long it stays, whatever is heard meanwhile. */
     void say(String words, String who, long shownMs) { say(words, who, shownMs, false); }
+    /** Words of a line that says something was not done: its mark is ⓘ, not ✓. */
+    private static final java.util.regex.Pattern FAILED = java.util.regex.Pattern.compile("못 |못했|못해|안 돼|안 됐|없어요|실패|막혔|거절");
+    private static final int MUTED_MARK = 0xff9a938a;
     /** blocked: the line says why it cannot hear (the microphone icon in red). */
     void say(String words, String who, long shownMs, boolean blocked) {
         main.removeCallbacks(expire); main.removeCallbacks(stale);
         answering = true;
         // The answer ends this utterance: after it, 듣는 중 (unless a new one began meanwhile: stage() keeps that).
         stage = VoiceSteps.Stage.LISTENING; this.who = "";
-        icon.setImageResource(blocked ? R.drawable.ic_mic_off : R.drawable.ic_check);
-        icon.setImageTintList(ColorStateList.valueOf(blocked ? BLOCKED : HEARING));
+        // A check is a thing done: a question waits for 응 (the microphone), and what could not be done is no check either.
+        String said = words == null ? "" : words;
+        boolean asks = said.contains("까요?"), failed = FAILED.matcher(said).find();
+        icon.setImageResource(blocked ? R.drawable.ic_mic_off : asks ? R.drawable.ic_mic : failed ? R.drawable.ic_info : R.drawable.ic_check);
+        icon.setImageTintList(ColorStateList.valueOf(blocked ? BLOCKED : failed && !asks ? MUTED_MARK : HEARING));
         level.setVisibility(View.GONE);
         line.setTextColor(TEXT); line.setText(words == null ? "" : words.strip()); line.setVisibility(View.VISIBLE);
         model.setText(who == null ? "" : who); model.setVisibility(who == null || who.isBlank() ? View.GONE : View.VISIBLE);
-        pill.setContentDescription(words);
+        pill.setContentDescription(said + " · 탭해서 글로 조작");
         relayout();
         main.postDelayed(expire, Math.max(SHOWN_MS, shownMs));
     }

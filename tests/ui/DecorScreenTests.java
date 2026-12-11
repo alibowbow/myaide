@@ -115,8 +115,8 @@ public class DecorScreenTests {
         for (int i = 0; i < 30; i++) { Thread.sleep(40); shadowOf(Looper.getMainLooper()).idle(); }
         layout(decor);
         assertNotNull(find(decor, v -> v instanceof TextView t && t.getText().toString().equals("들퍼레 홈 화면 페이지")));
-        // The left page is Claude Code unless turned off (ClaudePageTests: its switch).
-        assertNotNull(find(decor, v -> v instanceof TextView t && t.getText().toString().equals("왼쪽 · Claude Code")));
+        // The left page is the existing Today brief; the right-page list is unchanged.
+        assertNotNull(find(decor, v -> v instanceof TextView t && t.getText().toString().equals("왼쪽 · 오늘")));
         assertNotNull(find(decor, v -> v instanceof TextView t && t.getText().toString().equals("가운데 · 홈")));
         assertNotNull("the piece on the right", find(decor, v -> v instanceof TextView t && t.getText().toString().equals("오른쪽 1 · 상상 속 식물 표본함")));
         assertNull("only web pages on the right (no photo)", find(decor, v -> v instanceof TextView t && t.getText().toString().startsWith("오른쪽 2")));
