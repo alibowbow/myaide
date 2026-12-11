@@ -86,6 +86,8 @@ final class BuddyEar {
 
     /** key: read where the connection opens (io, never the main thread). */
     BuddyEar(java.util.function.Supplier<String> key, java.util.concurrent.Executor io) { this.key = key; this.io = io; }
+    /** Told once a refusal for good comes with no utterance waiting (Whisper, asked beside it, took the words first): said in the log. */
+    volatile java.util.function.Consumer<String> refused;
 
     /** Whether it can be used at all now (not refused for this talk). */
     synchronized boolean usable() { return !closed && !down; }
@@ -339,6 +341,7 @@ final class BuddyEar {
         }
         main.removeCallbacks(flush); main.removeCallbacks(giveUp);
         if (w != null) { Words a = w; String m = why.isBlank() ? "연결 끊김" : why; boolean l2 = lasting; main.post(() -> a.failed(m, l2)); }
+        else if (lasting && refused != null) { java.util.function.Consumer<String> r = refused; String m = downWhy; main.post(() -> r.accept(m)); }
     }
     private static byte[] bytes(short[] s, int n) {
         byte[] b = new byte[n * 2];

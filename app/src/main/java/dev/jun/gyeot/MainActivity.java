@@ -5781,6 +5781,29 @@ public final class MainActivity extends Activity {
      * the log scrolls; its actions stay above 닫기. 새로 보기, 지우기 and 되돌리기 redraw the sheet in place; closing it
      * redraws the settings page under it, so its row shows the new count.
      */
+    private void keyTraceSheet() {
+        Ui.Sheet sheet = ui.selectionSheet("자판 터치 기록", "앱 메모리에만 · 최근 600줄 · 앱이 닫히면 사라져요");
+        LinearLayout tools = ui.column(); sheet.footer.addView(tools, 0, new LinearLayout.LayoutParams(-1, -2));
+        Runnable[] fill = {null};
+        fill[0] = () -> {
+            sheet.body.removeAllViews(); tools.removeAllViews();
+            String log = KeyboardSettings.TRACE.text().trim();
+            LinearLayout card = ui.card();
+            TextView logText = ui.text(log.isEmpty() ? "아직 기록이 없어요. 터치 기록을 켜고 들퍼레 자판으로 쳐 보면 여기에 손가락마다 남아요." : log, 12, 400, log.isEmpty() ? MUTED : TEXT);
+            logText.setTypeface(android.graphics.Typeface.MONOSPACE); logText.setTextIsSelectable(true); card.addView(logText);
+            sheet.body.addView(card);
+            if (!log.isEmpty()) {
+                tools.addView(ui.actions(ui.chip("전체 복사 · " + KeyboardSettings.TRACE.size() + "줄", () -> copy(log)), ui.chip("새로 보기", fill[0]),
+                    ui.chip("지우기", () -> { KeyboardSettings.TRACE.clear(); fill[0].run(); })));
+                // 최신 줄부터 보이게 맨 아래로.
+                sheet.scroll.post(() -> sheet.scroll.fullScroll(android.view.View.FOCUS_DOWN));
+            }
+        };
+        fill[0].run();
+        sheet.primary.setText("닫기");
+        sheet.setOnDismissListener(d -> { if (!isDestroyed() && tab == 2) showTab(2); });
+        sheet.show();
+    }
     private void phoneLogSheet() {
         Ui.Sheet sheet = ui.selectionSheet("최근 폰 조작 기록", "음성·호출어 기록도 함께 남아요 · 앱을 끄면 지워져요");
         LinearLayout tools = ui.column(); sheet.footer.addView(tools, 0, new LinearLayout.LayoutParams(-1, -2));
@@ -6213,26 +6236,156 @@ public final class MainActivity extends Activity {
         ui.addRow(state, ui.listRow(R.drawable.ic_key, Ui.BLUE, "들퍼레 자판으로 바꾸기", chosen ? "지금 쓰는 자판이에요" : enabled ? "자판 고르기 창에서 골라요" : "먼저 위에서 켜 주세요", chosen ? ui.badge("쓰는 중", Ui.GREEN) : ui.chevron(),
             () -> { android.view.inputmethod.InputMethodManager imm = getSystemService(android.view.inputmethod.InputMethodManager.class); if (imm != null) imm.showInputMethodPicker(); }), true);
         add(state, 0);
+        // ✦ AI 교정의 모델(준: "키보드 설정 들어가서 모델 고를 수 있게 해줘"): 다른 화면과 같은 모델 메뉴(ModelPopover).
+        add(ui.sectionHeader("AI 교정 ✦"), 0);
+        LinearLayout fix = ui.group();
+        String fixModel = KeyboardFix.modelName(store);
+        LinearLayout[] fixRow = {null};
+        fixRow[0] = ui.listRow(R.drawable.ic_text, Ui.ORANGE, "AI 교정 모델", fixModel == null ? "골라 주세요 · 연결된 AI 중에서" : fixModel + " · 자판 위 ✦로 문장·프롬프트 다듬기", ui.chevron(),
+            () -> new ApiMapUi(this, ui, store, (page, x) -> { if (page != null && !page.isEmpty()) openSettings(page); }, () -> { if (!isDestroyed() && tab == 2) showTab(2); })
+                .popover(fixRow[0], () -> ScopedModels.keyboard(store)));
+        ui.addRow(fix, fixRow[0], false);
+        add(fix, 0);
         add(ui.sectionHeader("모양"), 0);
         LinearLayout look = ui.group();
         ui.addRow(look, ui.choiceRow("넓은 화면 배치", "펼친 폴드 · 가로 화면", "폰을 접었을 때는 늘 화면 가득이에요", KeyboardSettings.MODE_LABELS, KeyboardSettings.modeIndex(this),
             i -> KeyboardSettings.setMode(this, i)), false);
-        ui.addRow(look, ui.choiceRow("키 크기", "키 크기", null, KeyboardSettings.SCALE_LABELS, KeyboardSettings.scaleIndex(this),
+        ui.addRow(look, ui.choiceRow("키 크기", "키 크기", "폭과 높이를 함께", KeyboardSettings.SCALE_LABELS, KeyboardSettings.scaleIndex(this),
             i -> KeyboardSettings.setScale(this, i)), false);
+        ui.addRow(look, ui.choiceRow("키 높이", "키 높이", "폭은 그대로 두고 높이만", KeyboardSettings.TALL_LABELS, KeyboardSettings.tallIndex(this),
+            i -> KeyboardSettings.setTall(this, i)), false);
+        ui.addRow(look, padRow(true), false);
+        ui.addRow(look, padRow(false), false);
+        ui.addRow(look, gapRow(), false);
+        ui.addRow(look, ui.choiceRow("키 사이 경계 무시", "키 사이 경계 무시", "두 키 사이 경계를 누르면 아무것도 안 들어가요", KeyboardSettings.DEAD_LABELS, KeyboardSettings.deadIndex(this),
+            i -> KeyboardSettings.setDead(this, i)), false);
         ui.addRow(look, ui.switchRow("누를 때 진동", "키마다 짧게", KeyboardSettings.haptic(this), on -> KeyboardSettings.setHaptic(this, on)), false);
+        ui.addRow(look, ui.choiceRow("진동 세기", "진동 세기", "폰의 터치 진동 설정과 상관없이 울려요", KeyboardSettings.BUZZ_LABELS, KeyboardSettings.buzzIndex(this),
+            i -> KeyboardSettings.setBuzz(this, i)), false);
         add(look, 0);
+        add(ui.sectionHeader("클립보드"), 0);
+        LinearLayout clips = ui.group();
+        ui.addRow(clips, ui.choiceRow("클립보드 남기는 시간", "클립보드 남기는 시간", "복사한 글만 · 📌 고정한 글은 지울 때까지 · 비밀번호처럼 숨긴 복사는 남기지 않아요",
+            dev.jun.gyeot.core.ClipHistory.KEEP_LABELS, KeyboardSettings.clipKeepIndex(this), i -> KeyboardSettings.setClipKeep(this, i)), false);
+        ui.addRow(clips, ui.dangerRow("클립보드 모두 지우기", "고정한 글까지", () -> Ui.dialog(this).setTitle("클립보드를 모두 지울까요?").setMessage("고정한 글까지 지워요.").setNegativeButton("취소", null)
+            .setPositiveButton("지우기", (d, w) -> { JunKeyboard.CLIPS.clearAll(); java.io.File file = JunKeyboard.clipFile(getApplicationContext()); new Thread(file::delete, "keyboard-clips-clear").start();
+                android.widget.Toast.makeText(this, "클립보드를 지웠어요", android.widget.Toast.LENGTH_SHORT).show(); }).show()), false);
+        add(clips, 0);
         add(ui.sectionHeader("써 보기"), 0);
         LinearLayout tryIt = ui.card();
         tryIt.addView(ui.input("여기에 쳐 보세요", 3, 400));
         add(tryIt, 0);
         add(ui.sectionHeader("손버릇"), 0);
         LinearLayout habit = ui.group();
-        ui.addRow(habit, ui.listRow(0, 0, "배운 손버릇", KeyboardSettings.habitLine(this), null, null), false);
+        LinearLayout learned = ui.listRow(0, 0, "배운 손버릇", KeyboardSettings.habitLine(this), null, null);
+        ui.addRow(habit, learned, false);
+        // 써 보기 칸에서 치는 동안에도 바뀌는 대로(자판이 12글자마다 남긴다).
+        Runnable[] watch = new Runnable[1];
+        watch[0] = () -> {
+            if (!learned.isAttachedToWindow()) return;
+            TextView sub = subtitleOf(learned);
+            String line = KeyboardSettings.habitLine(this);
+            if (sub != null && !line.contentEquals(sub.getText())) sub.setText(line);
+            learned.postDelayed(watch[0], 1500);
+        };
+        learned.postDelayed(watch[0], 1500);
         ui.addRow(habit, ui.dangerRow("손버릇 지우기", "처음부터 다시 배워요", () -> { KeyboardSettings.clearHabit(this); showTab(2); }), false);
         add(habit, 0);
+        add(ui.sectionHeader("터치 기록"), 0);
+        LinearLayout traced = ui.group();
+        ui.addRow(traced, ui.switchRow("터치 기록", "닿은 키·자리, 동시에 누른 손가락, 들어간 글자 · 30분 동안", KeyboardSettings.tracing(), on -> KeyboardSettings.setTracing(on)), false);
+        // 복사만이 아니라 앱 안에서 읽는다(준: "기록복사만 되게 하지말고 열람도 가능하게"): 시트에서 보고, 복사·새로 보기·지우기.
+        LinearLayout copyTrace = ui.listRow(0, 0, "기록 보기", traceLine(), ui.chevron(), this::keyTraceSheet);
+        ui.addRow(traced, copyTrace, false);
+        ui.addRow(traced, ui.dangerRow("기록 지우기", "메모리에 있는 기록을 지워요", () -> { KeyboardSettings.TRACE.clear(); showTab(2); }), false);
+        add(traced, 0);
+        Runnable[] watchTrace = new Runnable[1];
+        watchTrace[0] = () -> {
+            if (!copyTrace.isAttachedToWindow()) return;
+            TextView sub = subtitleOf(copyTrace);
+            String line = traceLine();
+            if (sub != null && !line.contentEquals(sub.getText())) sub.setText(line);
+            copyTrace.postDelayed(watchTrace[0], 1500);
+        };
+        copyTrace.postDelayed(watchTrace[0], 1500);
+        add(ui.footer("터치 기록에는 친 글자가 들어 있어서 파일·폰 기록에 쓰지 않고 앱 메모리에만 최근 600줄을 두며, 앱이 닫히면 사라져요. 비밀번호 칸은 남기지 않아요. "
+            + "복사해서 보내 주면 어느 키를 누르려다 무엇이 들어갔는지 볼 수 있어요."), 8);
         add(ui.footer("넓은 화면에서는 자음은 왼손, 모음은 오른손 쪽으로 나눠 엄지로 쳐요. 키 사이 틈을 눌러도 가장 가까운 키가 들어가고, "
             + "ㄱ처럼 자음만 쳤을 때 자음·모음 경계를 누르면 모음으로 읽어요. 지우지 않은 글자마다 손가락이 키 가운데에서 얼마나 비켜 누르는지 배워 맞춰요. "
             + "쓴 글은 어디에도 보내지 않고, 손버릇 숫자만 이 폰에 남아요."), 16);
+    }
+    private static String traceLine() {
+        int n = KeyboardSettings.TRACE.size();
+        long left = KeyboardSettings.traceLeftMs();
+        return (n == 0 ? "기록 없음" : n + "줄") + (left > 0 ? " · " + Math.max(1, Math.round(left / 60_000.0)) + "분 남음" : " · 꺼짐");
+    }
+    /**
+     * 들퍼레 자판의 왼쪽·오른쪽 여백(준: "여백 크기는 임의로 조정가능하게"): 0~120dp 슬라이더, 바로 저장, 다음 입력창부터(써 보기 칸은
+     * 칸을 다시 누르면). 지금 배치(넓은 화면은 나눔)의 값을 보여 주고, 두 여백은 합쳐 화면 폭의 30%까지만 쓴다.
+     */
+    private LinearLayout padRow(boolean left) {
+        int width = getResources().getDisplayMetrics().widthPixels;
+        float d = getResources().getDisplayMetrics().density;
+        dev.jun.gyeot.core.KeyLayout.Mode mode = KeyboardSettings.mode(this, width, d);
+        int now = KeyboardSettings.padShown(this, left, mode);
+        LinearLayout row = ui.listRow(0, 0, left ? "왼쪽 여백" : "오른쪽 여백", now + "dp" + (KeyboardSettings.padDp(this, left) < 0 ? " · 기본" : ""), null, null);
+        android.widget.SeekBar bar = new android.widget.SeekBar(this);
+        bar.setMax(KeyboardSettings.PAD_MOST);
+        bar.setProgress(now);
+        bar.setContentDescription(left ? "왼쪽 여백" : "오른쪽 여백");
+        bar.setOnSeekBarChangeListener(new android.widget.SeekBar.OnSeekBarChangeListener() {
+            @Override public void onProgressChanged(android.widget.SeekBar seek, int value, boolean byUser) {
+                if (!byUser) return;
+                KeyboardSettings.setPadDp(MainActivity.this, left, value);
+                TextView sub = subtitleOf(row);
+                if (sub != null) sub.setText(value + "dp");
+            }
+            @Override public void onStartTrackingTouch(android.widget.SeekBar seek) { }
+            @Override public void onStopTrackingTouch(android.widget.SeekBar seek) { }
+        });
+        LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(Math.round(170 * d), -2);
+        row.addView(bar, p);
+        return row;
+    }
+    /**
+     * 나눔 자판의 가운데 간격(준: "나눔 자판 중앙 간격을 좀 더 좁게 해줘", "중앙간격 조절할 수 있게 해줘"): 0~400dp 슬라이더, 바로 저장.
+     * 간격을 줄이면 키 높이는 그대로 키 폭이 넓어진다. 줄을 누르면 자동(키 크기대로)으로 돌아간다. 나눔 배치(펼친 폴드)에서만 쓴다.
+     */
+    private LinearLayout gapRow() {
+        float d = getResources().getDisplayMetrics().density;
+        int width = getResources().getDisplayMetrics().widthPixels;
+        int set = KeyboardSettings.gapDp(this);
+        dev.jun.gyeot.core.KeyLayout.Mode split = dev.jun.gyeot.core.KeyLayout.Mode.SPLIT;
+        float u = dev.jun.gyeot.core.KeyLayout.unit(split, width, d, KeyboardSettings.scale(this));
+        int auto = Math.max(0, Math.round(dev.jun.gyeot.core.KeyLayout.splitGap(width, u,
+            KeyboardSettings.padShown(this, true, split) * d, KeyboardSettings.padShown(this, false, split) * d) / d));
+        android.widget.SeekBar bar = new android.widget.SeekBar(this);
+        LinearLayout[] row = new LinearLayout[1];
+        row[0] = ui.listRow(0, 0, "나눔 가운데 간격", (set < 0 ? "자동" : set + "dp · 누르면 자동") + " · 펼쳤을 때", null, () -> {
+            KeyboardSettings.setGapDp(this, -1);
+            TextView sub = subtitleOf(row[0]); if (sub != null) sub.setText("자동 · 펼쳤을 때");
+            bar.setProgress(Math.min(KeyboardSettings.GAP_MOST, auto));
+        });
+        bar.setMax(KeyboardSettings.GAP_MOST);
+        bar.setProgress(set < 0 ? Math.min(KeyboardSettings.GAP_MOST, auto) : set);
+        bar.setContentDescription("나눔 가운데 간격");
+        bar.setOnSeekBarChangeListener(new android.widget.SeekBar.OnSeekBarChangeListener() {
+            @Override public void onProgressChanged(android.widget.SeekBar seek, int value, boolean byUser) {
+                if (!byUser) return;
+                KeyboardSettings.setGapDp(MainActivity.this, value);
+                TextView sub = subtitleOf(row[0]); if (sub != null) sub.setText(value + "dp · 누르면 자동");
+            }
+            @Override public void onStartTrackingTouch(android.widget.SeekBar seek) { }
+            @Override public void onStopTrackingTouch(android.widget.SeekBar seek) { }
+        });
+        row[0].addView(bar, new LinearLayout.LayoutParams(Math.round(170 * d), -2));
+        return row[0];
+    }
+    /** listRow의 아래 줄. */
+    private static TextView subtitleOf(LinearLayout row) {
+        for (int i = 0; i < row.getChildCount(); i++)
+            if (row.getChildAt(i) instanceof LinearLayout words && words.getChildCount() > 1 && words.getChildAt(1) instanceof TextView t) return t;
+        return null;
     }
     private void pagePersona() {
         LinearLayout persona = ui.card();

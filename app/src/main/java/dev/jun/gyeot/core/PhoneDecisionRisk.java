@@ -201,6 +201,8 @@ public final class PhoneDecisionRisk {
         if (forbiddenTarget(target)) return false;
         JSONArray parts = target.optJSONArray("parts");
         if (parts == null || parts.length() == 0) parts = new JSONArray().put(label);
+        // YouTube's own 댓글 button opens the comment section to read; pressing it writes nothing (준, 2026-12-11).
+        if (youtubeCommentsOpener(target, parts, app)) return true;
         boolean record = target.optBoolean("list_item") && record(parts);
         if (!record && AutomationGate.moneyText(label)) return false;
         // A tab switches sections; its section name (선물하기, 충전 …) is no action, any other action word in its label is.
@@ -211,6 +213,21 @@ public final class PhoneDecisionRisk {
             // An order or payment record's status chip and amount are its text: opening the record reads it.
             if (record && (AutomationGate.statusText(part) || AutomationGate.amountText(part))) continue;
             if (AutomationGate.moneyText(part) || rowAction(part)) return false;
+        }
+        return true;
+    }
+    /**
+     * The button that opens YouTube's comment section, in YouTube's own app: its first text is 댓글 or Comments with at most a
+     * count and 보기 ("댓글 1.2천개", "View 12 comments"), and the rest is a count or the top comment's preview, never a control
+     * of its own (답글, 좋아요 …) or a price. "댓글 추가…" (the box to write one) and "댓글 등록" are not it.
+     */
+    static boolean youtubeCommentsOpener(JSONObject target, JSONArray parts, String app) {
+        if (target == null || parts == null || parts.length() == 0 || !YouTubeComments.youtubeApp(app) || target.optBoolean("editable")) return false;
+        if (!YouTubeComments.openerLabel(parts.optString(0))) return false;
+        for (int i = 1; i < parts.length(); i++) {
+            String part = parts.optString(i);
+            if (YouTubeComments.openerLabel(part)) continue;
+            if (AutomationGate.moneyText(part) || rowAction(part) || AutomationGate.actionLike(part) && YouTubeComments.writes(part)) return false;
         }
         return true;
     }

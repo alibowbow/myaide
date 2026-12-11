@@ -398,8 +398,11 @@ public final class VoiceControl {
         // "…보내" may have picked it) waits for a yes as a call or a phone job does. Any other tap is never asked (dropped).
         // Only a button that is the send, call or pay itself (its whole label is short): a chat room's row with "새로운 메시지 2개" in
         // it, or the box "메시지 입력", is a plain tap (2026-12-08 21:52:05: "‘응사마, 오동혁, 3명, 새로운 메시지…’ 누를까요?").
-        if ("tap".equals(tool)) return reachingButton(act.optString("label"));
-        if ("phone_job".equals(tool) && REACHES.matcher(act.optString("request") + " " + act.optString("app")).find()) return true;
+        // YouTube's own 댓글 button (its comment section, "댓글 1.2천개") only opens the comments: pressed without asking (준,
+        // 2026-12-11: "폰조작에서 유튜브 댓글 열때 열까요?라고 물어보는거 없애줘"). Any other app's 댓글 button is asked as before.
+        if ("tap".equals(tool)) return reachingButton(act.optString("label"))
+            && !(YouTubeComments.youtubeApp(act.optString("app")) && YouTubeComments.openerLabel(act.optString("label")));
+        if ("phone_job".equals(tool) && reaches(act.optString("request") + " " + act.optString("app"))) return true;
         return playing && (CONTACT.contains(tool) || "phone_job".equals(tool) || "macro".equals(tool));
     }
     /**
@@ -437,8 +440,13 @@ public final class VoiceControl {
     static boolean plainJob(JSONObject act, String words) {
         if (act == null || !"phone_job".equals(act.optString("tool"))) return false;
         String all = act.optString("request") + " " + act.optString("app") + " " + (words == null ? "" : words);
-        return !act.optString("request").isBlank() && !REACHES.matcher(all).find() && !UNDOES.matcher(all).find();
+        return !act.optString("request").isBlank() && !reaches(all) && !UNDOES.matcher(all).find();
     }
+    /**
+     * Whether words send, post, call, text, pay or order (REACHES). Opening or reading YouTube's comments ("유튜브 댓글 열어 줘",
+     * "쇼츠 댓글 보여 줘") reaches no one: its 댓글 is not counted (YouTubeComments.withoutOpening); writing one still is.
+     */
+    static boolean reaches(String words) { return REACHES.matcher(YouTubeComments.withoutOpening(words)).find(); }
     /** A button whose label is the send, call or pay itself: short, saying it, not a box to type in or to search. */
     public static boolean reachingButton(String label) {
         String f = flat(label);

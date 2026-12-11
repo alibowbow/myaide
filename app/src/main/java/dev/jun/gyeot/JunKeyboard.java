@@ -1,6 +1,10 @@
 package dev.jun.gyeot;
 
+import android.content.ClipData;
+import android.content.ClipDescription;
+import android.content.ClipboardManager;
 import android.content.Intent;
+import android.os.Build;
 import android.inputmethodservice.InputMethodService;
 import android.text.InputType;
 import android.view.KeyEvent;
@@ -9,8 +13,11 @@ import android.view.inputmethod.EditorInfo;
 import android.view.inputmethod.InputConnection;
 import android.view.inputmethod.InputMethodManager;
 
+import dev.jun.gyeot.core.ClipHistory;
 import dev.jun.gyeot.core.Hangul;
+import dev.jun.gyeot.core.ImeCursor;
 import dev.jun.gyeot.core.KeyLayout;
+import dev.jun.gyeot.core.TextFix;
 
 /**
  * 들퍼레 자판(입력기). 한글은 두벌식 조합(core/Hangul)으로 조합 중 글자를 밑줄로 보여 주고, 키 고르기는 KeyboardView가 한다.
@@ -19,11 +26,131 @@ import dev.jun.gyeot.core.KeyLayout;
  */
 public final class JunKeyboard extends InputMethodService implements KeyboardView.Keys {
     private final Hangul hangul = new Hangul();
+    /** 자판이 보낸 커서 자리: 늦게 온 커서 알림이 조합을 끊지 않게. */
+    private final ImeCursor cursor = new ImeCursor();
     private KeyboardView view;
     private KeyLayout.Sheet sheet = KeyLayout.Sheet.HANGUL, letters = KeyLayout.Sheet.HANGUL;
     private boolean shiftLocked, multiLine;
     private long lastShift;
     private int enterAction = EditorInfo.IME_ACTION_NONE;
+    /** 재귀개선용 숫자 기록(쓴 글은 남기지 않는다): 이 입력창에서 누른 키, 지운 수, 조합이 끊긴 수. 비밀번호 칸은 세지 않는다. */
+    private int typedKeys, deletes, breaks;
+    private boolean secret;
+    /** 입력창이 마지막으로 알려 준 고른 자리(모르면 -1). */
+    private int selStart = -1, selEnd = -1;
+    private String app = "";
+
+    /** 복사한 글(글만). 설정의 '클립보드 남기는 시간'만큼 백업에 안 들어가는 폴더의 파일에도(저장 안 함이면 메모리에만). */
+    static final ClipHistory CLIPS = new ClipHistory();
+    /** 클립 파일 읽고 쓰기는 이 한 줄에서만(메인 스레드 밖). */
+    private static final java.util.concurrent.ExecutorService CLIP_DISK = java.util.concurrent.Executors.newSingleThreadExecutor(r -> { Thread t = new Thread(r, "keyboard-clips"); t.setDaemon(true); return t; });
+    private static volatile boolean clipsLoaded;
+    private final android.os.Handler main = new android.os.Handler(android.os.Looper.getMainLooper());
+    private final Runnable saveClips = this::saveClips;
+    static java.io.File clipFile(android.content.Context c) { return new java.io.File(c.getNoBackupFilesDir(), "keyboard-clips.txt"); }
+    private ClipboardManager clipboard;
+    private final ClipboardManager.OnPrimaryClipChangedListener copied = () -> { try { takeClip(); } catch (RuntimeException e) { KeyboardView.survived(this, "클립보드", e); } };
+
+    @Override public void onCreate() {
+        super.onCreate();
+        clipboard = getSystemService(ClipboardManager.class);
+        if (clipboard != null) clipboard.addPrimaryClipChangedListener(copied);
+        loadClips();
+    }
+
+    @Override public void onDestroy() {
+        if (clipboard != null) clipboard.removePrimaryClipChangedListener(copied);
+        main.removeCallbacks(saveClips); if (clipsLoaded) saveClips();
+        super.onDestroy();
+    }
+
+    /** 지금 클립보드의 글을 기록에 더한다(안드로이드 13의 민감한 클립은 빼고). */
+    private void takeClip() {
+        try {
+            clipWhy = null;
+            if (clipboard == null) { clipWhy = "이 폰은 클립보드를 주지 않아요"; return; }
+            if (!clipboard.hasPrimaryClip()) return;
+            ClipData clip = clipboard.getPrimaryClip();
+            if (clip == null || clip.getItemCount() == 0) return;
+            ClipDescription about = clip.getDescription();
+            boolean sensitive = about != null && about.getExtras() != null && about.getExtras().getBoolean(
+                Build.VERSION.SDK_INT >= 33 ? ClipDescription.EXTRA_IS_SENSITIVE : "android.content.extra.IS_SENSITIVE");
+            // 글만 읽는다: coerceToText는 사진·파일(URI)이면 그 내용을 이 자리(메인 스레드)에서 통째로 열어 읽어서, 폰 어디서든
+            // 사진을 복사하면 자판 프로세스가 멈췄다(폰 조작·가장자리 막대가 같은 프로세스라 함께 끊김: 준, 2026-12-11 "앱이 불안정해졌어").
+            ClipData.Item item = clip.getItemAt(0);
+            CharSequence text = item.getText();
+            if (text == null && item.getHtmlText() != null) text = android.text.Html.fromHtml(item.getHtmlText(), android.text.Html.FROM_HTML_MODE_COMPACT).toString();
+            if (CLIPS.add(text == null ? null : text.toString(), sensitive)) { clipsMoved(); if (view != null && !reading) view.clipsChanged(); }
+        } catch (RuntimeException notAllowed) {
+            // 앞에 있지 않을 때 읽기가 막힌 폰: 까닭은 판에 보이고 폰 기록에 한 번(글은 남기지 않음).
+            clipWhy = "폰이 자판의 클립보드 읽기를 막았어요";
+            if (!clipBlockedLogged) { clipBlockedLogged = true; log("클립보드 읽기 막힘 · " + notAllowed.getClass().getSimpleName()); }
+        }
+    }
+    private String clipWhy;
+    private boolean clipBlockedLogged;
+
+    @Override public String clipWhy() { return clipWhy; }
+
+    @Override public void pasteSystem() {
+        InputConnection ic = getCurrentInputConnection();
+        if (ic == null) return;
+        finishComposing();
+        cursor.forget();
+        ic.performContextMenuAction(android.R.id.paste);
+    }
+
+    /** 판이 읽는 목록: 판을 다시 그리라고 알리지 않는다(알림이 다시 이것을 불러 끝없이 돌았다: 준, 2026-12-11 "클립보드 버튼 누를때마다 다운"). */
+    @Override public java.util.List<String> clips() { reading = true; try { takeClip(); } finally { reading = false; } return CLIPS.all(); }
+    private boolean reading;
+
+    @Override public void paste(String text) {
+        InputConnection ic = getCurrentInputConnection();
+        if (ic == null || text == null) return;
+        finishComposing();
+        commit(ic, text);
+    }
+
+    @Override public void forgetClip(String text) { if (text == null) CLIPS.clear(); else CLIPS.remove(text); clipsMoved(); }
+    @Override public boolean clipPinned(String text) { return CLIPS.pinned(text); }
+    @Override public void pinClip(String text, boolean on) { if (CLIPS.pin(text, on)) clipsMoved(); }
+
+    /**
+     * 남긴 글을 파일에서 한 번 읽는다(메인 스레드 밖, 프로세스마다 한 번): 앱이 닫히거나 업데이트돼도 클립이 남게(준: "기존 삼성키보드에서
+     * 쓰던걸 가져와" → "그러면 자체적으로 구현해"). 다 읽은 뒤 지금 클립보드의 글을 더한다.
+     */
+    private void loadClips() {
+        CLIPS.keepMs = KeyboardSettings.clipKeep(this);
+        if (clipsLoaded) { takeClip(); return; }
+        android.content.Context app = getApplicationContext();
+        CLIP_DISK.execute(() -> {
+            try {
+                java.io.File file = clipFile(app);
+                if (CLIPS.keepMs > 0 && file.isFile() && file.length() < 4_000_000)
+                    CLIPS.load(new String(java.nio.file.Files.readAllBytes(file.toPath()), java.nio.charset.StandardCharsets.UTF_8), System.currentTimeMillis());
+                else if (CLIPS.keepMs <= 0) file.delete();
+            } catch (java.io.IOException | RuntimeException unreadable) { /* 처음부터 */ }
+            clipsLoaded = true;
+            main.post(() -> { try { takeClip(); if (view != null) view.clipsChanged(); } catch (RuntimeException e) { KeyboardView.survived(this, "클립보드", e); } });
+        });
+    }
+    /** 클립이 바뀜: 1초 뒤 한 번 파일에(여러 번 바뀌어도 한 번). */
+    private void clipsMoved() { main.removeCallbacks(saveClips); main.postDelayed(saveClips, 1000); }
+    private void saveClips() {
+        if (!clipsLoaded) { clipsMoved(); return; }
+        long keep = CLIPS.keepMs;
+        String text = keep > 0 ? CLIPS.save() : null;
+        android.content.Context app = getApplicationContext();
+        CLIP_DISK.execute(() -> {
+            java.io.File file = clipFile(app);
+            try {
+                if (text == null) { file.delete(); return; }
+                java.io.File tmp = new java.io.File(file.getPath() + ".tmp");
+                java.nio.file.Files.write(tmp.toPath(), text.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+                if (!tmp.renameTo(file)) { file.delete(); tmp.renameTo(file); }
+            } catch (java.io.IOException | RuntimeException failed) { /* 다음 저장에 */ }
+        });
+    }
 
     @Override public View onCreateInputView() {
         view = new KeyboardView(this, this);
@@ -33,7 +160,12 @@ public final class JunKeyboard extends InputMethodService implements KeyboardVie
 
     @Override public void onStartInputView(EditorInfo info, boolean restarting) {
         super.onStartInputView(info, restarting);
+        CLIPS.keepMs = KeyboardSettings.clipKeep(this);
         hangul.reset();
+        typedKeys = deletes = breaks = 0;
+        app = info.packageName == null ? "" : info.packageName;
+        cursor.start(info.initialSelStart, info.initialSelEnd);
+        selStart = Math.min(info.initialSelStart, info.initialSelEnd); selEnd = Math.max(info.initialSelStart, info.initialSelEnd);
         shiftLocked = false;
         int cls = info.inputType & InputType.TYPE_MASK_CLASS, variation = info.inputType & InputType.TYPE_MASK_VARIATION;
         multiLine = (info.inputType & InputType.TYPE_TEXT_FLAG_MULTI_LINE) != 0;
@@ -41,18 +173,30 @@ public final class JunKeyboard extends InputMethodService implements KeyboardVie
         boolean latin = cls == InputType.TYPE_CLASS_TEXT && (variation == InputType.TYPE_TEXT_VARIATION_PASSWORD || variation == InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD
                 || variation == InputType.TYPE_TEXT_VARIATION_WEB_PASSWORD || variation == InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS
                 || variation == InputType.TYPE_TEXT_VARIATION_WEB_EMAIL_ADDRESS || variation == InputType.TYPE_TEXT_VARIATION_URI);
+        secret = (cls == InputType.TYPE_CLASS_TEXT && (variation == InputType.TYPE_TEXT_VARIATION_PASSWORD || variation == InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD
+                || variation == InputType.TYPE_TEXT_VARIATION_WEB_PASSWORD)) || (cls == InputType.TYPE_CLASS_NUMBER && (info.inputType & InputType.TYPE_NUMBER_VARIATION_PASSWORD) != 0);
         if (cls == InputType.TYPE_CLASS_NUMBER || cls == InputType.TYPE_CLASS_PHONE || cls == InputType.TYPE_CLASS_DATETIME) sheet = KeyLayout.Sheet.SYMBOLS;
         else if (latin) { letters = KeyLayout.Sheet.ENGLISH; sheet = letters; }
         else sheet = letters == KeyLayout.Sheet.ENGLISH || letters == KeyLayout.Sheet.ENGLISH_SHIFT ? KeyLayout.Sheet.ENGLISH : KeyLayout.Sheet.HANGUL;
         if (sheet != KeyLayout.Sheet.SYMBOLS) letters = sheet;
-        if (view != null) view.reloadSettings();
+        if (view != null) { view.reloadSettings(); view.closePanel(); }
+        if (!restarting) { fixCancel(); undoFrom = null; }
+        if (KeyboardSettings.tracing()) KeyboardSettings.TRACE.add(System.currentTimeMillis(), secret ? "── 비밀번호 칸 · 기록 안 함" : "── 새 입력창 · " + app + " · " + sheet);
         refresh();
     }
 
     @Override public void onUpdateSelection(int oldStart, int oldEnd, int newStart, int newEnd, int candStart, int candEnd) {
         super.onUpdateSelection(oldStart, oldEnd, newStart, newEnd, candStart, candEnd);
-        // 손가락으로 커서를 옮기면 조합을 끝낸다(조합 중 글자 자리에서 벗어났을 때).
-        if (hangul.isComposing() && (candStart < 0 || newStart != candEnd || newEnd != candEnd)) {
+        try { selectionMoved(newStart, newEnd, candStart, candEnd); } catch (RuntimeException e) { KeyboardView.survived(this, "커서", e); }
+    }
+
+    private void selectionMoved(int newStart, int newEnd, int candStart, int candEnd) {
+        selStart = Math.min(newStart, newEnd); selEnd = Math.max(newStart, newEnd);
+        // 손가락으로 커서를 옮기면 조합을 끝낸다. 자판이 보낸 자리의 늦은 알림은 아니다(한국어 → 한ㄱㅜㄱ어가 되던 것).
+        if (cursor.moved(hangul.isComposing(), newStart, newEnd, candStart, candEnd)) {
+            breaks++;
+            if (traceable() && KeyboardSettings.tracing()) KeyboardSettings.TRACE.add(System.currentTimeMillis(), "✂ 조합이 끊김 · 커서 " + newStart + " · 조합 자리 " + candStart + "~" + candEnd);
+            if (breaks <= 3 && !secret) log("조합이 끊김 · 커서 " + newStart + (newEnd != newStart ? "~" + newEnd : "") + " · 조합 자리 " + candStart + "~" + candEnd);
             hangul.reset();
             InputConnection ic = getCurrentInputConnection();
             if (ic != null) ic.finishComposingText();
@@ -61,6 +205,8 @@ public final class JunKeyboard extends InputMethodService implements KeyboardVie
 
     @Override public void onFinishInputView(boolean finishing) {
         finishComposing();
+        if (!secret && typedKeys >= 10) log("키 " + typedKeys + " · 지움 " + deletes + " (" + Math.round(100.0 * deletes / typedKeys) + "%) · 조합 끊김 " + breaks);
+        typedKeys = deletes = breaks = 0;
         if (view != null) view.saveHabit();
         super.onFinishInputView(finishing);
     }
@@ -92,11 +238,17 @@ public final class JunKeyboard extends InputMethodService implements KeyboardVie
             case KeyLayout.ENTER -> { finishComposing(); enter(ic); }
             default -> {
                 if (ic == null) return;
+                typedKeys++;
                 if (Hangul.isJamo(key.code.charAt(0))) {
+                    boolean was = hangul.isComposing();
                     hangul.type(key.code.charAt(0));
-                    String done = hangul.takeCommitted();
+                    String done = hangul.takeCommitted(), now = hangul.composing();
+                    cursor.typed(was, done, now);
+                    ic.beginBatchEdit();
                     if (!done.isEmpty()) ic.commitText(done, 1);
-                    ic.setComposingText(hangul.composing(), 1);
+                    ic.setComposingText(now, 1);
+                    ic.endBatchEdit();
+                    if (traceable() && KeyboardSettings.tracing()) KeyboardSettings.TRACE.add(System.currentTimeMillis(), dev.jun.gyeot.core.KeyTrace.output(done, now));
                 } else { finishComposing(); commit(ic, key.code); }
                 unshift();
             }
@@ -104,31 +256,130 @@ public final class JunKeyboard extends InputMethodService implements KeyboardVie
         refresh();
     }
 
+    @Override public boolean traceable() { return !secret; }
+
     @Override public void delete() {
         InputConnection ic = getCurrentInputConnection();
         if (ic == null) return;
+        deletes++;
+        if (traceable() && KeyboardSettings.tracing()) KeyboardSettings.TRACE.add(System.currentTimeMillis(), "⌫ 지우기" + (hangul.isComposing() ? " (조합 '" + hangul.composing() + "'에서)" : ""));
         if (hangul.backspace()) {
             String text = hangul.composing();
-            if (text.isEmpty()) ic.commitText("", 1); else ic.setComposingText(text, 1);
+            cursor.composingNow(text);
+            if (text.isEmpty()) { ic.commitText("", 1); cursor.finished(); } else ic.setComposingText(text, 1);
         } else {
-            CharSequence selected = ic.getSelectedText(0);
-            if (selected != null && selected.length() > 0) ic.commitText("", 1);
-            else sendDownUpKeyEvents(KeyEvent.KEYCODE_DEL);
+            // 고른 글이 있는지는 onUpdateSelection이 알려 준 자리로 본다: ic.getSelectedText는 입력창 앱에 묻고 답을 기다려(최대 몇 초)
+            // 폰 조작(접근성)과 같이 쓰는 메인 스레드를 길게 누를 때마다 막았다. 지우기 키는 고른 글도 지운다.
+            if (selEnd > selStart && selStart >= 0) { cursor.forget(); ic.commitText("", 1); }
+            else { cursor.deletedOne(); sendDownUpKeyEvents(KeyEvent.KEYCODE_DEL); }
         }
     }
 
-    private void commit(InputConnection ic, String text) { if (ic != null) ic.commitText(text, 1); }
+    /** 폰 기록에 한 줄: 숫자와 앱 이름만(쓴 글은 없음). 설정 → 폰 조작의 최근 기록에서 본다. */
+    private void log(String line) {
+        try { ((GyeotApp) getApplicationContext()).store().phoneLog("들퍼레 자판 · " + line + (app.isEmpty() ? "" : " · " + app)); }
+        catch (RuntimeException noStore) { /* tests */ }
+    }
+
+    // ── AI 문장 교정(✦) ─────────────────────────────────────────────
+    /** 고칠 글과 그 자리(입력창 전체 글에서), 고친 글. 다른 입력창으로 가거나 다시 누르면 앞의 것은 버린다. */
+    private String fixFrom, fixTo; private int fixStart = -1, fixEnd = -1, fixRun;
+    private final java.util.concurrent.atomic.AtomicReference<Runnable> fixCancel = new java.util.concurrent.atomic.AtomicReference<>();
+
+    @Override public boolean aiChat() { return TextFix.aiApp(app); }
+    @Override public String fixKind() { return KeyboardSettings.fixKind(this); }
+    @Override public int fixLevel() { return KeyboardSettings.fixLevel(this); }
+
+    @Override public void fixStart(String kind, int level) {
+        if (view == null) return;
+        KeyboardSettings.setFix(this, kind, level);
+        int run = ++fixRun; fixTo = null; undoFrom = null; stopFix();
+        if (secret) { view.fixShow(KeyboardView.FIX_ERROR, "비밀번호 칸은 읽지 않아요", null); return; }
+        InputConnection ic = getCurrentInputConnection();
+        if (ic == null) { view.fixShow(KeyboardView.FIX_ERROR, "입력창을 찾지 못했어요", null); return; }
+        finishComposing();
+        String text = null; int start = -1, end = -1;
+        android.view.inputmethod.ExtractedText et = null;
+        try { et = ic.getExtractedText(new android.view.inputmethod.ExtractedTextRequest(), 0); } catch (RuntimeException ignored) { }
+        if (et != null && et.text != null) {
+            String all = et.text.toString();
+            int a = Math.max(0, Math.min(all.length(), Math.min(et.selectionStart, et.selectionEnd))), b = Math.max(0, Math.min(all.length(), Math.max(et.selectionStart, et.selectionEnd)));
+            if (a < b) { text = all.substring(a, b); start = et.startOffset + a; end = et.startOffset + b; }
+            else { text = all; start = et.startOffset; end = et.startOffset + all.length(); }
+        } else {
+            CharSequence before = ic.getTextBeforeCursor(TextFix.MOST + 1, 0), after = ic.getTextAfterCursor(TextFix.MOST + 1, 0);
+            String b = before == null ? "" : before.toString(), f = after == null ? "" : after.toString();
+            int at = Math.max(selStart, 0);
+            text = b + f; start = at - b.length(); end = at + f.length();
+            if (start < 0) text = null;
+        }
+        if (text == null || text.isBlank()) { view.fixShow(KeyboardView.FIX_ERROR, "고칠 글이 없어요", null); return; }
+        if (text.length() > TextFix.MOST) { view.fixShow(KeyboardView.FIX_ERROR, TextFix.MOST + "자까지 고쳐요 · 부분을 골라 주세요", null); return; }
+        fixFrom = text; fixStart = start; fixEnd = end;
+        AppStore store;
+        try { store = ((GyeotApp) getApplicationContext()).store(); } catch (RuntimeException e) { view.fixShow(KeyboardView.FIX_ERROR, "AI 연결을 읽지 못했어요", null); return; }
+        if (KeyboardFix.modelName(store) == null) { view.fixShow(KeyboardView.FIX_ERROR, "설정 → 들퍼레 자판에서 교정 AI를 골라 주세요", null); return; }
+        view.fixShow(KeyboardView.FIX_BUSY, null, null);
+        String asked = text;
+        KeyboardFix.ask(store, asked, kind, level, fixCancel,
+            fixed -> {
+                if (run != fixRun || view == null) return;
+                if (!TextFix.changed(asked, fixed)) { view.fixShow(KeyboardView.FIX_SAME, null, null); return; }
+                fixTo = fixed;
+                String why = replace(fixStart, fixEnd, asked, fixed);
+                if (why != null) { view.fixShow(KeyboardView.FIX_ERROR, why, null); return; }
+                undoFrom = fixed; undoTo = asked; undoStart = fixStart; undoEnd = fixStart + fixed.length();
+                view.fixShow(KeyboardView.FIX_DONE, null, null);
+            },
+            why -> { if (run != fixRun || view == null) return; view.fixShow(KeyboardView.FIX_ERROR, why, null); });
+    }
+
+    /** 입력창의 [start, end)가 아직 was이면 to로 바꾼다. 못 하면 까닭. */
+    private String replace(int start, int end, String was, String to) {
+        InputConnection ic = getCurrentInputConnection();
+        if (ic == null) return "입력창이 닫혔어요";
+        android.view.inputmethod.ExtractedText et = null;
+        try { et = ic.getExtractedText(new android.view.inputmethod.ExtractedTextRequest(), 0); } catch (RuntimeException ignored) { }
+        if (et != null && et.text != null) {
+            int a = start - et.startOffset, b = end - et.startOffset;
+            String all = et.text.toString();
+            if (a < 0 || b > all.length() || !all.substring(a, b).equals(was)) return "그사이 글이 바뀌어 고치지 않았어요";
+        }
+        finishComposing();
+        cursor.forget();
+        ic.beginBatchEdit();
+        try { ic.setSelection(start, end); ic.commitText(to, 1); }
+        finally { ic.endBatchEdit(); }
+        return null;
+    }
+
+    private String undoFrom, undoTo; private int undoStart = -1, undoEnd = -1;
+    @Override public void fixUndo() {
+        if (view == null) return;
+        if (undoFrom == null) { view.fixShow(0, null, null); return; }
+        String why = replace(undoStart, undoEnd, undoFrom, undoTo);
+        undoFrom = null;
+        view.fixShow(why == null ? 0 : KeyboardView.FIX_ERROR, why, null);
+    }
+
+
+    @Override public void fixCancel() { ++fixRun; stopFix(); fixTo = null; fixFrom = null; if (view != null) view.fixShow(0, null, null); }
+    private void stopFix() { Runnable stop = fixCancel.getAndSet(null); if (stop != null) try { stop.run(); } catch (RuntimeException ignored) { } }
+
+    private void commit(InputConnection ic, String text) { if (ic != null) { cursor.committed(text); ic.commitText(text, 1); } }
 
     private void finishComposing() {
         if (!hangul.isComposing()) return;
         hangul.finish();
         hangul.takeCommitted();
+        cursor.finished();
         InputConnection ic = getCurrentInputConnection();
         if (ic != null) ic.finishComposingText();
     }
 
     private void enter(InputConnection ic) {
         if (ic == null) return;
+        cursor.forget();
         if (enterAction != EditorInfo.IME_ACTION_NONE && enterAction != EditorInfo.IME_ACTION_UNSPECIFIED && !multiLine) ic.performEditorAction(enterAction);
         else sendDownUpKeyEvents(KeyEvent.KEYCODE_ENTER);
     }

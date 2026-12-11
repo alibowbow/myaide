@@ -905,6 +905,22 @@ final class VoiceControlRegression {
             JSONObject job = new JSONObject().put("tool", "phone_job").put("app", r[0]).put("request", r[1]);
             check(VoiceControl.confirmFirst(job, true, r[1]) && VoiceControl.confirmFirst(job, true, r[1], true) && VoiceControl.confirmFirst(job, false, r[1]), "reaches out: asked: " + r[1]);
         }
+        // 2026-12-11 (준: "폰조작에서 유튜브 댓글 열때 열까요?라고 물어보는거 없애줘"): opening or reading YouTube's comments is not asked;
+        // writing one, and another app's 댓글, are asked as before.
+        for (String[] r : new String[][]{{"유튜브", "댓글 열어 줘"}, {"YouTube", "댓글창 좀 보여 줘"}, {"", "유튜브 댓글 열어줘"}, {"유튜브", "쇼츠 댓글 읽어 줘"}, {"유튜브", "댓글 눌러 줘"}}) {
+            JSONObject job = new JSONObject().put("tool", "phone_job").put("app", r[0]).put("request", r[1]);
+            check(!VoiceControl.confirmFirst(job, false, r[1]) && !VoiceControl.confirmFirst(job, true, r[1]), "YouTube's comments opened: not asked: " + r[0] + " " + r[1]);
+        }
+        for (String[] r : new String[][]{{"유튜브", "이 영상에 댓글 달아 줘"}, {"유튜브", "댓글 열어서 좋아요 눌러 줘"}, {"유튜브", "댓글 보고 답글 써 줘"}, {"인스타그램", "댓글 열어 줘"}, {"유튜브", "댓글 열어서 엄마한테 공유해 줘"}}) {
+            JSONObject job = new JSONObject().put("tool", "phone_job").put("app", r[0]).put("request", r[1]);
+            check(VoiceControl.confirmFirst(job, false, r[1]), "still asked: " + r[0] + " " + r[1]);
+        }
+        String yt = "com.google.android.youtube";
+        for (String label : new String[]{"댓글", "댓글 1,234개", "Comments"}) {
+            check(!VoiceControl.confirmFirst(obj("act", "tap", "tool", "tap", "app", yt, "label", label, "request", "댓글 열어 줘"), false), "YouTube's 댓글 button: not asked: " + label);
+            check(VoiceControl.confirmFirst(obj("act", "tap", "tool", "tap", "app", "com.instagram.android", "label", label, "request", "댓글 열어 줘"), false) == VoiceControl.reachingButton(label), "another app's: as before: " + label);
+        }
+        check(VoiceControl.confirmFirst(obj("act", "tap", "tool", "tap", "app", yt, "label", "댓글 등록", "request", "등록 눌러 줘"), false), "YouTube's 댓글 등록 still asked");
         for (String r : new String[]{"이 사진 지워 줘", "단톡방 나가 줘", "예약 취소해 줘", "이 번호 차단해 줘", "토스로 만 원 송금해 줘"})
             check(VoiceControl.confirmFirst(new JSONObject().put("tool", "phone_job").put("request", r), true, r), "undoes: asked on music: " + r);
         // A job whose request is plain but whose words send: the words count too.

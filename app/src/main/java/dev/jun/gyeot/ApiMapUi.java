@@ -211,6 +211,7 @@ final class ApiMapUi {
         out.add(scoped("work", "새 작업창", ScopedModels.DRAFT, "팀 설정의 자동 전환 (한도일 때)"));
         out.add(scoped("browser", "AI 브라우저의 AI", BrowserModels.KEY, "NIM → GPT → Grok → Antigravity (한도일 때, 무료·구독만)"));
         out.add(scoped("kakao", "톡 작업대 AI", "kakaoDeskModels", ""));
+        out.add(scoped("keyboard", "자판 AI 교정", "keyboardFixModels", ""));
         out.add(scoped("mytube", "마이튜브 AI", "mytubeModels", ""));
         out.add(scoped("videoChat", "영상 대화 AI", "videoChatModels", ""));
         out.add(scoped("board", "판서 AI", "boardModels", ""));
@@ -376,6 +377,7 @@ final class ApiMapUi {
             case "work" -> popover(anchor, () -> new ScopedModels(store, ""));
             case "browser" -> popover(anchor, () -> ScopedModels.browser(store));
             case "kakao" -> popover(anchor, () -> ScopedModels.kakao(store));
+            case "keyboard" -> popover(anchor, () -> ScopedModels.keyboard(store));
             case "mytube" -> popover(anchor, () -> ScopedModels.mytube(store));
             case "videoChat" -> popover(anchor, () -> ScopedModels.videoChat(store));
             case "board" -> popover(anchor, () -> ScopedModels.board(store));
@@ -478,7 +480,7 @@ final class ApiMapUi {
         menu.show(anchor);
     }
     /** The app's one model menu (ModelPopover) on a screen's own choice, made here when it was never set. */
-    private void popover(View anchor, Supplier<ScopedModels> make) {
+    void popover(View anchor, Supplier<ScopedModels> make) {
         ScopedModels scope;
         try { scope = make.get(); } catch (RuntimeException e) { store.error(e.getMessage()); return; }
         TeamRoster roster = new TeamRoster(store, scope);

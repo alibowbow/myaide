@@ -25,18 +25,34 @@ public final class KeyTouch {
 
     /** 쪽(0 왼쪽·한 덩어리, 1 오른쪽)마다 배운 어긋남(키 폭·높이 비율). 저장·복원은 자판 서비스가 한다. */
     public final float[] dx = new float[2], dy = new float[2];
+    /** 쪽마다 배운 손가락 수(처음 몇십 개는 빨리 배우고 그 뒤로는 {@link #LEARN}만큼). */
+    public final int[] seen = new int[2];
     /** 고침이 일어난 횟수(시험·기록용). */
     public int corrected;
+    /** 마지막 resolve의 단계(터치 기록용): 닿은 키, 손버릇만큼 옮긴 키, 경계 고침이 있었는지. */
+    public KeyLayout.Key lastRaw, lastShifted; public boolean lastBoundary, lastDead;
+    /**
+     * 키 사이 경계 무시(준, 2026-12-11: "버튼의 가장자리는 터치가 안먹히게 해서 오류율을 줄여줘"): 옆 키와 맞닿은 변에서 키 폭(위아래는
+     * 키 높이)의 이만큼 안을 누르면 어느 키인지 모르는 손가락이라 아무것도 넣지 않는다. 0이면 끔. 화면 가장자리 쪽 변은 무시하지 않고,
+     * 자음 다음 모음 경계 고침이 먼저다.
+     */
+    public float dead;
 
     /** 손가락이 닿은 자리의 키. 아무 키도 가깝지 않으면 null. previous는 방금 누른 키(없으면 null). */
     public KeyLayout.Key resolve(List<KeyLayout.Key> keys, float x, float y, Hangul.Expect expect, KeyLayout.Key previous) {
+        lastRaw = lastShifted = null; lastBoundary = lastDead = false;
         if (keys.isEmpty()) return null;
         KeyLayout.Key raw = nearest(keys, x, y);
+        lastRaw = raw;
         if (raw == null) return null;
         float w = raw.right - raw.left, h = raw.bottom - raw.top;
         // 손버릇만큼 옮겨서 다시 읽는다.
         float sx = x - dx[raw.side] * unitWidth(keys), sy = y - dy[raw.side] * h;
         KeyLayout.Key best = nearest(keys, sx, sy);
+        // 손버릇은 글자 키를 기능 키로 옮기지 않고, 모음이 와야 할 자리(자음 하나 조합 중)에서는 숫자 줄로도 옮기지 않는다
+        // (준의 기록 #74: 'ㄹ' 다음 ㅔ 윗부분이 0이 됐다; 띄어쓰기 뒤 '1'을 낮게 누른 #33은 숫자 줄로 가야 했다).
+        if (best != null && raw.row != 0 && !raw.function() && (best.function() || (best.row == 0 && expect == Hangul.Expect.VOWEL))) best = raw;
+        lastShifted = best;
         if (best == null) return null;
         if (expect == Hangul.Expect.VOWEL && isConsonant(best) && (previous == null || !previous.code.equals(best.code))) {
             {
@@ -46,10 +62,26 @@ public final class KeyTouch {
                     float d = distance(k, sx, sy);
                     if (d < otherD) { otherD = d; other = k; }
                 }
-                if (other != null && otherD <= slop) { corrected++; return other; }
+                if (other != null && otherD <= slop) { corrected++; lastBoundary = true; return other; }
             }
         }
+        if (dead > 0 && between(keys, best, sx, sy, dead)) { lastDead = true; return null; }
         return best;
+    }
+
+    /** 키 칸 안에서 옆 키와 맞닿은 변의 띠(폭·높이의 band) 안인가. */
+    static boolean between(List<KeyLayout.Key> keys, KeyLayout.Key k, float x, float y, float band) {
+        if (x < k.left || x > k.right || y < k.top || y > k.bottom) return false;
+        float bw = band * unitWidth(keys), bh = band * (k.bottom - k.top), e = 1f;
+        for (KeyLayout.Key o : keys) {
+            if (o == k) continue;
+            boolean rows = o.top < y && y < o.bottom, cols = o.left < x && x < o.right;
+            if (rows && Math.abs(o.right - k.left) < e && x - k.left < bw) return true;
+            if (rows && Math.abs(o.left - k.right) < e && k.right - x < bw) return true;
+            if (cols && Math.abs(o.bottom - k.top) < e && y - k.top < bh) return true;
+            if (cols && Math.abs(o.top - k.bottom) < e && k.bottom - y < bh) return true;
+        }
+        return false;
     }
 
     /** 확실히 한 키 안(가운데 60%)을 누른 손가락으로 손버릇을 배운다. 지우기 바로 앞의 손가락은 배우지 않는다(자판이 부르지 않음). */
@@ -57,10 +89,17 @@ public final class KeyTouch {
         if (key == null || key.function()) return;
         float u = unitWidth(keys), h = key.bottom - key.top;
         float ox = (x - key.centerX()) / u, oy = (y - key.centerY()) / h;
-        if (Math.abs(ox) > 0.3f || Math.abs(oy) > 0.3f) return;
-        dx[key.side] = clamp(dx[key.side] + (ox - dx[key.side]) * LEARN, 0.25f);
-        dy[key.side] = clamp(dy[key.side] + (oy - dy[key.side]) * LEARN, 0.3f);
+        // 이미 배운 어긋남에서 본다: 가운데에서만 보면 키 높이의 30%보다 아래를 늘 누르는 손은 하나도 배우지 못했다.
+        int s = key.side;
+        if (Math.abs(ox - dx[s]) > 0.45f || Math.abs(oy - dy[s]) > 0.45f || Math.abs(ox) > 0.5f || Math.abs(oy) > 0.55f) return;
+        float rate = rate(seen[s]);
+        dx[s] = clamp(dx[s] + (ox - dx[s]) * rate, 0.25f);
+        dy[s] = clamp(dy[s] + (oy - dy[s]) * rate, 0.3f);
+        if (seen[s] < Integer.MAX_VALUE) seen[s]++;
     }
+
+    /** n번째 손가락의 몫: 처음엔 평균(1/(n+8))처럼 빨리, 그 뒤 {@link #LEARN}. */
+    public static float rate(int n) { return Math.max(LEARN, 1f / (n + 8)); }
 
     private static float clamp(float v, float limit) { return Math.max(-limit, Math.min(limit, v)); }
 
@@ -68,7 +107,7 @@ public final class KeyTouch {
     static boolean isConsonant(KeyLayout.Key k) { return k.code.length() == 1 && Hangul.isConsonant(k.code.charAt(0)); }
 
     /** 글자 키 하나의 폭(가장 좁은 글자 키). */
-    static float unitWidth(List<KeyLayout.Key> keys) {
+    public static float unitWidth(List<KeyLayout.Key> keys) {
         float u = Float.MAX_VALUE;
         for (KeyLayout.Key k : keys) if (k.row == 1) u = Math.min(u, (float) ((k.right - k.left) / k.unitW));
         return u == Float.MAX_VALUE ? 1 : u;

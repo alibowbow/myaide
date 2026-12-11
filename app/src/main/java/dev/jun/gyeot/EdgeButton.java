@@ -39,7 +39,9 @@ final class EdgeButton implements AutoCloseable {
      * Warm Glass: a terracotta handle (about 3:1 on white and on black screens, steadier than the old violet's 2.6 to 4.1),
      * a warm dark menu, coral for the main choice (6:1 or more on the menu) and the dark-mode error red for 버튼 끄기.
      */
-    private static final int HANDLE = 0xccc4643f, MENU = 0xf2262522, MENU_TEXT = 0xfff2f0ea, ACCENT = 0xffeb9b7d, OFF = 0xffff7062;
+    /** 바의 창 높이(dp): 그려진 바는 그 안의 76dp(준, 2026-12-11: "위아래 길이 약간 더 키우기": 전에는 76·60dp). */
+    static final int HEIGHT_DP = 92;
+    private static final int HANDLE = 0xd93a3633, MENU = 0xf2262522, MENU_TEXT = 0xfff2f0ea, ACCENT = 0xffeb9b7d, OFF = 0xffff7062;
     private final Context context;
     private final AppStore store;
     private final WindowManager manager;
@@ -66,7 +68,7 @@ final class EdgeButton implements AutoCloseable {
         density = context.getResources().getDisplayMetrics().density;
         // A generous touch strip around a slim pill; a short swipe inward is enough to call.
         // A short handle (60dp drawn in a 76dp strip); a pull of 36dp calls, and the strip widens while it is pulled.
-        width = dp(28); height = dp(76); slop = ViewConfiguration.get(context).getScaledTouchSlop(); swipe = dp(PULL);
+        width = dp(28); height = dp(HEIGHT_DP); slop = ViewConfiguration.get(context).getScaledTouchSlop(); swipe = dp(PULL);
         params = new WindowManager.LayoutParams(width, height, WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE | WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL | WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN, PixelFormat.TRANSLUCENT);
         view = new EdgeHandleView(context, HANDLE);

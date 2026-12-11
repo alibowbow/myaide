@@ -25,6 +25,8 @@
     <!-- 화면 녹화: the screen capture runs in a foreground service while it records (Android 14 asks for this type). -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PROJECTION" />
     <uses-permission android:name="android.permission.WAKE_LOCK" />
+    <!-- 들퍼레 자판의 키 진동(폰의 터치 진동 설정이 꺼져도 울리게: 준, 2026-12-11 "키보드에서 진동이 안 나와"). 일반 권한. -->
+    <uses-permission android:name="android.permission.VIBRATE" />
     <!-- 예약 작업 on time. The user grants it in Android settings (알람 및 리마인더); without it runs come late or by a tap. -->
     <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" />
     <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
@@ -178,6 +180,7 @@
              folded it stays (the camera opens again for the new screen). -->
         <activity android:name=".SilentCameraActivity" android:exported="false" android:theme="@style/AppTheme" android:taskAffinity="dev.jun.gyeot.silentcamera"
             android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden" />
+        <activity android:name=".LiveAvatarActivity" android:exported="false" android:windowSoftInputMode="adjustResize" />
         <activity android:name=".BuddyGuideActivity" android:exported="false" android:windowSoftInputMode="adjustResize" android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden" />
         <activity android:name=".BoardActivity" android:exported="false" android:windowSoftInputMode="adjustResize" />
         <!-- finishOnTaskLaunch: kept behind the home screen for the left page's quick return, closed when the app is opened from its icon. -->
