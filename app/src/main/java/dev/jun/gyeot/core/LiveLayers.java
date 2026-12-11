@@ -168,6 +168,27 @@ public final class LiveLayers {
         float k = (float) base.w / sw;
         return new Fit(bs, bx * k, by * k, best);
     }
+    /**
+     * Where to compare a layer picture (one part alone on a key color) with the whole character when registering it: where the
+     * character shows that part's own color (its visible bit, which the layer must cover) and the background just outside the
+     * layer (where it must not be). Most of a back hair layer is hidden in the character behind the face, and compared there
+     * the fit drifts to put its dark over what is light (third round).
+     */
+    public static float[] layerWeight(Img base, Img pic, float[] alpha, float[] character) {
+        Img p = resize(pic, base.w, base.h);
+        float[] a = alpha.length == base.px.length ? alpha : resize(alpha, pic.w, pic.h, base.w, base.h);
+        long r = 0, g = 0, b = 0, n = 0;
+        for (int i = 0; i < a.length; i += 3) if (a[i] > 0.9f) { int c = p.px[i]; r += (c >> 16) & 255; g += (c >> 8) & 255; b += c & 255; n++; }
+        if (n < 50) return a;
+        int own = 0xFF000000 | (int) (r / n) << 16 | (int) (g / n) << 8 | (int) (b / n);
+        float[] near = grow(a, base.w, base.h, 6), in = grow(a, base.w, base.h, 2), w = new float[a.length]; int seen = 0;
+        for (int i = 0; i < w.length; i++) {
+            boolean shows = character[i] > 0.5f && in[i] > 0.5f && dist(base.px[i], own) / 1.7320508 < 22;
+            boolean outside = character[i] < 0.3f && near[i] > 0.5f;
+            if (shows || outside) { w[i] = 1; if (shows) seen++; }
+        }
+        return seen < a.length * 0.002 ? a : w;
+    }
     /** The picture moved onto base's grid by fit (its own size first resized to base's). */
     public static Img place(Img picture, Fit fit, int w, int h) {
         Img pic = resize(picture, w, h);

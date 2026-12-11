@@ -23,7 +23,7 @@ public final class LiveAvatarPlan {
 
     public static final List<Step> STEPS = List.of(
         new Step("bald", "머리카락 지우기", Kind.VARIANT, "the character has no hair at all: remove every hair (the bangs, the side locks, the hair on top and the back hair) and draw the bare scalp, the forehead, the ears and the sides of the face and neck in the same skin color and shading, as they would look under the hair. Keep the eyebrows, the eyes, the nose, the mouth, the body and the clothes exactly as they are", 0.03, 0.6, false),
-        new Step("faceless", "이목구비 지우기", Kind.VARIANT, "the face has no eyebrows, no eyes and no mouth: paint plain smooth skin, in the face's own skin color and shading, where the eyebrows, the eyes with their lashes and the mouth were. Keep the nose, the face's outline, the hair, the body and the clothes exactly as they are", 0.002, 0.09, false),
+        new Step("faceless", "이목구비 지우기", Kind.VARIANT, "the face has no eyebrows, no eyes, no nose and no mouth: paint plain smooth skin, in the face's own skin color and shading, where the eyebrows, the eyes with their lashes, the nose and the mouth were. Keep the face's outline, the hair, the body and the clothes exactly as they are", 0.002, 0.09, false),
         new Step("hair_front", "앞머리", Kind.LAYER, "ONLY the hair that lies in front of the face and the body: the bangs, the side locks and the hair on top of the head, exactly where they are. Remove the face, the back hair behind the head and the body", 0.0, 0.55, true),
         new Step("hair_back", "뒷머리", Kind.LAYER, "ONLY the hair that lies behind the head and body (the back of the hair, long hair falling behind the shoulders), and continue it naturally where the head and the front hair covered it so it is one complete piece. Remove the face, the bangs and front hair, the body and the clothes", 0.0, 0.6, true),
         new Step("blank_eyes", "빈 눈", Kind.VARIANT, "the eyes are empty: the whites of the eyes fill the whole eye openings, with no iris and no pupil. Keep the eyelids, the eyelashes and their shapes exactly", 0.0004, 0.03, true),
@@ -35,7 +35,14 @@ public final class LiveAvatarPlan {
         new Step("mouth_e", "입 ‘에’", Kind.VARIANT, "the mouth is half open and wide, as when saying “eh”", 0.0002, 0.03, true),
         new Step("mouth_o", "입 ‘오’", Kind.VARIANT, "the mouth is open in a round O, as when saying “oh”", 0.0002, 0.03, true),
         new Step("mouth_smile", "미소 입", Kind.VARIANT, "the mouth is a happy open smile showing a little of the inside", 0.0002, 0.03, true),
-        new Step("mouth_frown", "시무룩 입", Kind.VARIANT, "the mouth is a small sad frown curving down", 0.0002, 0.03, true));
+        new Step("mouth_frown", "시무룩 입", Kind.VARIANT, "the mouth is a small sad frown curving down", 0.0002, 0.03, true),
+        // third round (준: "이거 능가할 정도의 퀄로 고도화"): more pictures, each with one thing taken away or added, for more parts
+        // that move on their own (LiveCut)
+        new Step("no_shine", "눈 하이라이트 지우기", Kind.VARIANT, "the eyes have no highlights: remove every white or bright catchlight and sparkle from the irises and paint the iris's own color there, so each iris is plain. The eyelids, the lashes and the shape of the irises stay exactly", 0.00005, 0.01, true),
+        new Step("blush", "볼 홍조", Kind.VARIANT, "the cheeks are blushing: a soft pink flush across both cheeks under the eyes, in the picture's own style, with a few fine blush lines if the style uses them", 0.0005, 0.05, true),
+        new Step("no_ears", "귀 지우기", Kind.VARIANT, "the character has no ears: remove both ears and paint what is behind them (the hair, the neck or the background) there, as it would look. Nothing else changes", 0.0002, 0.03, true),
+        new Step("no_arms", "팔 지우기", Kind.VARIANT, "the character has no arms: remove both arms with their sleeves and hands, and paint the sides of the body and the clothes under them, whole and continuous, and the background beside them. The shoulders, the torso, the head and the hair stay exactly", 0.004, 0.3, true),
+        new Step("no_accessories", "장신구 지우기", Kind.VARIANT, "the character wears no accessories: remove every ornament that is not the hair, the face or the main clothes (hair clips, hair ribbons, bows, ties, badges, pendants, straps, earrings, cat ears, hats) and paint what is under each one. Everything else stays exactly", 0.0003, 0.12, true));
 
     public static Step step(String key) { for (Step s : STEPS) if (s.key().equals(key)) return s; return null; }
 

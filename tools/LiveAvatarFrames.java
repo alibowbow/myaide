@@ -72,6 +72,15 @@ public final class LiveAvatarFrames {
             move.put(g + " " + LiveMotion.GESTURES.get(g), render(rig, mg.pose(tt), tt, made));
         }
         grid(move, 4, new File(out, "motion.png"));
+        // the hair swinging, strand by strand: a shake of the head and a hop, frame by frame, and the settle after
+        Map<String, BufferedImage> swing = new LinkedHashMap<>();
+        for (String g : new String[]{"shake", "hop"}) {
+            LiveMotion mg = new LiveMotion(new Random(6)); mg.pose(0); double tt;
+            for (tt = 16; tt < 400; tt += 16) rig.frame(mg.pose(tt), tt);
+            mg.play(g, tt); double start = tt, end = tt + LiveMotion.length(g) + 500; int k = 0;
+            for (; tt < end; tt += 16) { LiveMotion.Pose p = mg.pose(tt); if (k++ % 8 == 0 && swing.size() < (g.equals("shake") ? 8 : 16)) swing.put(String.format("%s %.2fs", g, (tt - start) / 1000), render(rig, p, tt, made)); else rig.frame(p, tt); }
+        }
+        grid(swing, 4, new File(out, "swing.png"));
         // gaze: the eyes follow a finger left and right, up and down
         Map<String, BufferedImage> gaze = new LinkedHashMap<>();
         float[][] spots = {{-1, 0}, {1, 0}, {0, -1}, {0, 1}};
@@ -102,6 +111,11 @@ public final class LiveAvatarFrames {
         Look closed = new Look(); closed.eyes = "closed"; pics.put("eyes_closed", gen(closed, rnd));
         Look smile = new Look(); smile.eyes = "smile"; pics.put("eyes_smile", gen(smile, rnd));
         for (String s : new String[]{"a", "i", "u", "e", "o", "smile", "frown"}) { Look l = new Look(); l.mouth = s; pics.put("mouth_" + s, gen(l, rnd)); }
+        Look noShine = new Look(); noShine.shine = false; pics.put("no_shine", gen(noShine, rnd));
+        Look blush = new Look(); blush.blush = true; pics.put("blush", gen(blush, rnd));
+        Look noEars = new Look(); noEars.ears = false; pics.put("no_ears", gen(noEars, rnd));
+        Look noArms = new Look(); noArms.arms = false; pics.put("no_arms", gen(noArms, rnd));
+        Look noAcc = new Look(); noAcc.accessories = false; pics.put("no_accessories", gen(noAcc, rnd));
         Look back = new Look(); back.onlyBack = true;
         Img backImg = gen(back, rnd);
         Look frontL = new Look(); frontL.onlyFront = true;
@@ -116,9 +130,10 @@ public final class LiveAvatarFrames {
             e.setValue(placed);
             if (range != null) System.out.printf("  %-12s fit %.3f %+.1f %+.1f score %.1f%n", e.getKey(), fit.scale(), fit.dx(), fit.dy(), LiveCut.score(master, placed, character, range[0], range[1]));
         }
-        LiveLayers.Fit bf = LiveLayers.register(master, backImg, backAlpha);
+        LiveLayers.Fit bf = LiveLayers.register(master, backImg, LiveLayers.layerWeight(master, backImg, backAlpha, character));
         Img backPlaced = LiveLayers.place(backImg, bf, W, H); float[] backA = LiveLayers.place(backAlpha, W, H, bf, W, H);
-        LiveLayers.Fit ff = LiveLayers.register(master, frontImg, frontAlpha);
+        LiveLayers.Fit ff = LiveLayers.register(master, frontImg, LiveLayers.layerWeight(master, frontImg, frontAlpha, character));
+        System.out.printf("  back fit %.3f %+.1f %+.1f, front fit %.3f %+.1f %+.1f%n", bf.scale(), bf.dx(), bf.dy(), ff.scale(), ff.dx(), ff.dy());
         float[] frontA = LiveLayers.place(frontAlpha, W, H, ff, W, H);
         LiveCut.Result cut = LiveCut.cut(master, character, pics, backPlaced, backA, frontA);
         Map<LiveCut.Piece, String> files = new HashMap<>(); int n = 0;
@@ -147,7 +162,7 @@ public final class LiveAvatarFrames {
         }
         return img;
     }
-    static final class Look { boolean hair = true, features = true, iris = true, onlyBack, onlyFront; String eyes = "open", mouth = "closed"; }
+    static final class Look { boolean hair = true, features = true, iris = true, shine = true, blush, ears = true, arms = true, accessories = true, onlyBack, onlyFront; String eyes = "open", mouth = "closed"; }
 
     static BufferedImage draw(Look l) {
         BufferedImage b = new BufferedImage(W, H, BufferedImage.TYPE_INT_ARGB);
@@ -173,17 +188,27 @@ public final class LiveAvatarFrames {
         g.setColor(shirt); g.fill(body);
         g.setColor(shirtD); g.setStroke(new BasicStroke(5)); g.draw(body);
         g.setColor(Color.WHITE); GeneralPath collar = new GeneralPath(); collar.moveTo(cx - 70, cy + 215); collar.lineTo(cx, cy + 300); collar.lineTo(cx + 70, cy + 215); collar.closePath(); g.fill(collar);
-        g.setColor(new Color(0xE0506A)); GeneralPath bow = new GeneralPath(); bow.moveTo(cx, cy + 260); bow.lineTo(cx - 40, cy + 240); bow.lineTo(cx - 40, cy + 285); bow.closePath(); bow.moveTo(cx, cy + 260); bow.lineTo(cx + 40, cy + 240); bow.lineTo(cx + 40, cy + 285); bow.closePath(); g.fill(bow);
+        if (l.accessories) { g.setColor(new Color(0xE0506A)); GeneralPath bow = new GeneralPath(); bow.moveTo(cx, cy + 260); bow.lineTo(cx - 40, cy + 240); bow.lineTo(cx - 40, cy + 285); bow.closePath(); bow.moveTo(cx, cy + 260); bow.lineTo(cx + 40, cy + 240); bow.lineTo(cx + 40, cy + 285); bow.closePath(); g.fill(bow); g.setColor(new Color(0xB83A52)); g.fill(new Ellipse2D.Double(cx - 9, cy + 251, 18, 18)); }
+        // arms: sleeves hanging from the shoulders, the hands below
+        if (l.arms) for (int side = -1; side <= 1; side += 2) {
+            GeneralPath arm = new GeneralPath(); double sx = cx + side * 175;
+            arm.moveTo(sx - side * 10, cy + 228); arm.curveTo(sx + side * 55, cy + 240, sx + side * 75, cy + 330, sx + side * 72, cy + 470);
+            arm.lineTo(sx + side * 20, cy + 480); arm.curveTo(sx + side * 18, cy + 380, sx - side * 5, cy + 300, sx - side * 30, cy + 260); arm.closePath();
+            g.setColor(shirt); g.fill(arm); g.setColor(shirtD); g.setStroke(new BasicStroke(4)); g.draw(arm);
+            g.setColor(skin); g.fill(new Ellipse2D.Double(sx + side * 46 - 24, cy + 468, 48, 58));
+            g.setColor(new Color(0xC99A86)); g.setStroke(new BasicStroke(2.5f)); g.draw(new Ellipse2D.Double(sx + side * 46 - 24, cy + 468, 48, 58));
+        }
         // ears and head
-        g.setColor(skin); g.fill(new Ellipse2D.Double(cx - fr - 22, cy - 10, 44, 64)); g.fill(new Ellipse2D.Double(cx + fr - 22, cy - 10, 44, 64));
+        if (l.ears) { g.setColor(skin); g.fill(new Ellipse2D.Double(cx - fr - 24, cy - 10, 46, 66)); g.fill(new Ellipse2D.Double(cx + fr - 22, cy - 10, 46, 66)); g.setColor(skinS); g.fill(new Ellipse2D.Double(cx - fr - 14, cy + 6, 18, 32)); g.fill(new Ellipse2D.Double(cx + fr - 4, cy + 6, 18, 32)); }
         GeneralPath face = new GeneralPath();
         face.moveTo(cx - fr, cy - 60); face.curveTo(cx - fr, cy - 200, cx + fr, cy - 200, cx + fr, cy - 60);
         face.curveTo(cx + fr, cy + 60, cx + 60, cy + 150, cx, cy + 165); face.curveTo(cx - 60, cy + 150, cx - fr, cy + 60, cx - fr, cy - 60); face.closePath();
         g.setColor(skin); g.fill(face);
         g.setColor(new Color(0xC99A86)); g.setStroke(new BasicStroke(3)); g.draw(face);
-        // nose
-        g.setColor(new Color(0xD9A38E)); g.fill(new Ellipse2D.Double(cx - 4, cy + 62, 8, 6));
+        if (l.blush) { g.setColor(new Color(255, 120, 140, 95)); for (int side = -1; side <= 1; side += 2) g.fill(new Ellipse2D.Double(cx + side * 78 - 30, cy + 62, 60, 26)); }
         if (l.features) {
+            // nose
+            g.setColor(new Color(0xD9A38E)); g.fill(new Ellipse2D.Double(cx - 5, cy + 60, 10, 8));
             for (int side = -1; side <= 1; side += 2) {
                 double ex = cx + side * 62, ey = cy + 20;
                 // brows
@@ -197,7 +222,7 @@ public final class LiveAvatarFrames {
                         g.setColor(new Color(0x7E4FC0)); g.fill(new Ellipse2D.Double(ex - 26, ey - 30, 52, 60));
                         g.setColor(new Color(0x3A1F66)); g.fill(new Ellipse2D.Double(ex - 13, ey - 12, 26, 30));
                         g.setColor(new Color(0xB89AF0)); g.fill(new Ellipse2D.Double(ex - 18, ey + 8, 36, 16));
-                        g.setColor(Color.WHITE); g.fill(new Ellipse2D.Double(ex + 4, ey - 20, 14, 14)); g.fill(new Ellipse2D.Double(ex - 14, ey + 10, 7, 7));
+                        if (l.shine) { g.setColor(Color.WHITE); g.fill(new Ellipse2D.Double(ex + 2, ey - 22, 16, 16)); g.fill(new Ellipse2D.Double(ex - 15, ey + 9, 8, 8)); }
                         g.setClip(clip);
                     }
                     g.setColor(new Color(0x2B1B22)); g.setStroke(new BasicStroke(9, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
@@ -218,10 +243,10 @@ public final class LiveAvatarFrames {
             Color in = new Color(0x7A2E3C), tongue = new Color(0xE57A8A), line = new Color(0x8E3E4C);
             switch (l.mouth) {
                 case "closed" -> { g.setColor(line); GeneralPath p = new GeneralPath(); p.moveTo(cx - 18, my); p.quadTo(cx, my + 7, cx + 18, my); g.draw(p); }
-                case "a" -> { g.setColor(in); g.fill(new Ellipse2D.Double(cx - 24, my - 14, 48, 44)); g.setColor(tongue); g.fill(new Ellipse2D.Double(cx - 15, my + 12, 30, 16)); }
+                case "a" -> { Ellipse2D o = new Ellipse2D.Double(cx - 24, my - 14, 48, 44); g.setColor(in); g.fill(o); java.awt.Shape c0 = g.getClip(); g.clip(o); g.setColor(Color.WHITE); g.fillRect((int) cx - 24, (int) my - 14, 48, 9); g.setColor(tongue); g.fill(new Ellipse2D.Double(cx - 16, my + 10, 32, 22)); g.setClip(c0); }
                 case "i" -> { g.setColor(in); g.fill(new Ellipse2D.Double(cx - 32, my - 8, 64, 20)); g.setColor(Color.WHITE); g.fillRect((int) cx - 26, (int) my - 5, 52, 7); }
                 case "u" -> { g.setColor(in); g.fill(new Ellipse2D.Double(cx - 10, my - 8, 20, 18)); g.setColor(line); g.draw(new Ellipse2D.Double(cx - 12, my - 10, 24, 22)); }
-                case "e" -> { g.setColor(in); g.fill(new Ellipse2D.Double(cx - 28, my - 10, 56, 30)); g.setColor(tongue); g.fill(new Ellipse2D.Double(cx - 14, my + 6, 28, 10)); }
+                case "e" -> { Ellipse2D o = new Ellipse2D.Double(cx - 28, my - 10, 56, 30); g.setColor(in); g.fill(o); java.awt.Shape c0 = g.getClip(); g.clip(o); g.setColor(Color.WHITE); g.fillRect((int) cx - 28, (int) my - 10, 56, 7); g.setColor(tongue); g.fill(new Ellipse2D.Double(cx - 15, my + 5, 30, 14)); g.setClip(c0); }
                 case "o" -> { g.setColor(in); g.fill(new Ellipse2D.Double(cx - 18, my - 14, 36, 40)); }
                 case "smile" -> { g.setColor(in); GeneralPath p = new GeneralPath(); p.moveTo(cx - 30, my - 4); p.quadTo(cx, my + 4, cx + 30, my - 4); p.quadTo(cx, my + 40, cx - 30, my - 4); g.fill(p); g.setColor(tongue); g.fill(new Ellipse2D.Double(cx - 12, my + 12, 24, 10)); }
                 case "frown" -> { g.setColor(line); GeneralPath p = new GeneralPath(); p.moveTo(cx - 20, my + 8); p.quadTo(cx, my - 8, cx + 20, my + 8); g.draw(p); }
@@ -238,14 +263,22 @@ public final class LiveAvatarFrames {
             top.lineTo(cx - 20, cy - 28); top.lineTo(cx - 50, cy - 72); top.lineTo(cx - 85, cy - 32); top.lineTo(cx - 105, cy - 70); top.lineTo(cx - fr + 10, cy - 45); top.closePath();
             g.fill(top);
             for (int side = -1; side <= 1; side += 2) {
-                GeneralPath lock = new GeneralPath(); double x0 = cx + side * (fr + 8);
-                lock.moveTo(x0 - side * 30, cy - 70); lock.curveTo(x0 + side * 25, cy + 60, x0 + side * 10, cy + 200, x0 + side * 30, cy + 300);
-                lock.lineTo(x0 - side * 20, cy + 250); lock.curveTo(x0 - side * 35, cy + 150, x0 - side * 40, cy + 40, x0 - side * 55, cy - 60); lock.closePath();
+                GeneralPath lock = new GeneralPath(); double x0 = cx + side * (fr + 34);
+                lock.moveTo(x0 - side * 28, cy - 70); lock.curveTo(x0 + side * 25, cy + 60, x0 + side * 14, cy + 200, x0 + side * 32, cy + 300);
+                lock.lineTo(x0 - side * 14, cy + 255); lock.curveTo(x0 - side * 22, cy + 150, x0 - side * 18, cy + 60, x0 - side * 45, cy - 60); lock.closePath();
                 g.fill(lock);
             }
+            // an ahoge standing up from the crown
+            g.setStroke(new BasicStroke(13, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
+            GeneralPath ah = new GeneralPath(); ah.moveTo(cx + 4, cy - 160); ah.curveTo(cx - 6, cy - 215, cx + 45, cy - 240, cx + 58, cy - 212); g.draw(ah);
             g.setColor(hairD); g.setStroke(new BasicStroke(3)); g.draw(top);
             g.setColor(new Color(0xA0705C)); g.setStroke(new BasicStroke(6, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
             GeneralPath shine = new GeneralPath(); shine.moveTo(cx - 90, cy - 150); shine.quadTo(cx, cy - 175, cx + 90, cy - 150); g.draw(shine);
+            if (l.accessories && !l.onlyFront) { // a hair clip on the bangs
+                java.awt.geom.AffineTransform at = g.getTransform(); g.rotate(-0.4, cx + 92, cy - 110);
+                g.setColor(new Color(0xF2C94C)); g.fill(new java.awt.geom.RoundRectangle2D.Double(cx + 62, cy - 120, 60, 18, 10, 10));
+                g.setColor(new Color(0xE0506A)); g.fill(new Ellipse2D.Double(cx + 80, cy - 125, 26, 26)); g.setTransform(at);
+            }
         }
         g.dispose();
         return b;
@@ -315,6 +348,8 @@ public final class LiveAvatarFrames {
                 float cov = s.soft ? Math.max(0, 1 - d) : Math.max(0, Math.min(1, (1 - d) * Math.min(s.rx, s.ry) + 0.5f));
                 put(dst, x, y, cr, cg, cb, ca * cov);
             }
+        } else if (s.type == LiveRig.Shape.FILL) {
+            fill(dst, s, cr, cg, cb, ca);
         } else if (s.type == LiveRig.Shape.STROKE) {
             float hw = s.width / 2; float[] p = s.points;
             float minX = W, minY = H, maxX = 0, maxY = 0;
@@ -325,6 +360,24 @@ public final class LiveAvatarFrames {
                 float cov = Math.max(0, Math.min(1, hw - best + 0.5f));
                 if (cov > 0) put(dst, x, y, cr, cg, cb, ca * cov);
             }
+        }
+    }
+    /** A filled polygon (a sparkle in the eye, the shadow under the chin): coverage from the distance to its edge, blurred when soft. */
+    static void fill(float[] dst, LiveRig.Shape s, float cr, float cg, float cb, float ca) {
+        float[] p = s.points; if (p == null || p.length < 6) return;
+        float f = s.soft ? 7 : 1;
+        float minX = W, minY = H, maxX = 0, maxY = 0;
+        for (int i = 0; i < p.length; i += 2) { minX = Math.min(minX, p[i]); maxX = Math.max(maxX, p[i]); minY = Math.min(minY, p[i + 1]); maxY = Math.max(maxY, p[i + 1]); }
+        int n = p.length / 2;
+        for (int y = Math.max(0, (int) (minY - f - 2)); y < Math.min(H, (int) (maxY + f + 2)); y++) for (int x = Math.max(0, (int) (minX - f - 2)); x < Math.min(W, (int) (maxX + f + 2)); x++) {
+            float px = x + 0.5f, py = y + 0.5f; boolean in = false; float best = Float.MAX_VALUE;
+            for (int i = 0, j = n - 1; i < n; j = i++) {
+                float xi = p[i * 2], yi = p[i * 2 + 1], xj = p[j * 2], yj = p[j * 2 + 1];
+                if ((yi > py) != (yj > py) && px < (xj - xi) * (py - yi) / (yj - yi) + xi) in = !in;
+                best = Math.min(best, seg(px, py, xi, yi, xj, yj));
+            }
+            float cov = s.soft ? (in ? Math.min(1, 0.5f + best / (2 * f)) : Math.max(0, 0.5f - best / (2 * f))) : (in ? Math.min(1, best + 0.5f) : Math.max(0, 0.5f - best));
+            if (cov > 0) put(dst, x, y, cr, cg, cb, ca * cov);
         }
     }
     static float seg(float px, float py, float ax, float ay, float bx, float by) {
@@ -367,5 +420,6 @@ public final class LiveAvatarFrames {
         }
         g.dispose(); ImageIO.write(sheet, "png", file);
     }
+    static BufferedImage img2(Img im) { BufferedImage b = new BufferedImage(im.w(), im.h(), BufferedImage.TYPE_INT_ARGB); b.setRGB(0, 0, im.w(), im.h(), im.px(), 0, im.w()); return b; }
     static Img img(BufferedImage b) { int[] px = b.getRGB(0, 0, b.getWidth(), b.getHeight(), null, 0, b.getWidth()); return new Img(px, b.getWidth(), b.getHeight()); }
 }

@@ -29,6 +29,7 @@ public final class LiveMotion {
         EXPRESSIONS.put("neutral", "기본"); EXPRESSIONS.put("smile", "미소"); EXPRESSIONS.put("joy", "신남"); EXPRESSIONS.put("sad", "슬픔");
         EXPRESSIONS.put("angry", "삐짐"); EXPRESSIONS.put("surprised", "놀람"); EXPRESSIONS.put("shy", "부끄"); EXPRESSIONS.put("thinking", "고민");
         EXPRESSIONS.put("wink", "윙크"); EXPRESSIONS.put("love", "좋아"); EXPRESSIONS.put("sleepy", "졸림"); EXPRESSIONS.put("dizzy", "어질");
+        EXPRESSIONS.put("starry", "반짝"); EXPRESSIONS.put("pout", "뾰로통");
         GESTURES.put("nod", "끄덕"); GESTURES.put("shake", "도리도리"); GESTURES.put("tilt", "갸웃"); GESTURES.put("hop", "깡총");
         GESTURES.put("bow", "인사"); GESTURES.put("lean", "다가가기"); GESTURES.put("look_around", "두리번"); GESTURES.put("sway", "흔들흔들");
         GESTURES.put("jump", "깜짝"); GESTURES.put("sigh", "한숨"); GESTURES.put("giggle", "키득"); GESTURES.put("jelly", "출렁");
@@ -47,12 +48,18 @@ public final class LiveMotion {
         public float mouthOpen, blush, hairSwing, hairBack;
         /** Marks drawn beside the head: hearts, sweat drop, dizzy stars, sparkles, a question mark, a thinking dot trail. 0..1 each. */
         public float hearts, sweat, dizzy, sparkle, question, dots;
+        /** Starry eyes (stars over the irises) and a pout (lips pushed out, cheeks puffed). 0..1 each. */
+        public float star, pout;
         public float mouth(String m) { int i = MOUTHS.indexOf(m); return i < 0 ? 0 : mouth[i]; }
     }
 
     // ── the expression presets (targets, eased into) ───────────────────────────────────
     private record Face(float eyeOpen, float eyeSmile, float eyeWide, float browY, float browTilt, String mouth, float mouthAmount, float blush,
-                        float gazeX, float gazeY, float tilt, boolean wink) {}
+                        float gazeX, float gazeY, float tilt, boolean wink, float star, float pout) {
+        Face(float eyeOpen, float eyeSmile, float eyeWide, float browY, float browTilt, String mouth, float mouthAmount, float blush, float gazeX, float gazeY, float tilt, boolean wink) {
+            this(eyeOpen, eyeSmile, eyeWide, browY, browTilt, mouth, mouthAmount, blush, gazeX, gazeY, tilt, wink, 0, 0);
+        }
+    }
     private static final Map<String, Face> FACES = new LinkedHashMap<>();
     static {
         FACES.put("neutral", new Face(1, 0, 0, 0, 0, "closed", 0, 0, 0, 0, 0, false));
@@ -67,6 +74,8 @@ public final class LiveMotion {
         FACES.put("love", new Face(1, 0.8f, 0, 0.2f, 0.2f, "smile", 1, 1, 0, 0, 4, false));
         FACES.put("sleepy", new Face(0.35f, 0, 0, -0.1f, 0.3f, "closed", 0, 0.1f, 0, 0.3f, 7, false));
         FACES.put("dizzy", new Face(0.6f, 0, 0, 0.1f, 0.6f, "u", 0.6f, 0.1f, 0, 0, 0, false));
+        FACES.put("starry", new Face(1.1f, 0, 0.7f, 0.45f, 0, "a", 0.7f, 0.5f, 0, -0.15f, 3, false, 1, 0));
+        FACES.put("pout", new Face(0.88f, 0, 0, -0.25f, -0.55f, "frown", 0.7f, 0.55f, 0.5f, 0.1f, -6, false, 0, 1));
     }
 
     // ── the clock's state ─────────────────────────────────────────────────────────────
@@ -81,7 +90,7 @@ public final class LiveMotion {
     private double pettingUntil = -1e9, dizzyUntil = -1e9;
     private double lastMs = -1; private float swing, swingV, back, backV, lastAngleX, lastAngleZ;
     private final Pose pose = new Pose();
-    private float[] smooth = new float[24]; private boolean primed;
+    private float[] smooth = new float[28]; private boolean primed;
 
     public LiveMotion() { this(new Random()); }
     public LiveMotion(Random random) { this.random = random; }
@@ -190,6 +199,7 @@ public final class LiveMotion {
         float browY = lerp(from.browY, to.browY, k), browTilt = lerp(from.browTilt, to.browTilt, k), blush = lerp(from.blush, to.blush, k);
         gx += lerp(from.gazeX, to.gazeX, k); gy += lerp(from.gazeY, to.gazeY, k); az += lerp(from.tilt, to.tilt, k);
         float wink = to.wink ? k : from.wink ? 1 - k : 0;
+        float star = lerp(from.star, to.star, k), pout = lerp(from.pout, to.pout, k);
         // a finger on the screen: eyes at once, the head a little after
         double sinceTouch = now - touchAt; float follow = touching ? 1 : (float) Math.max(0, 1 - sinceTouch / 1600);
         if (follow > 0) { gx = lerp(gx, touchX, follow); gy = lerp(gy, touchY, follow); ax = lerp(ax, touchX * 0.45f, follow * 0.8f); ay = lerp(ay, touchY * 0.35f, follow * 0.8f); }
@@ -258,7 +268,7 @@ public final class LiveMotion {
         float dots = "thinking".equals(state) ? stateIn : 0;
         float sparkle = "joy".equals(face) || "happy".equals(state) ? k : 0;
         // write the pose, a little smoothed so a jump between targets is never a snap
-        float[] raw = {ax, ay, az, bx, by, bz, openL, openR, eyeSmile, eyeWide, gx, gy, browY, browTilt, open, blush, hearts, sweat, dizzy, sparkle, question, dots, sq, wink};
+        float[] raw = {ax, ay, az, bx, by, bz, openL, openR, eyeSmile, eyeWide, gx, gy, browY, browTilt, open, blush, hearts, sweat, dizzy, sparkle, question, dots, sq, wink, star, pout};
         float a = primed ? (float) (1 - Math.pow(0.0008, dt / 1000.0)) : 1; primed = true;
         for (int i = 0; i < raw.length; i++) {
             boolean fast = i == 6 || i == 7 || i == 14 || i == 22; // blinks, the mouth and the jelly need no smoothing
@@ -270,6 +280,7 @@ public final class LiveMotion {
         p.gazeX = clamp(smooth[10], -1, 1); p.gazeY = clamp(smooth[11], -1, 1); p.browY = clamp(smooth[12], -1, 1); p.browTilt = clamp(smooth[13], -1, 1);
         p.mouthOpen = clamp(smooth[14], 0, 1); p.blush = clamp(smooth[15], 0, 1);
         p.hearts = smooth[16]; p.sweat = smooth[17]; p.dizzy = smooth[18]; p.sparkle = smooth[19]; p.question = smooth[20]; p.dots = smooth[21]; p.squash = smooth[22];
+        p.star = clamp(smooth[24], 0, 1); p.pout = clamp(smooth[25], 0, 1);
         System.arraycopy(mouth, 0, p.mouth, 0, mouth.length);
         float sum = 0; for (float m : p.mouth) sum += m; if (sum > 1) for (int i = 0; i < p.mouth.length; i++) p.mouth[i] /= sum;
         p.hairSwing = clamp(swing, -1, 1); p.hairBack = clamp(back, -1, 1);
@@ -331,9 +342,11 @@ public final class LiveMotion {
         if (s.isBlank()) return new String[]{"neutral", ""};
         if (s.matches("(?s).*(미안|죄송|못\\s?했|못\\s?해|실패|안\\s?돼|안\\s?되|없어요|오류|문제가|sorry|failed|can't).*")) return new String[]{"sad", "sigh"};
         if (s.matches("(?s).*(좋아해|사랑|고마워|감사|최고|♥|❤|love).*")) return new String[]{"love", "giggle"};
-        if (s.matches("(?s).*(축하|와!|우와|대박|신나|됐어요|완료|끝났어|성공|해냈|great|done|yay).*")) return new String[]{"joy", "hop"};
+        if (s.matches("(?s).*(우와|대박|멋지|예쁘|반짝|amazing|wow!).*")) return new String[]{"starry", "hop"};
+        if (s.matches("(?s).*(축하|와!|신나|됐어요|완료|끝났어|성공|해냈|great|done|yay).*")) return new String[]{"joy", "hop"};
         if (s.matches("(?s).*(깜짝|정말요\\?|헉|어머|진짜\\?|놀라|wow|really\\?).*")) return new String[]{"surprised", "jump"};
-        if (s.matches("(?s).*(화나|짜증|흥|싫어|그만).*")) return new String[]{"angry", "shake"};
+        if (s.matches("(?s).*(흥|치사|삐졌|몰라).*")) return new String[]{"pout", "shake"};
+        if (s.matches("(?s).*(화나|짜증|싫어|그만).*")) return new String[]{"angry", "shake"};
         if (s.matches("(?s).*(부끄|쑥스|헤헤|히히).*")) return new String[]{"shy", "giggle"};
         if (s.matches("(?s).*(졸려|피곤|자야|잘\\s?자).*")) return new String[]{"sleepy", "sigh"};
         if (s.matches("(?s).*(음\\.\\.|글쎄|생각해|알아볼게|찾아볼게|잠시만|잠깐만).*")) return new String[]{"thinking", "tilt"};

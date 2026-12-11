@@ -3,6 +3,7 @@ package dev.jun.gyeot;
 import android.content.Context;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
+import android.graphics.BlurMaskFilter;
 import android.graphics.Canvas;
 import android.graphics.ColorFilter;
 import android.graphics.Paint;
@@ -236,7 +237,12 @@ final class LiveAvatarDrawable extends Drawable implements Animatable, Choreogra
                 if (s.points == null || s.points.length < 4) return;
                 shape.reset(); shape.moveTo(s.points[0], s.points[1]);
                 for (int i = 2; i < s.points.length; i += 2) shape.lineTo(s.points[i], s.points[i + 1]);
-                if (s.type == LiveRig.Shape.FILL) { shape.close(); fill.setColor(s.color); canvas.drawPath(shape, fill); }
+                if (s.type == LiveRig.Shape.FILL) {
+                    // a soft fill (the shadow under the chin) is blurred at its edge; a hard one (a sparkle in the eye) is not
+                    shape.close(); fill.setColor(s.color);
+                    if (s.soft) fill.setMaskFilter(new BlurMaskFilter(Math.max(2, Math.max(rx, ry) * 0.05f), BlurMaskFilter.Blur.NORMAL));
+                    canvas.drawPath(shape, fill); fill.setMaskFilter(null);
+                }
                 else { stroke.setColor(s.color); stroke.setStrokeWidth(s.width); canvas.drawPath(shape, stroke); }
             }
             default -> { }

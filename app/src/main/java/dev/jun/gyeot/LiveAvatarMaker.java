@@ -247,7 +247,7 @@ final class LiveAvatarMaker {
             Fit fit; double score;
             if (s.step.kind() == LiveAvatarPlan.Kind.LAYER) {
                 float[] a = LiveLayers.keyAlpha(pic, LiveLayers.KEYS[j.key]);
-                fit = LiveLayers.register(base, pic, a);
+                fit = LiveLayers.register(base, pic, LiveLayers.layerWeight(base, pic, a, j.character));
                 score = LiveLayers.layerScore(base, LiveLayers.place(pic, fit, base.w(), base.h()), LiveLayers.place(a, base.w(), base.h(), fit, base.w(), base.h()), j.character, s.step.min(), s.step.max(), s.step.optional());
             } else {
                 fit = LiveLayers.register(base, pic, null);

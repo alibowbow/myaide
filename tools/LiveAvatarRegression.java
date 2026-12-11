@@ -37,6 +37,8 @@ public final class LiveAvatarRegression {
         ok(LiveMotion.guess("다 끝났어요")[0].equals("joy"), "done looks glad");
         ok(LiveMotion.guess("어디로 갈까?")[1].equals("tilt"), "a question tilts");
         ok(LiveMotion.guess("안녕하세요")[1].equals("bow"), "hello bows");
+        ok(LiveMotion.guess("우와 대박!")[0].equals("starry"), "wow looks starry");
+        ok(LiveMotion.guess("흥, 몰라")[0].equals("pout"), "a huff pouts");
         for (String g : LiveMotion.GESTURES.keySet()) ok(LiveMotion.gesture(g), "gesture known: " + g);
         ok(!LiveMotion.gesture("fly"), "unknown gesture");
     }
@@ -170,6 +172,44 @@ public final class LiveAvatarRegression {
         LiveMotion w = new LiveMotion(new java.util.Random(4)); w.pose(0); w.expression("wink", 5, 0);
         boolean shut = false; for (double t = 5; t < 900; t += 16) for (LiveRig.Draw d : back.frame(w.pose(t), t)) if (d.part != null && LiveRig.EYE_CLOSED.equals(d.part.role) && d.alpha > 0.5f) shut = true;
         ok(shut, "a wink shuts an eye with its picture");
+        // the third round's parts: strands that swing and come back, teeth and tongue inside the open mouth, star eyes, a pout
+        java.util.List<LiveRig.Part> more = new java.util.ArrayList<>(parts);
+        more.add(new LiveRig.Part(LiveRig.HAIR_BACK, 0, "", "hb0.png", 40, 30, 60, 240));
+        more.add(new LiveRig.Part(LiveRig.HAIR_FRONT, -1, "bangs", "hf.png", 40, 30, 120, 70));
+        more.add(new LiveRig.Part(LiveRig.HAIR_FRONT, 0, "side", "hs.png", 40, 60, 20, 140));
+        more.add(new LiveRig.Part(LiveRig.HAIR_FRONT, -1, "ahoge", "ha.png", 95, 10, 12, 24));
+        more.add(new LiveRig.Part(LiveRig.EAR, 0, "", "ear.png", 44, 100, 10, 20));
+        more.add(new LiveRig.Part(LiveRig.ARM, 0, "", "arm.png", 20, 190, 30, 100));
+        more.add(new LiveRig.Part(LiveRig.NOSE, -1, "", "n.png", 97, 125, 6, 5));
+        more.add(new LiveRig.Part(LiveRig.TEETH, -1, "a", "ta.png", 88, 136, 24, 16));
+        more.add(new LiveRig.Part(LiveRig.TONGUE, -1, "a", "ga.png", 88, 136, 24, 16));
+        more.add(new LiveRig.Part(LiveRig.SHINE, 0, "main", "s0.png", 70, 92, 6, 6));
+        more.add(new LiveRig.Part(LiveRig.ACCESSORY, 0, "head", "acc.png", 120, 40, 20, 10));
+        LiveRig third = LiveRig.read(new LiveRig(200, 300, 100, 110, 50, 60, 50, 170, 100, 175, 100, 300, new float[][]{{60, 90, 90, 110}, {110, 90, 140, 110}}, new float[]{90, 140, 110, 148}, 0xFF332222, 0xFFCC6677, more).json());
+        ok(third.parts.size() == more.size() && third.part(LiveRig.TONGUE, -1, "a") != null && third.part(LiveRig.HAIR_FRONT, -1, "ahoge") != null, "the new parts written and read again");
+        LiveRig.Part side = third.part(LiveRig.HAIR_FRONT, 0, "side");
+        LiveMotion sh = new LiveMotion(new java.util.Random(5)); sh.pose(0);
+        double tt = 0; for (; tt < 400; tt += 16) third.frame(sh.pose(tt), tt);
+        sh.play("shake", tt); float swing = 0; boolean finite = true;
+        for (double end = tt + LiveMotion.length("shake") + 3000; tt < end; tt += 16)
+            for (LiveRig.Draw d : third.frame(sh.pose(tt), tt)) if (d.verts != null) {
+                for (float v : d.verts) finite &= Float.isFinite(v);
+                if (d.part == side) { int tip = d.verts.length - 2; swing = Math.max(swing, Math.abs(d.verts[tip] - side.rest[tip])); }
+            }
+        ok(finite && swing > 3 && swing < 200, "a shake swings the side lock's tip and the strands stay bounded: " + swing);
+        boolean teeth = false, tongue = false;
+        LiveMotion tk = new LiveMotion(new java.util.Random(6)); tk.pose(0); tk.say("아아아아", 10, 0);
+        for (double t = 10; t < 700; t += 16) for (LiveRig.Draw d : third.frame(tk.pose(t), t)) if (d.part != null && d.alpha > 0.5f) {
+            if (LiveRig.TEETH.equals(d.part.role) && d.clip != null && "a".equals(d.clip.shape)) teeth = true;
+            if (LiveRig.TONGUE.equals(d.part.role) && d.clip != null) tongue = true;
+        }
+        ok(teeth && tongue, "the teeth and the tongue shown inside the open mouth, clipped by it");
+        LiveMotion st = new LiveMotion(new java.util.Random(7)); st.pose(0); st.expression("starry", 5, 0);
+        boolean star = false; for (double t = 5; t < 900; t += 16) for (LiveRig.Draw d : third.frame(st.pose(t), t)) if (d.shape != null && d.shape.type == LiveRig.Shape.FILL && d.shape.points.length >= 16) star = true;
+        ok(star, "starry eyes draw their stars");
+        LiveMotion po = new LiveMotion(new java.util.Random(8)); po.pose(0); po.expression("pout", 5, 0);
+        float pout = 0; for (double t = 5; t < 900; t += 16) pout = po.pose(t).pout;
+        ok(pout > 0.8f, "a pout held");
     }
 
     static void plan() {
