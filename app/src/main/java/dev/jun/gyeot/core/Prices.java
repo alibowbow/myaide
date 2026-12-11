@@ -44,6 +44,8 @@ public final class Prices {
         add("claude-sonnet-5", 2, 0.20, 2.5, 10, ANTHROPIC);
         add("claude-haiku-5-5", 0.10, 0.01, 0.125, 0.50, ANTHROPIC, "프롬프트 10만 토큰 이하 요금");
         // OpenAI, Standard, prompts up to 272K tokens: input, cached input, output.
+        // GPT-6.3 Astra (2026-12-11): the same as 6.2 Astra (launch coverage: $8 · cached $0.40 · $40).
+        add("gpt-6.3-astra", 8, 0.40, 0, 40, OPENAI);
         add("gpt-6.2-astra", 8, 0.40, 0, 40, OPENAI);
         add("gpt-6.2-sol", 2, 0.10, 0, 10, OPENAI);
         add("gpt-6.1-sol", 2, 0.10, 0, 10, OPENAI);

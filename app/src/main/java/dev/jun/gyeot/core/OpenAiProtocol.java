@@ -832,7 +832,7 @@ public final class OpenAiProtocol {
     /** Account catalog remains authoritative; this only names a known ID when no useful label is supplied. */
     private static String modelName(String id, String advertised) {
         if (advertised != null && !advertised.isBlank() && !advertised.equals(id)) return advertised;
-        return switch (id == null ? "" : id) { case "gpt-6.1-terra" -> "GPT-6.1 Terra"; case "gpt-6.2-sol" -> "GPT-6.2 Sol"; case "gpt-6.2-astra" -> "GPT-6.2 Astra"; default -> id; };
+        return switch (id == null ? "" : id) { case "gpt-6.1-terra" -> "GPT-6.1 Terra"; case "gpt-6.2-sol" -> "GPT-6.2 Sol"; case "gpt-6.2-astra" -> "GPT-6.2 Astra"; case "gpt-6.3-astra" -> "GPT-6.3 Astra"; default -> id; };
     }
     /**
      * The voice models either catalog offers, newest first ({id, name}), kept beside the text list for the voice pickers (준:

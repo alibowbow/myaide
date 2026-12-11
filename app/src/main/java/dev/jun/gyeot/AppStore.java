@@ -431,7 +431,7 @@ final class AppStore {
         try { groq.refreshModelsIfDue(); } catch (RuntimeException ignored) {}
     }
     /** The model lists' shape: read again once when it changes (refreshModelListsIfDue). */
-    static final int MODEL_LISTS = 2;
+    static final int MODEL_LISTS = 3;   // 3: GPT-6.3 Astra came out 2026-12-11, a list read the day before lacked it
     /** The saved Live thinking level: LOW · MEDIUM · HIGH, or MINIMAL (Gemini 4 Live's fast mode; Extended Thinking reads it as LOW). */
     String liveThinkingLevel() {
         String saved = settings.getString("liveThinkingLevel", "MEDIUM");
