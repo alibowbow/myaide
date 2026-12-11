@@ -13,7 +13,7 @@ public final class LiveAvatarRegression {
     private static int checks;
     private static void ok(boolean c, String what) { checks++; if (!c) throw new AssertionError(what); }
 
-    public static void main(String[] args) {
+    public static void main(String[] args) throws Exception {
         lips(); looks(); motion(); layers(); plan(); chat(); rig();
         System.out.println("Live avatar checks passed: " + checks);
     }
@@ -149,7 +149,7 @@ public final class LiveAvatarRegression {
         ok(LiveAvatarChat.instructions("루미").contains("루미") && LiveAvatarChat.instructions("").contains("joy"), "the instructions name it and its faces");
     }
 
-    static void rig() {
+    static void rig() throws Exception {
         java.util.List<LiveRig.Part> parts = new java.util.ArrayList<>();
         parts.add(new LiveRig.Part(LiveRig.BODY, -1, "", "body.png", 0, 0, 200, 300));
         parts.add(new LiveRig.Part(LiveRig.EYE, 0, "", "e0.png", 60, 90, 30, 20));

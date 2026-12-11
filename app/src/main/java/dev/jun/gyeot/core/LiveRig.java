@@ -77,7 +77,7 @@ public final class LiveRig {
     public void cells(float cell) { for (Part p : parts) p.mesh(cell); }
 
     // ── reading and writing rig.json ─────────────────────────────────────────────────
-    public static LiveRig read(JSONObject j) {
+    public static LiveRig read(JSONObject j) throws org.json.JSONException {
         if (j.optInt("version", 1) < VERSION) throw new IllegalArgumentException("old rig");
         JSONObject hd = j.getJSONObject("head"), body = j.getJSONObject("body");
         JSONArray e = j.getJSONArray("eyes");
@@ -93,7 +93,7 @@ public final class LiveRig {
             f(hd, "neckX"), f(hd, "neckY"), f(body, "cx"), f(body, "bottom"), eyes, box(j.getJSONObject("mouth")),
             (int) j.optLong("ink", 0xFF3A2A30L), (int) j.optLong("lip", 0xFFC45C6AL), parts);
     }
-    public JSONObject json() {
+    public JSONObject json() throws org.json.JSONException {
         JSONArray ps = new JSONArray();
         for (Part p : parts) ps.put(new JSONObject().put("role", p.role).put("side", p.side).put("shape", p.shape).put("file", p.file).put("x", p.x).put("y", p.y).put("w", p.w).put("h", p.h));
         return new JSONObject().put("version", VERSION).put("w", W).put("h", H)
@@ -102,9 +102,9 @@ public final class LiveRig {
             .put("eyes", new JSONArray().put(boxJson(eyes[0])).put(boxJson(eyes[1]))).put("mouth", boxJson(mouth))
             .put("ink", ink & 0xFFFFFFFFL).put("lip", lip & 0xFFFFFFFFL).put("parts", ps);
     }
-    private static float f(JSONObject o, String k) { return (float) o.getDouble(k); }
-    private static float[] box(JSONObject b) { return new float[]{f(b, "l"), f(b, "t"), f(b, "r"), f(b, "b")}; }
-    private static JSONObject boxJson(float[] b) { return new JSONObject().put("l", b[0]).put("t", b[1]).put("r", b[2]).put("b", b[3]); }
+    private static float f(JSONObject o, String k) throws org.json.JSONException { return (float) o.getDouble(k); }
+    private static float[] box(JSONObject b) throws org.json.JSONException { return new float[]{f(b, "l"), f(b, "t"), f(b, "r"), f(b, "b")}; }
+    private static JSONObject boxJson(float[] b) throws org.json.JSONException { return new JSONObject().put("l", b[0]).put("t", b[1]).put("r", b[2]).put("b", b[3]); }
 
     // ── the hair's springs ───────────────────────────────────────────────────────────
     /** A damped spring that follows where the head carries the hair's root; the hair hangs back by how far it lags. */
