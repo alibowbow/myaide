@@ -13,6 +13,7 @@ import dev.jun.gyeot.core.LiveLayers;
 import dev.jun.gyeot.core.LiveLayers.Box;
 import dev.jun.gyeot.core.LiveLayers.Fit;
 import dev.jun.gyeot.core.LiveLayers.Img;
+import dev.jun.gyeot.core.LiveParts;
 import dev.jun.gyeot.core.WorkBook;
 
 import org.json.JSONArray;
@@ -35,10 +36,13 @@ import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 
 /**
- * 아바타 만들기 (준, 2026-12-11): GPT image draws candidate characters (as many as 준 wants), 준 picks one, and Nano Banana through
- * the Antigravity subscription separates it into the rig's pictures (LiveAvatarPlan.STEPS), each tried again until it is good
- * (LiveLayers measures every try); then the layers, the eye and mouth patches and where the head, eyes and mouth are, as rig.json
- * (LiveAvatarDrawable plays it). One job at a time, in the background; every picture is kept in the avatar's work folder, so
+ * 아바타 만들기 (준, 2026-12-11): GPT image draws candidate characters (as many as 준 wants), 준 picks one, and Nano Banana 3 through
+ * the Antigravity subscription draws each of the rig's parts alone on a key color (LiveAvatarPlan.STEPS), each tried again until
+ * it is good (LiveParts measures every try); LiveParts cuts the rig from them, saved as rig.json (LiveAvatarDrawable plays it).
+ * No other way in (준: "레이어작업은 안티그래비티 나노바나나3로 해야돼 무조건"): a picture drawn by another image model is not
+ * used, and a part that could not be drawn stops the avatar with that part named on screen, to draw again; nothing is guessed
+ * from the original. Every picture Nano Banana returns, and a report, is also saved to the 들퍼레 folder (아바타 확인), so 준
+ * can send them back to be checked. One job at a time, in the background; every picture is kept in the avatar's work folder, so
  * a job whose process ended picks up where it stopped (LiveAvatarActivity: 이어서 만들기). Two pictures are asked at once.
  */
 final class LiveAvatarMaker {
@@ -56,18 +60,23 @@ final class LiveAvatarMaker {
     /** The job running or last run (null: none since the app started). */
     static volatile Job job;
 
-    /** One step's progress: wait, run, ok (good enough), weak (used, not great), none (left out: optional and empty, or failed). */
+    /** One step's progress: wait, run, ok (good enough), weak (used, not great), failed (no usable picture: why says why). */
     static final class StepState {
         final LiveAvatarPlan.Step step; volatile String state = "wait"; volatile int tries; volatile double best = Double.NaN; volatile String file = "";
-        volatile float scale = 1, dx, dy; volatile String note = "";
+        volatile float scale = 1, dx, dy; volatile String note = "", why = "", model = "";
+        /** Every try: its file, the model that drew it, its score and why it was not used. */
+        final JSONArray history = new JSONArray();
         StepState(LiveAvatarPlan.Step step) { this.step = step; }
         boolean usable() { return !file.isEmpty() && !Double.isNaN(best) && best < LiveAvatarPlan.BAD; }
-        JSONObject json() throws Exception { return new JSONObject().put("state", state).put("tries", tries).put("best", Double.isNaN(best) ? -1 : best).put("file", file).put("scale", scale).put("dx", dx).put("dy", dy); }
+        void clear() { state = "wait"; tries = 0; best = Double.NaN; file = ""; why = ""; note = ""; }
+        JSONObject json() throws Exception { return new JSONObject().put("state", state).put("tries", tries).put("best", Double.isNaN(best) ? -1 : best).put("file", file).put("scale", scale).put("dx", dx).put("dy", dy).put("why", why).put("model", model).put("history", history); }
         void read(JSONObject j) {
             if (j == null) return;
-            state = j.optString("state", "wait"); if ("run".equals(state)) state = "wait";
+            state = j.optString("state", "wait"); if ("run".equals(state) || "none".equals(state)) state = "wait";
             tries = j.optInt("tries"); double b = j.optDouble("best", -1); best = b < 0 ? Double.NaN : b; file = j.optString("file");
             scale = (float) j.optDouble("scale", 1); dx = (float) j.optDouble("dx", 0); dy = (float) j.optDouble("dy", 0);
+            why = j.optString("why"); model = j.optString("model");
+            JSONArray h = j.optJSONArray("history"); if (h != null) for (int i = 0; i < h.length(); i++) history.put(h.opt(i));
         }
     }
 
@@ -88,7 +97,11 @@ final class LiveAvatarMaker {
             for (LiveAvatarPlan.Step s : LiveAvatarPlan.STEPS) steps.put(s.key(), new StepState(s));
         }
         String name() { return about.optString("name", "아바타"); }
-        int tries() { return LiveAvatarPlan.tries(about.optInt("tries", 2)); }
+        int tries() { return LiveAvatarPlan.tries(about.optInt("tries", 3)); }
+        /** The parts that could not be drawn, by name. */
+        List<String> failed() { List<String> out = new ArrayList<>(); for (StepState s : steps.values()) if ("failed".equals(s.state)) out.add(s.step.label()); return out; }
+        /** The image model the parts were drawn with, as the CLI named it (empty: not named). */
+        String model() { for (StepState s : steps.values()) if (!s.model.isEmpty()) return s.model; return ""; }
         boolean busy() { return drawing.get() > 0 || "layering".equals(phase); }
         int done() { int n = 0; for (StepState s : steps.values()) if (!"wait".equals(s.state) && !"run".equals(s.state)) n++; return n; }
         synchronized void save() {
@@ -118,7 +131,7 @@ final class LiveAvatarMaker {
         if (running != null && running.busy()) throw new IllegalStateException("만들던 아바타가 아직 진행 중이에요.");
         String id = LiveAvatarStore.newId();
         JSONObject about = new JSONObject().put("name", name == null || name.isBlank() ? "아바타" : name.strip()).put("made", System.currentTimeMillis())
-            .put("description", description == null ? "" : description.strip()).put("style", style).put("reference", reference != null).put("tries", 2);
+            .put("description", description == null ? "" : description.strip()).put("style", style).put("reference", reference != null).put("tries", 3);
         Job j = new Job(context.getApplicationContext(), store, id, about);
         if (!j.work.isDirectory() && !j.work.mkdirs()) throw new IllegalStateException("저장할 폴더를 만들지 못했어요.");
         if (reference != null) Files.write(new File(j.work, "reference.png").toPath(), reference);
@@ -199,26 +212,31 @@ final class LiveAvatarMaker {
         if (!j.store.antigravity.connected()) throw new IllegalStateException("레이어를 나누려면 안티그래비티 연결이 필요해요. 설정 → AI 연결 → 안티그래비티에서 로그인해 주세요.");
         if (candidate != null) {
             Files.copy(candidate.toPath(), new File(j.work, "base.png").toPath(), java.nio.file.StandardCopyOption.REPLACE_EXISTING);
-            for (StepState s : j.steps.values()) { s.state = "wait"; s.tries = 0; s.best = Double.NaN; s.file = ""; }
+            for (StepState s : j.steps.values()) { s.clear(); s.model = ""; }
             j.about.put("chosen", candidate.getName());
         }
         j.about.put("tries", LiveAvatarPlan.tries(tries));
         resume(j);
     }
-    /** Runs the steps not done yet, then builds the rig. */
+    /** Runs the steps not done yet (a failed step again from its first try), then builds the rig when every part is there. */
     static void resume(Job j) {
         Job fresh = j.pool.isShutdown() ? reopen(j) : j;
         fresh.phase = "layering"; fresh.error = ""; fresh.note = ""; fresh.stopped.set(false); fresh.save(); tell(fresh);
         List<StepState> left = new ArrayList<>();
-        for (StepState s : fresh.steps.values()) if (!"ok".equals(s.state) && !"weak".equals(s.state) && !"none".equals(s.state)) left.add(s);
+        for (StepState s : fresh.steps.values()) if (!"ok".equals(s.state) && !"weak".equals(s.state)) { if ("failed".equals(s.state)) s.clear(); left.add(s); }
         AtomicInteger open = new AtomicInteger(left.size());
-        Runnable finish = () -> fresh.pool.execute(() -> build(fresh));
+        Runnable finish = () -> fresh.pool.execute(() -> {
+            List<String> failed = fresh.failed();
+            if (failed.isEmpty()) { build(fresh); return; }
+            fresh.phase = "failed"; fresh.note = "";
+            fresh.error = "나노바나나3로 그리지 못한 부위가 있어요 · " + String.join(", ", failed) + " · 다시 그리면 그 부위만 다시 그려요";
+            report(fresh); fresh.save(); tell(fresh);
+        });
         if (left.isEmpty()) { finish.run(); return; }
-        // the cut first: the others' scores do not need it, but a failing connection shows at once
         for (StepState s : left) fresh.pool.execute(() -> {
             try { runStep(fresh, s); }
             catch (java.util.concurrent.CancellationException stopped) { s.state = "wait"; }
-            catch (Exception e) { s.state = s.usable() ? "weak" : s.step.optional() ? "none" : "none"; s.note = message(e); if (fresh.error.isEmpty() && !s.step.optional()) fresh.error = s.step.label() + ": " + message(e); }
+            catch (Exception e) { s.state = "failed"; s.why = "나노바나나3 호출이 실패했어요 · " + message(e); }
             finally { fresh.save(); tell(fresh); if (open.decrementAndGet() == 0 && !fresh.stopped.get()) finish.run(); }
         });
     }
@@ -226,61 +244,94 @@ final class LiveAvatarMaker {
 
     private static void runStep(Job j, StepState s) throws Exception {
         Img base = j.base();
-        s.state = "run"; tell(j);
-        int max = j.tries();
+        s.state = "run"; s.why = ""; tell(j);
+        int max = j.tries(); String last = "";
         while (s.tries < max && !j.stopped.get()) {
             int n = ++s.tries; s.note = n > 1 ? n + "번째 그리는 중" : ""; tell(j);
             JSONObject raw = new JSONObject().put("prompt", LiveAvatarPlan.partPrompt(s.step, j.key)).put("aspect", "portrait").put("edit", true).put("renderer", WorkBook.ANTIGRAVITY);
             JSONArray sources = new JSONArray().put(source(j.baseBytes));
             AtomicReference<Runnable> cancel = new AtomicReference<>(); j.cancels.add(cancel);
-            byte[] bytes;
+            JSONObject picture;
             try {
-                JSONObject picture = PictureMaker.draw(j.store, Drawing.directArguments(raw.toString()), sources, cancel, () -> { if (j.stopped.get()) throw new java.util.concurrent.CancellationException(); }, false);
-                bytes = Base64.getMimeDecoder().decode(picture.optString("data"));
+                picture = PictureMaker.draw(j.store, Drawing.directArguments(raw.toString()), sources, cancel, () -> { if (j.stopped.get()) throw new java.util.concurrent.CancellationException(); }, false);
             } catch (java.util.concurrent.CancellationException stopped) { throw stopped; }
-            catch (Exception e) { s.note = message(e); if (n >= max) throw e; continue; }
-            finally { j.cancels.remove(cancel); }
-            Bitmap b = decode(bytes); if (b == null) continue;
+            catch (Exception e) {
+                last = "나노바나나3 호출이 실패했어요 · " + message(e);
+                tried(s, "", "", "", Double.NaN, last); continue;
+            } finally { j.cancels.remove(cancel); }
+            String model = picture.optString("imageModel"), kind = picture.optString("imageModelKind", "unknown");
+            if (!model.isEmpty()) s.model = model;
+            byte[] bytes = Base64.getMimeDecoder().decode(picture.optString("data"));
+            Bitmap b = decode(bytes);
             String name = s.step.key() + "-" + n + ".png";
-            Files.write(new File(j.work, name).toPath(), bytes);
-            Img pic = img(b, base.w(), base.h());
-            Fit fit; double score;
-            if (s.step.kind() == LiveAvatarPlan.Kind.LAYER) {
-                float[] a = LiveLayers.keyAlpha(pic, LiveLayers.KEYS[j.key]);
-                fit = LiveLayers.register(base, pic, LiveLayers.layerWeight(base, pic, a, j.character));
-                score = LiveLayers.layerScore(base, LiveLayers.place(pic, fit, base.w(), base.h()), LiveLayers.place(a, base.w(), base.h(), fit, base.w(), base.h()), j.character, s.step.min(), s.step.max(), s.step.optional());
-            } else {
-                fit = LiveLayers.register(base, pic, null);
-                score = LiveCut.score(base, LiveLayers.place(pic, fit, base.w(), base.h()), j.character, s.step.min(), s.step.max());
+            if (b != null) { Files.write(new File(j.work, name).toPath(), bytes); keep(j, name, bytes); }
+            if ("other".equals(kind)) {
+                // another account model drew it: another try draws with the same one, so this part stops here
+                last = model + "로 그려져서 쓰지 않았어요 · 나노바나나3로 그린 그림만 써요";
+                tried(s, name, model, kind, Double.NaN, last);
+                break;
             }
-            if (Double.isNaN(s.best) || score < s.best) { s.best = score; s.file = name; s.scale = fit.scale(); s.dx = fit.dx(); s.dy = fit.dy(); }
+            if (b == null) { last = "나노바나나3가 읽을 수 있는 그림을 주지 않았어요"; tried(s, "", model, kind, Double.NaN, last); continue; }
+            LiveParts.Try t = LiveParts.measure(base, j.character, s.step, img(b, base.w(), base.h()), j.key);
+            tried(s, name, model, kind, t.score(), t.why());
+            if (!t.usable()) { last = t.why().isEmpty() ? "부위가 잘 그려지지 않았어요" : t.why(); continue; }
+            if (Double.isNaN(s.best) || t.score() < s.best) { s.best = t.score(); s.file = name; s.scale = t.fit().scale(); s.dx = t.fit().dx(); s.dy = t.fit().dy(); }
             j.save();
             if (s.best <= LiveAvatarPlan.GOOD) break;
         }
         if (j.stopped.get()) throw new java.util.concurrent.CancellationException();
-        s.state = !s.usable() ? "none" : s.best <= LiveAvatarPlan.GOOD ? "ok" : "weak";
-        s.note = "none".equals(s.state) ? (s.step.optional() ? "없이 만들어요" : "잘 나뉘지 않았어요") : "";
+        s.state = !s.usable() ? "failed" : s.best <= LiveAvatarPlan.GOOD ? "ok" : "weak";
+        s.why = "failed".equals(s.state) ? (last.isEmpty() ? "잘 그려지지 않았어요" : last) : "";
+        s.note = "";
+    }
+    private static void tried(StepState s, String file, String model, String kind, double score, String why) {
+        try { synchronized (s.history) { s.history.put(new JSONObject().put("file", file).put("model", model).put("kind", kind).put("score", Double.isNaN(score) ? -1 : Math.round(score * 10) / 10.0).put("why", why)); } }
+        catch (Exception ignored) { /* the history is only for the report */ }
+    }
+
+    // ── the check pictures, in the 들퍼레 folder ─────────────────────────────────────────
+    /** One Nano Banana picture, kept in the 들퍼레 folder's 아바타 확인 (the avatar's own folder keeps it too). */
+    private static void keep(Job j, String name, byte[] bytes) {
+        try {
+            String file = folder(j) + "-" + name;
+            SharedMediaOutput.save(j.app, "live-avatar-" + j.id + "-" + name + "-" + bytes.length, SharedMediaOutput.AVATAR, file, "image/" + (bytes.length > 3 && (bytes[0] & 0xFF) == 0xFF ? "jpeg" : "png"), bytes, () -> {});
+        } catch (Throwable e) { j.note = "확인용 그림을 들퍼레 폴더에 저장하지 못했어요 · " + message(e); }
+    }
+    private static String folder(Job j) { return "avatar-" + j.id.replaceAll("[^A-Za-z0-9_-]", ""); }
+    /** The report (each step's tries, scores, the model and why), and the original, in the 들퍼레 folder. */
+    static void report(Job j) {
+        try {
+            JSONObject r = new JSONObject().put("avatar", j.id).put("name", j.name()).put("key", j.key).put("phase", j.phase).put("error", j.error)
+                .put("model", j.model()).put("made", System.currentTimeMillis());
+            JSONObject st = new JSONObject();
+            for (Map.Entry<String, StepState> e : j.steps.entrySet()) st.put(e.getKey(), e.getValue().json());
+            r.put("steps", st);
+            byte[] bytes = r.toString(1).getBytes(java.nio.charset.StandardCharsets.UTF_8);
+            SharedMediaOutput.save(j.app, "live-avatar-" + j.id + "-report-" + System.currentTimeMillis(), SharedMediaOutput.AVATAR, folder(j) + "-report-" + System.currentTimeMillis() + ".json", "application/json", bytes, () -> {});
+            if (!j.about.optBoolean("baseSaved")) {
+                j.base();
+                SharedMediaOutput.save(j.app, "live-avatar-" + j.id + "-base", SharedMediaOutput.AVATAR, folder(j) + "-base.png", "image/png", j.baseBytes, () -> {});
+                j.about.put("baseSaved", true);
+            }
+        } catch (Throwable e) { j.note = "확인용 기록을 들퍼레 폴더에 저장하지 못했어요 · " + message(e); }
     }
 
     // ── the rig ───────────────────────────────────────────────────────────────────────
-    /** The rig from the best tries: LiveCut cuts the parts, each saved as its own PNG, and the rig (LiveRig) as rig.json. */
+    /** The rig from the best tries: LiveParts cuts the parts, each saved as its own PNG, and the rig (LiveRig) as rig.json. */
     private static void build(Job j) {
         try {
             j.note = "부위를 자르는 중"; tell(j);
             Img base = j.base(); int w = base.w(), h = base.h();
-            Map<String, Img> pics = new HashMap<>(); Map<String, float[]> alphas = new HashMap<>(); Map<String, Img> layers = new HashMap<>();
+            Map<String, LiveParts.Layer> layers = new HashMap<>();
             for (StepState s : j.steps.values()) {
-                if (!s.usable() || s.best >= 999) continue;
-                Bitmap b = decode(Files.readAllBytes(new File(j.work, s.file).toPath())); if (b == null) continue;
-                Img pic = img(b, w, h); Fit fit = new Fit(s.scale, s.dx, s.dy, s.best);
-                if (s.step.kind() == LiveAvatarPlan.Kind.LAYER) {
-                    float[] a = LiveLayers.keyAlpha(pic, LiveLayers.KEYS[j.key]);
-                    if (LiveLayers.coverage(a) < 0.0015) continue; // an optional part that is not there
-                    alphas.put(s.step.key(), LiveLayers.place(a, w, h, fit, w, h));
-                    layers.put(s.step.key(), LiveLayers.place(pic, fit, w, h));
-                } else pics.put(s.step.key(), LiveLayers.place(pic, fit, w, h));
+                Bitmap b = s.usable() ? decode(Files.readAllBytes(new File(j.work, s.file).toPath())) : null;
+                if (b == null) { s.state = "failed"; s.why = "고른 그림을 읽지 못했어요"; continue; }
+                LiveParts.Try t = LiveParts.measure(base, j.character, s.step, img(b, w, h), j.key);
+                if (!t.usable()) { s.state = "failed"; s.why = t.why(); continue; }
+                layers.put(s.step.key(), t.layer());
             }
-            LiveCut.Result cut = LiveCut.cut(base, j.character, pics, layers.get("hair_back"), alphas.get("hair_back"), alphas.get("hair_front"));
+            if (!j.failed().isEmpty()) throw new LiveParts.Missing("", "다시 그려야 할 부위가 있어요");
+            LiveCut.Result cut = LiveParts.cut(base, j.character, layers);
             File dir = LiveAvatarStore.dir(j.app, j.id);
             Map<LiveCut.Piece, String> files = new HashMap<>(); int n = 0;
             for (LiveCut.Piece p : cut.pieces) {
@@ -291,14 +342,20 @@ final class LiveAvatarMaker {
                 files.put(p, name);
             }
             JSONObject rig = cut.rig(files).json().put("name", j.name()).put("made", System.currentTimeMillis()).put("thumb", "thumb.png")
-                .put("missing", new JSONArray(cut.missing)).put("variants", new JSONArray(pics.keySet()));
+                .put("missing", new JSONArray(cut.missing)).put("model", j.model()).put("parts", "nb3-layers");
             float headW = cut.rx * 2;
             thumb(dir, base, new Box(Math.round(cut.hcx - headW / 2), Math.round(cut.top), Math.round(cut.hcx + headW / 2), Math.round(cut.chin)));
             LiveAvatarStore.write(new File(dir, LiveAvatarStore.RIG), rig);
-            j.phase = "done"; j.note = ""; j.save();
+            j.phase = "done"; j.note = ""; report(j); j.save();
             if (LiveAvatarStore.current(j.app).isEmpty()) LiveAvatarStore.current(j.app, j.id); else AssistantProfile.refreshAll();
+        } catch (LiveParts.Missing m) {
+            StepState s = j.steps.get(m.step);
+            if (s != null) { s.state = "failed"; s.why = m.getMessage(); }
+            j.phase = "failed"; j.note = "";
+            j.error = "부위를 맞추지 못했어요 · " + String.join(", ", j.failed()) + " · 다시 그리면 그 부위만 다시 그려요";
+            report(j); j.save();
         } catch (Throwable e) {
-            j.phase = "failed"; j.error = "리그를 만들지 못했어요 · " + message(e); j.save();
+            j.phase = "failed"; j.error = "리그를 만들지 못했어요 · " + message(e); report(j); j.save();
         }
         tell(j);
     }

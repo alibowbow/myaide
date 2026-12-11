@@ -613,11 +613,11 @@ public final class LiveCut {
         return p;
     }
 
-    private static void add(Result r, String role, int side, String shape, Img src, float[] alpha, Box box, int w, int h) {
+    static void add(Result r, String role, int side, String shape, Img src, float[] alpha, Box box, int w, int h) {
         if (box.empty()) return;
         r.pieces.add(piece(role, side, shape, src, alpha, box, w, h));
     }
-    private static Piece piece(String role, int side, String shape, Img src, float[] alpha, Box box, int w, int h) {
+    static Piece piece(String role, int side, String shape, Img src, float[] alpha, Box box, int w, int h) {
         int bw = box.width(), bh = box.height(); int[] px = new int[bw * bh];
         for (int y = 0; y < bh; y++) for (int x = 0; x < bw; x++) {
             int i = (box.top() + y) * w + box.left() + x; float a = Math.min(1, alpha[i]);
@@ -646,7 +646,7 @@ public final class LiveCut {
      * away up top), each side lock (the hair beside the face below the bangs' line) and the bangs. Each overlaps the bangs a little
      * where they meet (drawn over them), so no seam shows when they swing apart.
      */
-    private static void frontHair(Result r, Img src, float[] front, int w, int h) {
+    static void frontHair(Result r, Img src, float[] front, int w, int h) {
         float[] hard = threshold(front, 0.5f);
         int rr = Math.max(3, Math.round(r.rx * 0.07f));
         float[] opened = LiveLayers.grow(LiveLayers.grow(hard, w, h, -rr), w, h, rr + 1);
@@ -701,7 +701,7 @@ public final class LiveCut {
     }
 
     /** The biggest 4-connected piece of a mask, opened by one px first (a one-px rim is no tooth). */
-    private static boolean[] largest(boolean[] m, int w, int h) {
+    static boolean[] largest(boolean[] m, int w, int h) {
         boolean[] er = new boolean[m.length], op = new boolean[m.length];
         for (int y = 1; y < h - 1; y++) for (int x = 1; x < w - 1; x++) { int i = y * w + x; er[i] = m[i] && m[i - 1] && m[i + 1] && m[i - w] && m[i + w]; }
         for (int y = 1; y < h - 1; y++) for (int x = 1; x < w - 1; x++) { int i = y * w + x; op[i] = m[i] && (er[i] || er[i - 1] || er[i + 1] || er[i - w] || er[i + w]); }
@@ -723,7 +723,7 @@ public final class LiveCut {
      * light below. The mouth keeps its dark inside where they were, so they can move in it (the teeth with the upper lip, the
      * tongue with the jaw), kept inside its shape.
      */
-    private static void splitMouth(Result r, Piece p) {
+    static void splitMouth(Result r, Piece p) {
         Img im = p.img(); int bw = im.w(), bh = im.h(); int[] px = im.px();
         boolean[] teeth = new boolean[px.length], tongue = new boolean[px.length], inside = new boolean[px.length];
         // the mouth's inside: what lies two px in from its edge, and darker than the lips' outline around it (the skin's blend with the
@@ -877,7 +877,7 @@ public final class LiveCut {
     static float[] rect(int w, int h, Box b) { float[] m = new float[w * h]; for (int y = Math.max(0, b.top()); y < Math.min(h, b.bottom()); y++) for (int x = Math.max(0, b.left()); x < Math.min(w, b.right()); x++) m[y * w + x] = 1; return m; }
     static double share(float[] m, float[] of) { double a = 0, b = 0; for (int i = 0; i < m.length; i += 2) { a += m[i] > 0.5f ? 1 : 0; b += of[i] > 0.5f ? 1 : 0; } return b == 0 ? 0 : a / b; }
     static double sum(float[] m, Box b, int w) { double s = 0; for (int y = b.top(); y < b.bottom(); y++) for (int x = b.left(); x < b.right(); x++) s += m[y * w + x]; return s; }
-    private static int area(Box b) { return b == null ? 0 : b.width() * b.height(); }
+    static int area(Box b) { return b == null ? 0 : b.width() * b.height(); }
     private static Img whiteImg(int w, int h) { int[] px = new int[w * h]; java.util.Arrays.fill(px, 0xFFFFFFFF); return new Img(px, w, h); }
 
     /** pic moved by the whole pixels (within ±6) that best match master around roi, not counting skip (the feature that changed). */

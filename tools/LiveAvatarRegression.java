@@ -14,7 +14,7 @@ public final class LiveAvatarRegression {
     private static void ok(boolean c, String what) { checks++; if (!c) throw new AssertionError(what); }
 
     public static void main(String[] args) throws Exception {
-        lips(); looks(); motion(); layers(); plan(); chat(); rig();
+        lips(); looks(); motion(); layers(); plan(); chat(); rig(); parts();
         System.out.println("Live avatar checks passed: " + checks);
     }
 
@@ -217,9 +217,58 @@ public final class LiveAvatarRegression {
         for (LiveAvatarPlan.Step s : LiveAvatarPlan.STEPS)
             for (int key = 0; key < LiveLayers.KEYS.length; key++) { String p = LiveAvatarPlan.partPrompt(s, key); ok(p != null && p.length() > 40, "a prompt for " + s.key()); }
         ok(LiveAvatarPlan.step("mouth_a") != null && LiveAvatarPlan.step("nope") == null, "steps by key");
-        ok(LiveAvatarPlan.step("bald") != null && LiveAvatarPlan.step("faceless") != null && LiveAvatarPlan.step("eyes_closed") != null, "the v2 pictures: bald, faceless, eyes closed");
+        for (String k : new String[]{"hair_back", "head", "torso", "arms", "hair_front", "eyes", "brows", "mouth", "blank_eyes", "irises", "eyes_closed", "eyes_smile", "mouth_a", "mouth_o"})
+            ok(LiveAvatarPlan.step(k) != null && !LiveAvatarPlan.step(k).optional(), "every part drawn on its own and none left out: " + k);
+        ok(LiveAvatarPlan.step("bald") == null && LiveAvatarPlan.step("faceless") == null, "no whole-picture redraws to diff");
+        for (LiveAvatarPlan.Step s : LiveAvatarPlan.STEPS) ok(LiveAvatarPlan.partPrompt(s, 0).contains("#00FF00"), "each part on the key color: " + s.key());
         ok(LiveAvatarPlan.tries(0) == 1 && LiveAvatarPlan.tries(99) == 8, "tries kept 1 to 8");
         String c = LiveAvatarPlan.characterPrompt("은발 단발 소녀", "chibi", true);
         ok(c.contains("은발") && c.toLowerCase().contains("chibi"), "the character prompt keeps the words and the style");
+    }
+
+    /** The fourth form: one picture per part (as LiveAvatarFrames draws them, as Nano Banana 3 is asked for), cut by LiveParts. */
+    static void parts() throws Exception {
+        java.util.Map<String, LiveLayers.Img> pics = new java.util.HashMap<>();
+        java.util.Map<String, LiveParts.Try> tries = new java.util.HashMap<>();
+        LiveAvatarFrames.Rig made = LiveAvatarFrames.makeParts(new java.util.Random(7), null, pics, tries);
+        for (LiveAvatarPlan.Step s : LiveAvatarPlan.STEPS) ok(tries.get(s.key()).usable() && tries.get(s.key()).score() <= LiveAvatarPlan.GOOD, "a clean part picture measures good: " + s.key() + " " + tries.get(s.key()).score());
+        ok(made.cut().missing.isEmpty(), "nothing missing: " + made.cut().missing);
+        java.util.Set<String> roles = new java.util.HashSet<>();
+        int green = 0;
+        for (LiveCut.Piece p : made.cut().pieces) {
+            roles.add(p.role() + (p.shape().isEmpty() ? "" : ":" + p.shape()));
+            for (int c : p.img().px()) { int al = c >>> 24, r = (c >> 16) & 255, g = (c >> 8) & 255, b = c & 255; if (al > 40 && g > r + 40 && g > b + 40) green++; }
+        }
+        for (String r : new String[]{"hair_back", "body", "arm", "hair_front:bangs", "eye", "brow", "mouth:closed", "eye_white", "sclera", "iris", "eye_closed", "eye_smile", "mouth:a", "mouth:i", "mouth:u", "mouth:e", "mouth:o", "mouth:smile", "mouth:frown", "teeth:a", "tongue:a"})
+            ok(roles.contains(r), "the rig has " + r);
+        ok(green < 20, "no key green left on the parts' edges: " + green);
+        LiveRig rig = made.rig();
+        ok(rig.part(LiveRig.EYE_CLOSED, 0, "") != null && rig.part(LiveRig.EYE_CLOSED, 1, "") != null, "both eyes shut with their own pictures");
+        // a mouth shape drawn 24 px off: set back on the mouth
+        LiveLayers.Img master = made.master();
+        float[] character = LiveLayers.backgroundAlpha(master, LiveLayers.corner(master));
+        java.util.Map<String, LiveParts.Layer> layers = new java.util.HashMap<>();
+        for (java.util.Map.Entry<String, LiveParts.Try> e : tries.entrySet()) layers.put(e.getKey(), e.getValue().layer());
+        LiveLayers.Img a = pics.get("mouth_a");
+        int w = a.w(), h = a.h(); int[] off = new int[w * h];
+        for (int y = 0; y < h; y++) for (int x = 0; x < w; x++) off[y * w + x] = x >= 24 ? a.px()[y * w + x - 24] : 0xFF00FF00;
+        LiveParts.Try shifted = LiveParts.measure(master, character, LiveAvatarPlan.step("mouth_a"), new LiveLayers.Img(off, w, h), 0);
+        ok(shifted.usable(), "a mouth drawn off its place is still a mouth: " + shifted.why());
+        java.util.Map<String, LiveParts.Layer> moved = new java.util.HashMap<>(layers); moved.put("mouth_a", shifted.layer());
+        LiveCut.Result cut = LiveParts.cut(master, character, moved);
+        LiveCut.Piece closed = null, open = null;
+        for (LiveCut.Piece p : cut.pieces) if ("mouth".equals(p.role())) { if ("closed".equals(p.shape())) closed = p; if ("a".equals(p.shape())) open = p; }
+        ok(closed != null && open != null && Math.abs(open.box().cx() - closed.box().cx()) < 4, "the open mouth set on the closed one: " + (open == null ? "none" : open.box().cx() + " vs " + closed.box().cx()));
+        // a part left out stops the avatar and names the part, nothing guessed in its place
+        java.util.Map<String, LiveParts.Layer> less = new java.util.HashMap<>(layers); less.remove("eyes_smile");
+        String named = ""; try { LiveParts.cut(master, character, less); } catch (LiveParts.Missing m) { named = m.step; }
+        ok("eyes_smile".equals(named), "a missing part named: " + named);
+        // a picture whose background is not the key, or an empty one, is not used
+        int[] gray = new int[w * h]; java.util.Arrays.fill(gray, 0xFFE6E6E6);
+        ok(!LiveParts.measure(master, character, LiveAvatarPlan.step("eyes"), new LiveLayers.Img(gray, w, h), 0).usable(), "a picture with no key background is refused");
+        int[] empty = new int[w * h]; java.util.Arrays.fill(empty, 0xFF00FF00);
+        ok(!LiveParts.measure(master, character, LiveAvatarPlan.step("eyes"), new LiveLayers.Img(empty, w, h), 0).usable(), "an empty picture is refused");
+        // the whole character handed back as the eyes: too much is left
+        ok(!LiveParts.measure(master, character, LiveAvatarPlan.step("eyes"), pics.get("torso"), 0).usable(), "another part handed back as the eyes is refused");
     }
 }

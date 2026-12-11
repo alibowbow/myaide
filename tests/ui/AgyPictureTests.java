@@ -50,6 +50,8 @@ public class AgyPictureTests {
                 Files.createDirectories(dir);
                 if (fault.equals("wrong-file")) name = "old_image";
                 Files.write(dir.resolve(name + "_12345.png"), Base64.getDecoder().decode(PNG));
+                if (fault.equals("nb3")) Files.writeString(dir.resolve("trajectory.json"), "{\"imageModel\":\"gemini-nano-banana-3\"}");
+                if (fault.equals("nb2")) Files.writeString(dir.resolve("trajectory.json"), "{\"imageModel\":\"gemini-3.1-flash-image\"}");
                 return fault.equals("wrong-session") ? "different-session" : SESSION;
             });
         } finally { if (lastJob.get() != null) assertFalse(Files.exists(lastJob.get())); }
@@ -61,6 +63,13 @@ public class AgyPictureTests {
             assertEquals(PNG, image.getString("data")); assertEquals("png", image.getString("format"));
             assertEquals("Antigravity", image.getString("model"));
         }
+    }
+    @Test public void namesTheImageModelTheCliRecorded() throws Exception {
+        assertEquals("unknown", run(true, "").getString("imageModelKind"));
+        JSONObject nb3 = run(true, "nb3");
+        assertEquals("nb3", nb3.getString("imageModelKind")); assertEquals("gemini-nano-banana-3", nb3.getString("imageModel"));
+        assertEquals("Antigravity", nb3.getString("model"));
+        assertEquals("other", run(true, "nb2").getString("imageModelKind"));
     }
     @Test public void refusesMissingSourceTextOnlyWrongSessionAndStaleFile() {
         for (String fault : new String[]{"no-original", "text-only", "wrong-session", "wrong-file"})

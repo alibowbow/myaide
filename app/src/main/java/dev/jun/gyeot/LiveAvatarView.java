@@ -42,6 +42,12 @@ final class LiveAvatarView extends View {
 
     @Override protected boolean verifyDrawable(android.graphics.drawable.Drawable who) { return who == avatar || super.verifyDrawable(who); }
     @Override protected void onSizeChanged(int w, int h, int ow, int oh) { if (avatar != null) avatar.setBounds(getPaddingLeft(), getPaddingTop(), w - getPaddingRight(), h - getPaddingBottom()); }
+    /** The room the activity leaves the avatar (above the dock and its open panel) can change with no change of size. */
+    @Override public void setPadding(int left, int top, int right, int bottom) {
+        boolean same = left == getPaddingLeft() && top == getPaddingTop() && right == getPaddingRight() && bottom == getPaddingBottom();
+        super.setPadding(left, top, right, bottom);
+        if (!same && avatar != null && getWidth() > 0) { avatar.setBounds(left, top, getWidth() - right, getHeight() - bottom); invalidate(); }
+    }
     @Override protected void onAttachedToWindow() { super.onAttachedToWindow(); if (avatar != null) avatar.start(); }
     @Override protected void onDetachedFromWindow() { if (avatar != null) avatar.stop(); super.onDetachedFromWindow(); }
     @Override protected void onVisibilityChanged(View changed, int visibility) {

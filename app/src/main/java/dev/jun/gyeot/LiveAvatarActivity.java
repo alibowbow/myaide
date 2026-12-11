@@ -83,7 +83,7 @@ public final class LiveAvatarActivity extends Activity {
     private View emptyAction;
     private EditText nameIn, descIn;
     private String style = LiveAvatarPlan.STYLES[0][0];
-    private int count = 4, tries = 2;
+    private int count = 4, tries = 3;
     private byte[] reference;
     private TextView referenceNote;
     private ImageView referenceThumb;
@@ -118,12 +118,14 @@ public final class LiveAvatarActivity extends Activity {
             tp.topMargin = bars.top + ui.dp(8); tp.leftMargin = bars.left + ui.dp(12); tp.rightMargin = bars.right + ui.dp(12); topBar.setLayoutParams(tp);
             FrameLayout.LayoutParams dp = (FrameLayout.LayoutParams) dock.getLayoutParams();
             dp.bottomMargin = Math.max(bars.bottom, ime) + ui.dp(10); dp.leftMargin = bars.left + ui.dp(12); dp.rightMargin = bars.right + ui.dp(12); dock.setLayoutParams(dp);
-            // The avatar keeps its place when the keyboard opens: only the bars move it.
-            stage.setPadding(bars.left + ui.dp(4), bars.top + ui.dp(78), bars.right + ui.dp(4), bars.bottom + ui.dp(150));
+            // The avatar keeps its place when the keyboard opens: only the bars (and the dock's own height) move it.
+            stageBars = bars; placeStage();
             insetTop = bars.top; placeBubble();
             FrameLayout.LayoutParams jp = (FrameLayout.LayoutParams) jobPill.getLayoutParams(); jp.topMargin = bars.top + ui.dp(70); jobPill.setLayoutParams(jp);
             return insets;
         });
+        // the avatar stands above the dock and its open panel (표정, 동작…), so they never cover its body (준, after 0.4.903)
+        dock.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> { if (b - t != ob - ot) v.post(this::placeStage); });
         root.requestApplyInsets();
         LiveAvatarMaker.Job unfinished = LiveAvatarMaker.job;
         if (unfinished == null) io.execute(this::reopenUnfinished);
@@ -848,8 +850,9 @@ public final class LiveAvatarActivity extends Activity {
         boolean based = new File(j.work, "base.png").isFile();
         boolean layering = "layering".equals(j.phase), paused = "paused".equals(j.phase), failed = "failed".equals(j.phase);
         int total = Math.max(1, j.steps.size()), done = j.done();
+        java.util.List<String> redo = j.failed();
         String headline = layering ? "부위를 나누는 중 · " + done + "/" + total
-            : failed ? "멈췄어요" : paused ? "잠시 멈춤 · " + done + "/" + total
+            : failed && !redo.isEmpty() ? "다시 그려야 할 부위 " + redo.size() + "개" : failed ? "멈췄어요" : paused ? "잠시 멈춤 · " + done + "/" + total
             : j.drawing.get() > 0 ? "후보 " + j.drawing.get() + "장 그리는 중" : "마음에 드는 그림을 골라 주세요";
         sheet.heading.setText(j.name());
         if (sheet.subheading != null) sheet.subheading.setText("아바타 만들기");
@@ -863,6 +866,12 @@ public final class LiveAvatarActivity extends Activity {
         String sub = !j.error.isEmpty() ? j.error : !j.note.isEmpty() ? j.note
             : layering ? "부위마다 잘 나올 때까지 다시 그려요. 화면을 닫아도 계속해요." : j.candidates.isEmpty() ? "잠시만 기다려 주세요." : "누르면 그 그림으로 부위를 나눠요.";
         TextView subLine = ui.text(sub, 12.5f, 480, j.error.isEmpty() ? Ui.MUTED : Ui.ERROR); subLine.setPadding(0, ui.dp(2), 0, 0); words.addView(subLine);
+        if (based && (layering || paused || failed)) {
+            // which image model drew the parts, as Antigravity named it: 준 checks it is Nano Banana 3
+            String model = j.model();
+            TextView modelLine = ui.text("그린 모델 · " + (model.isEmpty() ? (done == 0 ? "그리면 보여요" : "이름을 확인하지 못했어요") : model), 11.5f, 560, Ui.MUTED);
+            modelLine.setPadding(0, ui.dp(3), 0, 0); words.addView(modelLine);
+        }
         head.addView(words, new LinearLayout.LayoutParams(0, -2, 1));
         body.addView(head);
 
@@ -887,6 +896,7 @@ public final class LiveAvatarActivity extends Activity {
             body.addView(triesRow);
             View more = ui.pill("후보 2장 더", R.drawable.ic_add, false, () -> { LiveAvatarMaker.more(j, 2); refreshJob(); });
             View second = j.drawing.get() > 0 ? ui.pill("그리기 멈추기", R.drawable.ic_stop, false, () -> LiveAvatarMaker.stop(j))
+                : based && failed && !redo.isEmpty() ? ui.pill("실패한 부위 다시 그리기", R.drawable.ic_play, true, () -> resume(j))
                 : based && !"done".equals(j.phase) ? ui.pill("이어서 나누기", R.drawable.ic_play, true, () -> resume(j)) : null;
             body.addView(ui.pills(more, second));
         }
@@ -895,7 +905,12 @@ public final class LiveAvatarActivity extends Activity {
             Ui.Flow chips = new Ui.Flow(this, ui.dp(6), ui.dp(6));
             for (LiveAvatarMaker.StepState s : j.steps.values()) chips.addView(stepChip(s), new ViewGroup.LayoutParams(-2, -2));
             body.addView(chips);
-            TextView legend = ui.footer("초록은 잘 나온 부위, 노랑은 쓸 만한 부위, 회색은 없이 만드는 부위예요. 칩을 누르면 자세히 보여요.");
+            // each part that could not be drawn, and why, in words (not only a red dot)
+            for (LiveAvatarMaker.StepState s : j.steps.values()) if ("failed".equals(s.state)) {
+                TextView line = ui.text(s.step.label() + " · " + (s.why.isEmpty() ? "잘 그려지지 않았어요" : s.why), 12.5f, 560, Ui.ERROR);
+                line.setPadding(ui.dp(4), ui.dp(8), ui.dp(4), 0); body.addView(line);
+            }
+            TextView legend = ui.footer("초록은 잘 나온 부위, 노랑은 쓸 만한 부위, 빨강은 나노바나나3로 다시 그려야 하는 부위예요. 그린 그림은 들퍼레 폴더의 아바타 확인에도 저장돼요.");
             legend.setPadding(ui.dp(4), ui.dp(10), ui.dp(4), 0); body.addView(legend);
             if (layering) body.addView(ui.pills(ui.pill("멈추기", R.drawable.ic_stop, false, () -> LiveAvatarMaker.stop(j))));
         }
@@ -903,15 +918,15 @@ public final class LiveAvatarActivity extends Activity {
     }
     /** One step as a small capsule: a dot in its state's color, its name, and a spinner dot while it is drawn. */
     private View stepChip(LiveAvatarMaker.StepState s) {
-        int color = switch (s.state) { case "ok" -> Ui.SUCCESS; case "weak" -> Ui.WARNING; case "run" -> Ui.ACCENT; case "none" -> s.step.optional() ? Ui.GRAY : Ui.ERROR; default -> Ui.SEPARATOR; };
+        int color = switch (s.state) { case "ok" -> Ui.SUCCESS; case "weak" -> Ui.WARNING; case "run" -> Ui.ACCENT; case "failed" -> Ui.ERROR; default -> Ui.SEPARATOR; };
         String word = switch (s.state) {
             case "run" -> s.tries > 1 ? s.tries + "번째 그리는 중" : "그리는 중";
             case "ok" -> "잘 나왔어요";
             case "weak" -> "쓸 만해요";
-            case "none" -> s.step.optional() ? "없이 만들어요" : "잘 나뉘지 않았어요";
+            case "failed" -> "다시 그려야 해요" + (s.why.isEmpty() ? "" : " · " + s.why);
             default -> "기다리는 중";
         };
-        if (!s.note.isEmpty() && !"none".equals(s.state)) word += " · " + s.note;
+        if (!s.note.isEmpty() && !"failed".equals(s.state)) word += " · " + s.note;
         boolean waiting = "wait".equals(s.state);
         TextView chip = ui.text(s.step.label() + ("run".equals(s.state) && s.tries > 1 ? " " + s.tries : ""), 12.5f, 600, waiting ? Ui.MUTED : Ui.TEXT);
         chip.setSingleLine(true); chip.setGravity(Gravity.CENTER_VERTICAL);
@@ -920,7 +935,7 @@ public final class LiveAvatarActivity extends Activity {
         GradientDrawable dot = new GradientDrawable(); dot.setShape(GradientDrawable.OVAL); dot.setColor(waiting ? Ui.MUTED & 0x66ffffff : color); dot.setBounds(0, 0, ui.dp(8), ui.dp(8));
         chip.setCompoundDrawablesRelative(dot, null, null, null); chip.setCompoundDrawablePadding(ui.dp(6));
         String said = s.step.label() + ": " + word;
-        chip.setContentDescription(said); chip.setFocusable(true); chip.setOnClickListener(v -> Toast.makeText(this, said, Toast.LENGTH_SHORT).show());
+        chip.setContentDescription(said); chip.setFocusable(true); chip.setOnClickListener(v -> Toast.makeText(this, said, "failed".equals(s.state) ? Toast.LENGTH_LONG : Toast.LENGTH_SHORT).show());
         return chip;
     }
 
@@ -980,7 +995,8 @@ public final class LiveAvatarActivity extends Activity {
         if (show) {
             boolean layering = "layering".equals(j.phase), paused = "paused".equals(j.phase), failed = "failed".equals(j.phase);
             int total = Math.max(1, j.steps.size()), done = j.done();
-            String where = layering ? "부위 나누는 중 " + done + "/" + total : failed ? "멈췄어요" : paused ? "잠시 멈춤 " + done + "/" + total
+            int redo = j.failed().size();
+            String where = layering ? "부위 나누는 중 " + done + "/" + total : failed && redo > 0 ? "다시 그릴 부위 " + redo + "개" : failed ? "멈췄어요" : paused ? "잠시 멈춤 " + done + "/" + total
                 : j.drawing.get() > 0 ? "후보 그리는 중" : "후보를 골라 주세요";
             jobPillText.setText(j.name() + " · " + where);
             jobPill.setContentDescription(j.name() + ", " + where + ", 열기");
@@ -995,6 +1011,14 @@ public final class LiveAvatarActivity extends Activity {
         if (avatarsBody != null && !show) refreshAvatars();
     }
     private int insetTop;
+    private android.graphics.Insets stageBars = android.graphics.Insets.NONE;
+    /** The stage's room: under the top bar and the job pill, above the dock however tall it is now (not the keyboard). */
+    private void placeStage() {
+        if (stage == null || dock == null) return;
+        int dockH = dock.getHeight() > 0 ? dock.getHeight() : ui.dp(160);
+        int bottom = stageBars.bottom + ui.dp(10) + dockH + ui.dp(6);
+        stage.setPadding(stageBars.left + ui.dp(4), stageBars.top + ui.dp(78), stageBars.right + ui.dp(4), bottom);
+    }
     private void placeBubble() {
         if (bubble == null) return;
         FrameLayout.LayoutParams bp = (FrameLayout.LayoutParams) bubble.getLayoutParams();
@@ -1002,7 +1026,7 @@ public final class LiveAvatarActivity extends Activity {
     }
     private void chooseCandidate(LiveAvatarMaker.Job j, File f) {
         if (j.busy() && j.drawing.get() == 0) return;
-        ui.confirm("이 그림으로 부위를 나눌까요? 나노바나나가 부위마다 최대 " + tries + "번씩 그려서 제일 잘 나온 걸 써요. 몇 분 걸릴 수 있어요.", "부위 나누기", () -> io.execute(() -> {
+        ui.confirm("이 그림으로 부위를 나눌까요? 나노바나나3가 부위마다 따로, 최대 " + tries + "번씩 그려서 제일 잘 나온 걸 써요. 몇 분 걸릴 수 있어요.", "부위 나누기", () -> io.execute(() -> {
             try { LiveAvatarMaker.choose(j, f, tries); }
             catch (Exception e) { main.post(() -> Toast.makeText(this, LiveAvatarMaker.message(e), Toast.LENGTH_LONG).show()); }
         })).show();

@@ -6,43 +6,47 @@ import java.util.Locale;
 /**
  * What the Live2D-style avatar is made of and what each picture asks for (준, 2026-12-11: "캐릭터를 gpt로 이용해 만들고",
  * "나노바나나가 레이어를 분리하고", "이미지 장수는 제한없이 퀄리티를 위해 더 생성 가능", "나노바나나3 이용 … 안티그래비티 구독으로").
- * GPT image draws the character (several candidates, 준 picks one); Nano Banana, through the Antigravity subscription, then
- * edits that one picture once per step. Second form (after 0.4.872, "레이어는 엉망"): no part is asked to be drawn alone from
- * scratch any more except the hair on a flat key color; every other step is the whole picture with one thing taken away or
- * changed (bald, faceless, the eyes blank, shut, smiling, each mouth shape), on the same canvas, so LiveCut can take each part
- * from the original itself where the two pictures differ. Each step may be drawn again until it is good (tries), and the best
- * try is kept (LiveCut.score, LiveLayers.layerScore). Pure Java: tools/LiveAvatarRegression checks the plan.
+ * GPT image draws the character (several candidates, 준 picks one); Nano Banana 3, through the Antigravity subscription, then
+ * edits that one picture once per step.
+ * Fourth form (준, after 0.4.903: "퀄이 너무한데… 도저히 못 쓸 정도", "레이어작업은 안티그래비티 나노바나나3로 해야돼 무조건"):
+ * no part is found any more by comparing a redrawn whole picture with the original (that left jagged edges, scalp bits, ghost
+ * arms), and nothing is guessed from the original when a picture fails. Every step is one part alone on a flat key color, on the
+ * same canvas: KEEP keeps a part exactly as the picture has it (the front hair, the eyes, the brows, the mouth, the arms, the
+ * irises, the accessories), MAKE draws a part the picture hides (the back hair whole, the bare head, the body without arms, the
+ * eyes without irises), SHAPE draws an expression piece in its place (the eyes shut or smiling, each mouth shape), which
+ * LiveParts sets on the eyes and mouth it measured. Each step may be drawn again until it is good (tries); a step that never
+ * is stops the avatar, and the making sheet says which part and offers to draw it again. Pure Java: tools/LiveAvatarRegression
+ * checks the plan.
  */
 public final class LiveAvatarPlan {
     private LiveAvatarPlan() {}
 
-    public enum Kind { LAYER, VARIANT }
-    /** One picture Nano Banana makes. min/max: for a layer, the share of the picture the kept part may cover; for a variant, the
-     *  share of the character that should change (LiveCut.CHANGE); optional: the avatar is made without it when it fails. */
+    public enum Kind { KEEP, MAKE, SHAPE }
+    /** One picture Nano Banana makes: one part alone on the key color. min/max: the share of the picture the part may cover;
+     *  optional: the character may not have it: an empty picture is then a good answer (no step is, for now: accessories stay
+     *  in the hair and the body pictures, where they are drawn, so none shows twice). */
     public record Step(String key, String label, Kind kind, String ask, double min, double max, boolean optional) {}
 
     public static final List<Step> STEPS = List.of(
-        new Step("bald", "머리카락 지우기", Kind.VARIANT, "the character has no hair at all: remove every hair (the bangs, the side locks, the hair on top and the back hair) and draw the bare scalp, the forehead, the ears and the sides of the face and neck in the same skin color and shading, as they would look under the hair. Keep the eyebrows, the eyes, the nose, the mouth, the body and the clothes exactly as they are", 0.03, 0.6, false),
-        new Step("faceless", "이목구비 지우기", Kind.VARIANT, "the face has no eyebrows, no eyes, no nose and no mouth: paint plain smooth skin, in the face's own skin color and shading, where the eyebrows, the eyes with their lashes, the nose and the mouth were. Keep the face's outline, the hair, the body and the clothes exactly as they are", 0.002, 0.09, false),
-        new Step("hair_front", "앞머리", Kind.LAYER, "ONLY the hair that lies in front of the face and the body: the bangs, the side locks and the hair on top of the head, exactly where they are. Remove the face, the back hair behind the head and the body", 0.0, 0.55, true),
-        new Step("hair_back", "뒷머리", Kind.LAYER, "ONLY the hair that lies behind the head and body (the back of the hair, long hair falling behind the shoulders), and continue it naturally where the head and the front hair covered it so it is one complete piece. Remove the face, the bangs and front hair, the body and the clothes", 0.0, 0.6, true),
-        new Step("blank_eyes", "빈 눈", Kind.VARIANT, "the eyes are empty: the whites of the eyes fill the whole eye openings, with no iris and no pupil. Keep the eyelids, the eyelashes and their shapes exactly", 0.0004, 0.03, true),
-        new Step("eyes_closed", "눈 감기", Kind.VARIANT, "both eyes are gently closed: each eye is a soft closed eyelid line with its lashes, as in a blink. Nothing else changes", 0.0008, 0.04, false),
-        new Step("eyes_smile", "웃는 눈", Kind.VARIANT, "both eyes are closed in a happy smile, curved upward like ^ ^. Nothing else changes", 0.0008, 0.04, true),
-        new Step("mouth_a", "입 ‘아’", Kind.VARIANT, "the mouth is open wide as when saying “ah”, showing the inside of the mouth and the tongue", 0.0002, 0.03, false),
-        new Step("mouth_i", "입 ‘이’", Kind.VARIANT, "the mouth is wide and a little open showing the teeth, as when saying “ee”", 0.0002, 0.03, true),
-        new Step("mouth_u", "입 ‘우’", Kind.VARIANT, "the lips are small, round and pushed forward, a little open, as when saying “oo”", 0.0002, 0.03, true),
-        new Step("mouth_e", "입 ‘에’", Kind.VARIANT, "the mouth is half open and wide, as when saying “eh”", 0.0002, 0.03, true),
-        new Step("mouth_o", "입 ‘오’", Kind.VARIANT, "the mouth is open in a round O, as when saying “oh”", 0.0002, 0.03, true),
-        new Step("mouth_smile", "미소 입", Kind.VARIANT, "the mouth is a happy open smile showing a little of the inside", 0.0002, 0.03, true),
-        new Step("mouth_frown", "시무룩 입", Kind.VARIANT, "the mouth is a small sad frown curving down", 0.0002, 0.03, true),
-        // third round (준: "이거 능가할 정도의 퀄로 고도화"): more pictures, each with one thing taken away or added, for more parts
-        // that move on their own (LiveCut)
-        new Step("no_shine", "눈 하이라이트 지우기", Kind.VARIANT, "the eyes have no highlights: remove every white or bright catchlight and sparkle from the irises and paint the iris's own color there, so each iris is plain. The eyelids, the lashes and the shape of the irises stay exactly", 0.00005, 0.01, true),
-        new Step("blush", "볼 홍조", Kind.VARIANT, "the cheeks are blushing: a soft pink flush across both cheeks under the eyes, in the picture's own style, with a few fine blush lines if the style uses them", 0.0005, 0.05, true),
-        new Step("no_ears", "귀 지우기", Kind.VARIANT, "the character has no ears: remove both ears and paint what is behind them (the hair, the neck or the background) there, as it would look. Nothing else changes", 0.0002, 0.03, true),
-        new Step("no_arms", "팔 지우기", Kind.VARIANT, "the character has no arms: remove both arms with their sleeves and hands, and paint the sides of the body and the clothes under them, whole and continuous, and the background beside them. The shoulders, the torso, the head and the hair stay exactly", 0.004, 0.3, true),
-        new Step("no_accessories", "장신구 지우기", Kind.VARIANT, "the character wears no accessories: remove every ornament that is not the hair, the face or the main clothes (hair clips, hair ribbons, bows, ties, badges, pendants, straps, earrings, cat ears, hats) and paint what is under each one. Everything else stays exactly", 0.0003, 0.12, true));
+        new Step("hair_back", "뒷머리", Kind.MAKE, "ONLY the hair that lies behind the head and the body (the back of the hair, long hair falling behind the shoulders), drawn as one complete piece: continue it naturally where the head, the face and the front hair covered it. No face, no bangs or front hair, no body, no clothes", 0.005, 0.6, false),
+        new Step("head", "맨얼굴 머리", Kind.MAKE, "ONLY the head and the neck as they look with no hair at all and an empty face: the bare scalp and forehead, the ears with any earrings, the nose, the cheeks, the jaw and the neck, in the face's own skin color and shading. Paint plain smooth skin where the eyebrows, the eyes and the mouth were. No hair of any kind, no body, no clothes", 0.02, 0.3, false),
+        new Step("torso", "몸통", Kind.MAKE, "ONLY the body below the neck: the shoulders, the chest and the clothes with everything worn on the body (ribbons, ties, badges, pendants), with both arms removed (no sleeves hanging, no hands): paint the sides of the body and the clothes whole where the arms covered them. No head, no neck, no hair", 0.04, 0.6, false),
+        new Step("arms", "팔", Kind.KEEP, "ONLY both arms with their sleeves and hands, exactly as they are", 0.004, 0.35, false),
+        new Step("hair_front", "앞머리", Kind.KEEP, "ONLY the hair that lies in front of the face and the body: the bangs, the side locks and the hair on top of the head, with any clips, ribbons or ornaments worn on that hair, exactly as they are", 0.004, 0.4, false),
+        new Step("eyes", "눈", Kind.KEEP, "ONLY the two eyes (the whites, the irises, the pupils, the highlights, the eyelids and the lashes), exactly as they are. No skin around them", 0.0004, 0.03, false),
+        new Step("brows", "눈썹", Kind.KEEP, "ONLY the two eyebrows, exactly as they are, whole even where hair covers them a little. No skin around them", 0.0001, 0.02, false),
+        new Step("mouth", "입", Kind.KEEP, "ONLY the mouth (the lips and their line), exactly as it is. No skin around it", 0.00003, 0.01, false),
+        new Step("blank_eyes", "빈 눈", Kind.MAKE, "ONLY the two eyes with the irises and pupils taken out: the whites fill the whole eye openings, and the eyelids, the lashes and the eye shapes stay exactly as they are. No skin around them", 0.0004, 0.03, false),
+        new Step("irises", "눈동자", Kind.KEEP, "ONLY the irises with their pupils and highlights, exactly as they are, whole even where the eyelids cover them a little. No whites, no lashes, no skin", 0.0001, 0.02, false),
+        new Step("eyes_closed", "감은 눈", Kind.SHAPE, "ONLY the two eyes gently closed, as in a blink: each a soft closed eyelid line with its lashes, in the picture's own line art and colors", 0.00005, 0.03, false),
+        new Step("eyes_smile", "웃는 눈", Kind.SHAPE, "ONLY the two eyes closed in a happy smile, each curved upward like ^ ^, in the picture's own line art and colors", 0.00005, 0.03, false),
+        new Step("mouth_a", "입 ‘아’", Kind.SHAPE, "ONLY the mouth open wide as when saying “ah”: the lips, the inside of the mouth and the tongue", 0.00003, 0.02, false),
+        new Step("mouth_i", "입 ‘이’", Kind.SHAPE, "ONLY the mouth wide and a little open showing the teeth, as when saying “ee”: the lips and the teeth", 0.00003, 0.02, false),
+        new Step("mouth_u", "입 ‘우’", Kind.SHAPE, "ONLY the mouth with the lips small, round and pushed forward, a little open, as when saying “oo”", 0.00003, 0.02, false),
+        new Step("mouth_e", "입 ‘에’", Kind.SHAPE, "ONLY the mouth half open and wide, as when saying “eh”: the lips and the inside of the mouth", 0.00003, 0.02, false),
+        new Step("mouth_o", "입 ‘오’", Kind.SHAPE, "ONLY the mouth open in a round O, as when saying “oh”: the lips and the inside of the mouth", 0.00003, 0.02, false),
+        new Step("mouth_smile", "미소 입", Kind.SHAPE, "ONLY the mouth in a happy open smile showing a little of the inside", 0.00003, 0.02, false),
+        new Step("mouth_frown", "시무룩 입", Kind.SHAPE, "ONLY the mouth in a small sad frown curving down", 0.00003, 0.02, false));
 
     public static Step step(String key) { for (Step s : STEPS) if (s.key().equals(key)) return s; return null; }
 
@@ -82,16 +86,18 @@ public final class LiveAvatarPlan {
     /** Nano Banana's prompt for a step, on the key color (LiveLayers.KEYS[key]). */
     public static String partPrompt(Step step, int key) {
         String keyWords = LiveLayers.KEY_NAMES[key] + String.format(Locale.ROOT, " (#%06X)", LiveLayers.KEYS[key]);
-        String same = "Keep the exact same canvas size, framing, position, size, line art, colors and art style as the input picture, pixel for pixel: do not move, zoom, crop, resize, redraw or restyle anything that is kept, and keep the flat background exactly as it is. No text, no border.";
-        if (step.kind() == Kind.LAYER)
-            return "Edit the input picture. Keep " + step.ask() + ". Fill everything else with one flat " + keyWords
-                + " color with no gradient, no shadow and no texture. " + same;
-        return "Edit the input picture: the same character, the same pose and the same background. Change only one thing: " + step.ask() + ". " + same;
+        String rest = " Fill everything else, the background included, with one flat " + keyWords + " color: no gradient, no shadow, no texture, no outline around the part.";
+        String same = " Keep the exact same canvas size and framing as the input picture: the part stays at exactly the same position and size, in the same line art, colors and art style, pixel for pixel. Do not move, zoom, crop, resize or restyle anything. One picture only: no text, no labels, no border, no second copy.";
+        return switch (step.kind()) {
+            case KEEP -> "Edit the input picture. Keep " + step.ask() + "." + rest + same;
+            case MAKE -> "Edit the input picture of this character. Draw " + step.ask() + ", at exactly the place and size where it is in the picture." + rest + same;
+            case SHAPE -> "Edit the input picture of this character. Draw " + step.ask() + ", at exactly the place and size of that feature in the picture and in the same style, as a clean piece with no skin around it." + rest + same;
+        };
     }
 
-    /** A try's measured score at or under this is good enough: no more tries for that step. */
+    /** A try's measured score (LiveParts.measure) at or under this is good enough: no more tries for that step. */
     public static final double GOOD = 13;
-    /** Over this, a try is not used at all. */
+    /** Over this, a try is not used at all: the step is drawn again, and when no try is under it the avatar stops there. */
     public static final double BAD = 40;
     /** How many tries each step gets at most (준 may ask for more: "이미지 장수는 제한없이"). */
     public static int tries(int asked) { return Math.max(1, Math.min(8, asked)); }

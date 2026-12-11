@@ -28,14 +28,22 @@ final class AgyPictures {
         if (!store.antigravity.connected()) throw new IllegalStateException(LOGIN);
         Context context = store.antigravity.context();
         File root = LinuxRuntime.rootfs(context);
-        return draw(root, args, sources, guard, (workspace, prompt) -> AgyRunner.run((conversation, bridge) ->
-            LinuxRuntime.start(context, root, "cd " + workspace + " && exec " + AntigravityCli.BINARY
-                + " --agent gyeot-image --input-format stream-json --output-format stream-json --disable-slash-commands", AntigravityCli.env()),
-            "", prompt, prompt, null, null, null, guard, cancel, 360_000, null, "").conversation());
+        AtomicReference<String> said = new AtomicReference<>("");
+        return draw(root, args, sources, guard, (workspace, prompt) -> {
+            AgyRunner.Result r = AgyRunner.run((conversation, bridge) ->
+                LinuxRuntime.start(context, root, "cd " + workspace + " && exec " + AntigravityCli.BINARY
+                    + " --agent gyeot-image --input-format stream-json --output-format stream-json --disable-slash-commands", AntigravityCli.env()),
+                "", prompt, prompt, null, null, null, guard, cancel, 360_000, null, "");
+            said.set(r.text() == null ? "" : r.text());
+            return r.conversation();
+        }, said);
     }
 
-    static JSONObject draw(File root, JSONObject args, JSONArray sources, Runnable guard, Turn turn) throws Exception {
+    static JSONObject draw(File root, JSONObject args, JSONArray sources, Runnable guard, Turn turn) throws Exception { return draw(root, args, sources, guard, turn, null); }
+    /** said: what the agent wrote back (read only for the name of the image model it used). */
+    static JSONObject draw(File root, JSONObject args, JSONArray sources, Runnable guard, Turn turn, AtomicReference<String> said) throws Exception {
         guard.run();
+        long started = System.currentTimeMillis();
         String key = "gyeot_" + UUID.randomUUID().toString().replace("-", "");
         String workspace = JOBS + key;
         Path filesystem = root.toPath().toRealPath();
@@ -89,13 +97,77 @@ final class AgyPictures {
             byte[] result = Files.readAllBytes(file);
             String format = format(result);
             guard.run();
-            return obj("data", Base64.getEncoder().encodeToString(result), "format", format, "model", LABEL, "revised", "");
+            JSONArray names = models(filesystem, nativeDir, job.resolve("receipt.json"), said == null ? "" : said.get(), started);
+            return obj("data", Base64.getEncoder().encodeToString(result), "format", format, "model", LABEL, "revised", "",
+                "imageModel", names.length() == 0 ? "" : names.getString(0), "imageModelKind", kind(names), "imageModels", names);
         } finally {
             // Do not follow links when removing this turn's temporary input copies.
             try (var paths = Files.walk(job)) {
                 for (Path path : paths.sorted(Comparator.reverseOrder()).toArray(Path[]::new)) Files.deleteIfExists(path);
             } catch (IOException ignored) { }
         }
+    }
+
+    // ── which image model drew it ─────────────────────────────────────────────────────
+    // generate_image takes no model; the account decides which one draws (a Nano Banana model). 준 needs the avatar's layers
+    // drawn by Nano Banana 3, so the name the CLI itself recorded for this turn is looked for: in the agent's reply, the tool's
+    // receipt, the turn's own folder and the CLI's logs written during the turn. Only model names leave here, never the text.
+    private static final java.util.regex.Pattern MODEL = java.util.regex.Pattern.compile(
+        "(?i)\\b(gemini[-_][0-9](?:\\.[0-9])?[-_a-z0-9.]*?image[-_a-z0-9.]*|gemini[-_]nano[-_]banana[-_]?[0-9a-z.]*|nano[-_ ]?banana(?:[-_ ]?(?:pro|[0-9]+(?:\\.[0-9]+)?))?|imagen[-_]?[0-9][-_a-z0-9.]*)");
+    /** Model names seen for this turn, Nano Banana 3's first. */
+    static JSONArray models(Path filesystem, Path nativeDir, Path receipt, String said, long since) {
+        java.util.LinkedHashSet<String> found = new java.util.LinkedHashSet<>();
+        look(said, found);
+        try { if (Files.isRegularFile(receipt, LinkOption.NOFOLLOW_LINKS)) look(read(receipt, 1 << 20), found); } catch (IOException ignored) { }
+        scan(nativeDir, 3, 0, found);
+        Path gemini = filesystem.resolve((AntigravityCli.HOME + "/.gemini").substring(1));
+        scan(gemini, 6, since - 2000, found);
+        java.util.List<String> list = new java.util.ArrayList<>(found);
+        list.sort(Comparator.comparingInt(n -> "nb3".equals(kindOf(n)) ? 0 : "other".equals(kindOf(n)) ? 1 : 2));
+        JSONArray out = new JSONArray(); for (String n : list) if (out.length() < 6) out.put(n);
+        return out;
+    }
+    private static void scan(Path dir, int depth, long since, java.util.Set<String> found) {
+        if (depth < 0 || !Files.isDirectory(dir, LinkOption.NOFOLLOW_LINKS)) return;
+        try (var files = Files.newDirectoryStream(dir)) {
+            for (Path f : files) {
+                String n = f.getFileName().toString().toLowerCase(java.util.Locale.ROOT);
+                if (Files.isDirectory(f, LinkOption.NOFOLLOW_LINKS)) { if (!n.equals("node_modules") && !n.equals("bin")) scan(f, depth - 1, since, found); continue; }
+                if (!Files.isRegularFile(f, LinkOption.NOFOLLOW_LINKS) || !n.matches(".*\\.(?:log|json|jsonl|txt|md|pb|yaml|yml)|[^.]+")) continue;
+                long size = Files.size(f);
+                if (size == 0 || size > 64L << 20 || since > 0 && Files.getLastModifiedTime(f, LinkOption.NOFOLLOW_LINKS).toMillis() < since) continue;
+                look(read(f, 1 << 19), found);
+            }
+        } catch (IOException | RuntimeException ignored) { }
+    }
+    /** The last max bytes of a file, as text. */
+    private static String read(Path f, int max) throws IOException {
+        try (var in = Files.newByteChannel(f, java.nio.file.StandardOpenOption.READ)) {
+            long size = in.size(); int n = (int) Math.min(size, max);
+            in.position(size - n);
+            java.nio.ByteBuffer b = java.nio.ByteBuffer.allocate(n); while (b.hasRemaining() && in.read(b) > 0) { }
+            return new String(b.array(), 0, b.position(), StandardCharsets.UTF_8);
+        }
+    }
+    private static void look(String text, java.util.Set<String> found) {
+        if (text == null || text.isEmpty()) return;
+        java.util.regex.Matcher m = MODEL.matcher(text);
+        while (m.find() && found.size() < 24) {
+            String name = m.group(1).replaceAll("[-_.]+$", "");
+            if (name.length() >= 6 && name.length() <= 60) found.add(name.toLowerCase(java.util.Locale.ROOT));
+        }
+    }
+    /** nb3: Nano Banana 3 (or its Pro, Gemini 3 Pro Image); other: another image model; unknown: none named. */
+    static String kindOf(String name) {
+        String n = name.toLowerCase(java.util.Locale.ROOT).replaceAll("[-_ .]", "");
+        if (n.matches("nanobanana(3|pro).*") || n.matches("gemini(nano)?banana3.*") || n.matches("gemini3(0)?proimage.*")) return "nb3";
+        if (n.equals("nanobanana") || n.equals("geminiimage") || n.equals("generateimage")) return "unknown";
+        return "other";
+    }
+    static String kind(JSONArray names) {
+        String k = "unknown";
+        for (int i = 0; i < names.length(); i++) { String x = kindOf(names.optString(i)); if ("nb3".equals(x)) return x; if ("other".equals(x)) k = x; }
+        return k;
     }
 
     private static JSONArray hook(String command) {
