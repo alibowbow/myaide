@@ -336,7 +336,8 @@ final class BuddyVoice {
                     quiet(false);
                     return;
                 }
-                b.taken = true; heardWords(text, pcm, mine, guest, "Gemini");
+                // "Gemini 중간 글자": its final words were late, so the interim of what was said was taken (BuddyEar).
+                b.taken = true; heardWords(text, pcm, mine, guest, g.tookInterim() ? "Gemini 중간 글자" : "Gemini");
             }
             @Override public void failed(String why, boolean lasting) {
                 earMoved();
@@ -385,7 +386,7 @@ final class BuddyVoice {
                     main.post(() -> {
                         if (!on || mine != generation || b.taken) return;
                         b.other = other; b.asked = !other; b.raw = raw;
-                        if (!w.isEmpty()) { b.taken = true; g.leave(); heardWords(w, pcm, mine, guest, "Whisper"); return; }
+                        if (!w.isEmpty()) { b.taken = true; g.leave(w); heardWords(w, pcm, mine, guest, "Whisper"); return; }
                         b.whisperNone = true; none.run();
                     });
                 });

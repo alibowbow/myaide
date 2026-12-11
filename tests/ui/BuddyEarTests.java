@@ -756,6 +756,95 @@ public class BuddyEarTests {
         } finally { talk.stop(); }
     }
 
+    /**
+     * 준, 2026-12-11 ("제미나이 트랜스크라이브 라이브1으로 바꿨는데 왜 딜레이가 심하지?"): Transcribe Live 1 writes what is being said
+     * only as interims (interimInputTranscription) and sends its final words when the turn ends, where 3.5 sent final pieces
+     * as it went. The ear dropped every interim: nothing was "written so far", so no sentence ended sooner, Whisper was asked
+     * beside it every turn, and the words waited for the final. Now the interim is the words so far (no Whisper), a final after
+     * the end is taken at once, a late final gives way to the interim (and is not the next utterance's), and a final piece
+     * with the interim of the rest waits for the rest.
+     */
+    @Test public void transcribeLive1sInterimsAreTheWordsSoFar() throws Exception {
+        assertEquals(BuddyEar.FINAL_WHOLE_MS, BuddyEar.finalWait("음악 틀어 줘"));
+        assertEquals(BuddyEar.FINAL_PART_MS, BuddyEar.finalWait("네이버 지도 열고"));
+        assertTrue(BuddyEar.FINAL_PART_MS < dev.jun.gyeot.core.VoiceSteps.atClose());
+        assertTrue("a final mends its interim", BuddyEar.alike("음악 틀어 줘.", "음악 틀어 줘"));
+        assertTrue(BuddyEar.alike("오늘 기분 어때요?", "오늘 기분 어때"));
+        assertTrue(BuddyEar.alike("엄마한테 전화해줘", "엄마한테 전화 해 줘"));
+        assertFalse("another sentence is not", BuddyEar.alike("네이버 지도 열어 줘", "음악 틀어 줘"));
+        assertFalse(BuddyEar.alike("", "음악"));
+        GyeotApp app = setUp(false);
+        BrowserModelTests.groq(app.store());
+        List<String> urls = new CopyOnWriteArrayList<>();
+        GroqWork.net = (url, type, body, timeoutMs, cancel) -> { urls.add(url); return new GroqWork.Reply(200, java.util.Map.of(), new JSONObject().put("text", "다른 말").toString()); };
+        BuddyVoice talk = new BuddyVoice(app, app.store());
+        try {
+            talk.attach((state, text) -> {}, then -> then.run());
+            talk.start();
+            settle(() -> heard.size() == 1);
+            VoiceCapture.Heard h = heard.get(0);
+            short[] pcm = voice();
+            h.began();
+            for (int i = 0; i < 12_000; i += 800) h.audio(java.util.Arrays.copyOfRange(pcm, i, i + 800), 800);
+            settle(() -> links.size() == 1 && links.get(0).connected);
+            FakeLink link = links.get(0);
+            link.listener.ready();
+            link.listener.transcript("오늘 기분", true);
+            link.listener.transcript("오늘 기분 어때", true);
+            assertEquals("the interim is the words so far (VoiceCapture ends the sentence sooner on it)", "오늘 기분 어때", h.soFar());
+            for (int i = 12_000; i < pcm.length; i += 800) h.audio(java.util.Arrays.copyOfRange(pcm, i, i + 800), 800);
+            long from = android.os.SystemClock.uptimeMillis();
+            h.speech(pcm);
+            assertTrue("the end goes to Gemini at once (Hybrid VAD)", link.ended());
+            link.listener.transcript("오늘 기분 어때?", false);
+            settle(() -> asks.size() == 1);
+            assertEquals("오늘 기분 어때?", asks.get(0).said());
+            long took = android.os.SystemClock.uptimeMillis() - from;
+            assertTrue("the final after the end is the whole of it: " + took, took < 250);
+            shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(300));
+            assertTrue("Gemini wrote it as it was said: Whisper is not asked " + urls, urls.isEmpty());
+
+            // Its final late: the interim is taken, the late final is no second turn and not the next utterance's words.
+            asks.get(0).done().accept("");
+            settle(() -> heard.size() == 2);
+            VoiceCapture.Heard h2 = heard.get(1);
+            h2.began();
+            for (int i = 0; i < pcm.length; i += 800) h2.audio(java.util.Arrays.copyOfRange(pcm, i, i + 800), 800);
+            link.listener.transcript("음악 틀어 줘", true);
+            from = android.os.SystemClock.uptimeMillis();
+            h2.speech(pcm);
+            settle(() -> asks.size() == 2);
+            assertEquals("음악 틀어 줘", asks.get(1).said());
+            took = android.os.SystemClock.uptimeMillis() - from;
+            assertTrue("well before the 1.5 s wait: " + took, took < BuddyEar.FINAL_WHOLE_MS + 300);
+            assertTrue(urls.isEmpty());
+
+            // A final piece with the interim of the rest: the rest is waited for, then the two are the words. The late final
+            // of the utterance before, coming as this one begins, is not written into it.
+            asks.get(1).done().accept("");
+            settle(() -> heard.size() == 3);
+            VoiceCapture.Heard h3 = heard.get(2);
+            h3.began();
+            h3.audio(java.util.Arrays.copyOfRange(pcm, 0, 800), 800);
+            link.listener.transcript("음악 틀어 줘.", false);
+            link.listener.utteranceComplete();
+            assertEquals("nothing late of the last utterance in this one", "", h3.soFar());
+            shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(1_000));
+            assertEquals("the late final is not a second turn", 2, asks.size());
+            for (int i = 800; i < pcm.length; i += 800) h3.audio(java.util.Arrays.copyOfRange(pcm, i, i + 800), 800);
+            link.listener.transcript("네이버 지도 열고", false);
+            link.listener.transcript("집으로 안내", true);
+            assertEquals("네이버 지도 열고 집으로 안내", h3.soFar());
+            h3.speech(pcm);
+            shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(BuddyEar.FINAL_WHOLE_MS));
+            assertEquals("the part is not the words yet", 2, asks.size());
+            link.listener.transcript("집으로 안내해 줘", false);
+            settle(() -> asks.size() == 3);
+            assertEquals("네이버 지도 열고 집으로 안내해 줘", asks.get(2).said());
+            assertTrue(urls.isEmpty());
+        } finally { talk.stop(); }
+    }
+
     /** ChatGPT connected with an API key, GPT-6.1-Sol listed (as ConnectionCheckTests: a sealed placeholder, no request made). */
     static void connectGpt(AppStore store) throws Exception {
         RuntimeEnvironment.getApplication().getSharedPreferences("secret", 0).edit().putString(SecretStore.OPENAI, "iv:sealed").commit();
