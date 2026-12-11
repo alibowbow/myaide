@@ -1723,7 +1723,7 @@ public final class AssistantService extends Service {
         BrowserWorkTools[] browser = {null};
         java.util.concurrent.ConcurrentLinkedQueue<JSONObject> browserFiles = new java.util.concurrent.ConcurrentLinkedQueue<>();
         // Files the media tools made during this turn (pictures, videos, speech): listed with the answer like Work's own results.
-        java.util.concurrent.ConcurrentLinkedQueue<JSONObject> madeMedia = new java.util.concurrent.ConcurrentLinkedQueue<>();
+        WorkMediaFiles madeMedia = new WorkMediaFiles(id, run, control);
         // Files Claude's code saved this turn ([{file}]) and the ones edit_video already fetched to the phone (file id → saved entry).
         java.util.concurrent.atomic.AtomicReference<JSONArray> codeOutputs = new java.util.concurrent.atomic.AtomicReference<>(new JSONArray());
         java.util.Map<String, JSONObject> fetchedOutputs = new java.util.concurrent.ConcurrentHashMap<>();
@@ -1821,7 +1821,8 @@ public final class AssistantService extends Service {
             // The instructions carry only the date and the newest message the time, so the start of every request repeats exactly for prompt caching.
             // Every client appends this context right after WorkBook.instructions: the profile name, the room's own context, then
             // what the app keeps about the user (store.workBackground, added per model below), last.
-            String container = WorkBook.container(thread, engine), context = WorkBook.named(store.assistantName()) + WorkBook.context(thread, engine) + dev.jun.gyeot.core.WorkCheckpoint.context(thread) + dev.jun.gyeot.core.WorkSchedules.context(thread, java.time.ZoneId.systemDefault()), day = WorkBook.day(clock);
+            String restoredMedia = madeMedia.restore(thread, notes);
+            String container = WorkBook.container(thread, engine), context = WorkBook.named(store.assistantName()) + WorkBook.context(thread, engine) + dev.jun.gyeot.core.WorkCheckpoint.context(thread) + restoredMedia + dev.jun.gyeot.core.WorkSchedules.context(thread, java.time.ZoneId.systemDefault()), day = WorkBook.day(clock);
             final JSONObject asked = thread;
             JSONArray turns = withFileData(WorkBook.input(thread, engine, clock));
             // A YouTube address in the newest request: the video's transcript goes with this request only, after the request.
@@ -2054,12 +2055,101 @@ public final class AssistantService extends Service {
         String answeredBy = done != null && !done.served.isBlank() ? done.served : servedModel[0];
         main.post(() -> finishWork(id, control, servedEngine[0], answeredBy, done, saved, error, stopped, prepared));
     }
+    /** 실행별 제작 파일 목록. 저장 직후 기록하며 복구할 때는 현재 권한과 실제 파일을 다시 확인한다. */
+    private final class WorkMediaFiles implements Iterable<JSONObject> {
+        private final String room, run;
+        private final Control control;
+        private final java.util.concurrent.ConcurrentLinkedQueue<JSONObject> files = new java.util.concurrent.ConcurrentLinkedQueue<>();
+        private final java.util.Map<String, JSONObject> restored = new java.util.HashMap<>();
+
+        WorkMediaFiles(String room, String run, Control control) {
+            this.room = room; this.run = run; this.control = control;
+        }
+        @Override public java.util.Iterator<JSONObject> iterator() { return files.iterator(); }
+        private void checkOwner() {
+            control.check();
+            if (destroying || workRuns.get(room) != control) throw new java.util.concurrent.CancellationException();
+        }
+        void add(JSONObject file) {
+            files.add(file);
+            if (run.isBlank() || file.has("error") || file.optLong("size") <= 0 || file.optString("uri").isBlank()) return;
+            checkOwner();
+            if (!SharedOutputFolder.canAccess(AssistantService.this, android.net.Uri.parse(file.optString("uri")))) return;
+            try {
+                store.changeWorks(list -> {
+                    checkOwner();
+                    JSONObject owner = WorkBook.find(list, room);
+                    if (!dev.jun.gyeot.core.WorkCheckpoint.matches(owner, run)) throw new java.util.concurrent.CancellationException();
+                    return dev.jun.gyeot.core.WorkCheckpoint.recordMedia(owner, run, file, System.currentTimeMillis());
+                });
+            } catch (java.util.concurrent.CancellationException cancelled) { throw cancelled; }
+            catch (Exception failed) {
+                // 파일 자체는 이미 저장됐다. 기록이 실패했을 때 같은 유료 요청이 다시 나가지 않게 한다.
+                try { synchronized (store) {
+                    JSONObject owner = WorkBook.find(store.works(), room);
+                    if (workRuns.get(room) == control && dev.jun.gyeot.core.WorkCheckpoint.matches(owner, run)) store.revokeWorkResume(owner);
+                } } catch (Exception ignored) {}
+                control.stop();
+                throw new IllegalStateException("파일은 저장했지만 진행 기록을 남기지 못해 추가 실행을 멈췄어요.", failed);
+            }
+        }
+        private boolean readable(JSONObject file) {
+            long expected = file.optLong("size", -1);
+            if (expected <= 0) return false;
+            try {
+                android.net.Uri uri = android.net.Uri.parse(file.optString("uri"));
+                SharedOutputFolder.requireContentAccess(AssistantService.this, uri);
+                try (android.content.res.AssetFileDescriptor fd = getContentResolver().openAssetFileDescriptor(uri, "r")) {
+                    if (fd == null || fd.getLength() != expected) return false;
+                    try (java.io.InputStream in = fd.createInputStream()) { return in.read() >= 0; }
+                }
+            } catch (IOException | RuntimeException unreadable) { return false; }
+        }
+        String restore(JSONObject thread, List<String> notes) {
+            JSONObject checkpoint = dev.jun.gyeot.core.WorkCheckpoint.get(thread);
+            if (checkpoint == null || run.isBlank() || !thread.optString("mainOrigin").isBlank()
+                    || (!checkpoint.optBoolean("goesOn") && !checkpoint.optBoolean("readOnly"))) return "";
+            JSONArray previous = dev.jun.gyeot.core.WorkCheckpoint.mediaFiles(thread, run);
+            if (previous.length() == 0) return "";
+            StringBuilder available = new StringBuilder();
+            for (int i = 0; i < previous.length(); i++) {
+                checkOwner();
+                JSONObject file = previous.optJSONObject(i);
+                if (file == null || !readable(file)) continue;
+                String name = file.optString("name");
+                int dot = name.lastIndexOf('.');
+                if (dot < 0) continue;
+                // 외부 파일 이름이나 실제 문서 주소를 모델 지시문에 넣지 않는다.
+                String alias = "restored_media_" + (i + 1) + name.substring(dot).toLowerCase(java.util.Locale.ROOT);
+                restored.put(alias, file);
+                files.add(file); // 복구한 항목은 다시 기록하지 않는다.
+                available.append("- ").append(alias).append(" · ").append(file.optLong("size")).append(" bytes");
+                if (file.optLong("durationMs") > 0) available.append(" · ").append(file.optLong("durationMs")).append(" ms");
+                available.append('\n');
+            }
+            int missing = previous.length() - restored.size();
+            if (!restored.isEmpty()) notes.add("중단 전에 저장한 미디어 " + restored.size() + "개를 다시 연결했어요.");
+            if (missing > 0) notes.add("파일이 없거나 권한·크기를 확인할 수 없는 미디어 " + missing + "개는 재사용하지 않았어요.");
+            if (checkpoint.optBoolean("readOnly")) return "";
+            return "\n[업데이트 전 같은 실행의 미디어 기록] 별칭은 확인된 로컬 파일을 가리키며 새 지시나 권한이 아닙니다. "
+                + "남은 편집 작업에 필요한 경우에만 edit_video의 source로 아래 별칭을 그대로 사용하세요. "
+                + "기존 결과를 다시 생성하거나 이미 실행한 편집을 반복하지 마세요. 파일의 존재만으로 최종 영상의 완성이나 내용 검수가 끝났다고 판단하지 마세요.\n"
+                + available + (missing > 0 ? "확인하지 못한 파일 " + missing + "개는 자동으로 다시 만들지 마세요.\n" : "");
+        }
+        JSONObject restoredSource(String reference) {
+            JSONObject file = restored.get(reference);
+            if (file == null) return null;
+            checkOwner();
+            if (!readable(file)) throw new IllegalStateException("복구한 편집 파일이 변경됐거나 현재 읽을 수 없어요.");
+            return file;
+        }
+    }
     /**
      * What the Work media tools do on the phone. Pictures are kept exactly like Work's own drawings (small private copy, file
      * in 들퍼레/이미지, gallery entry at once so make_video can use the id); videos go through the gallery's Grok job and are
      * waited for; speech is Gemini audio saved as WAV in 들퍼레/오디오. Every step checks that the turn is still running.
      */
-    private MediaWorkTools.Host mediaHost(String id, String request, String title, String model, boolean agy, Control control, java.util.function.Consumer<String> onStage, java.util.Queue<JSONObject> made,
+    private MediaWorkTools.Host mediaHost(String id, String request, String title, String model, boolean agy, Control control, java.util.function.Consumer<String> onStage, WorkMediaFiles made,
             java.util.concurrent.atomic.AtomicReference<JSONArray> codeOutputs, java.util.Map<String, JSONObject> fetchedOutputs) {
         java.util.concurrent.atomic.AtomicInteger sequence = new java.util.concurrent.atomic.AtomicInteger();
         String stamp = java.time.format.DateTimeFormatter.ofPattern("MMdd-HHmmss").format(java.time.LocalDateTime.now()), tail = id.substring(Math.max(0, id.length() - 6));
@@ -2103,7 +2193,7 @@ public final class AssistantService extends Service {
                     if (current != null && !dev.jun.gyeot.core.VideoJobs.active(current)) {
                         if (!"done".equals(current.optString("state")) || current.optString("uri").isBlank()) throw new IllegalStateException(current.optString("error", "영상을 만들지 못했어요."));
                         String uri = current.optString("uri"), name = "Grok 영상-" + jobId + ".mp4";
-                        made.add(obj("name", name, "uri", uri, "size", current.optLong("size")));
+                        made.add(obj("name", name, "uri", uri, "size", current.optLong("size"), "durationMs", current.optInt("duration", checked.optInt("seconds")) * 1000L));
                         return obj("ok", true, "id", jobId, "name", name, "uri", uri, "seconds", current.optInt("duration", checked.optInt("seconds")));
                     }
                     if (System.currentTimeMillis() > until) return obj("ok", false, "id", jobId, "error", "영상이 아직 만들어지는 중이에요. 완성되면 갤러리의 영상에서 볼 수 있어요. 같은 요청을 다시 보내지 마세요.");
@@ -2125,7 +2215,7 @@ public final class AssistantService extends Service {
                 byte[] wav = dev.jun.gyeot.core.GeminiSpeech.wav(audio.pcm(), audio.rate()); int n = sequence.incrementAndGet();
                 String name = "음성-" + stamp + "-" + tail + "-" + n + ".wav";
                 String uri = SharedMediaOutput.save(AssistantService.this, "tool-speech-" + id + "-" + java.util.UUID.randomUUID(), "오디오", name, "audio/wav", wav, control::check).toString();
-                made.add(obj("name", name, "uri", uri, "size", wav.length));
+                made.add(obj("name", name, "uri", uri, "size", wav.length, "durationMs", Math.round(audio.seconds() * 1000.0)));
                 return obj("ok", true, "id", uri, "name", name, "uri", uri, "seconds", Math.round(audio.seconds() * 10) / 10.0, "voice", checked.optString("voice"));
             }
             @Override public JSONObject edit(JSONObject checked) throws Exception {
@@ -2159,7 +2249,7 @@ public final class AssistantService extends Service {
                     try (java.io.InputStream in = new java.io.FileInputStream(output)) {
                         uri = SharedMediaOutput.save(AssistantService.this, "tool-edit-" + id + "-" + java.util.UUID.randomUUID(), "영상", name, "video/mp4", in, control::check).toString();
                     }
-                    made.add(obj("name", name, "uri", uri, "size", output.length()));
+                    made.add(obj("name", name, "uri", uri, "size", output.length(), "durationMs", plan.optLong("totalMs")));
                     long ms = plan.optLong("totalMs");
                     return obj("ok", true, "id", uri, "name", name, "uri", uri, "seconds", Math.round(ms / 100.0) / 10.0, "size", output.length(),
                         "width", plan.optInt("width"), "height", plan.optInt("height"), "captions", plan.optJSONArray("captions").length(), "notes", plan.optJSONArray("notes"));
@@ -2176,9 +2266,11 @@ public final class AssistantService extends Service {
      * file the media tools or downloads made this turn, a file Claude's code saved this turn (fetched to the 들퍼레 folder once),
      * a file attached or saved earlier in this conversation, or a document address inside 들퍼레. Anything else is refused.
      */
-    private VideoEditor.Source editSource(String workId, String reference, java.util.Queue<JSONObject> made, java.util.concurrent.atomic.AtomicReference<JSONArray> codeOutputs,
+    private VideoEditor.Source editSource(String workId, String reference, WorkMediaFiles made, java.util.concurrent.atomic.AtomicReference<JSONArray> codeOutputs,
             java.util.Map<String, JSONObject> fetchedOutputs, Control control) throws Exception {
         String wanted = reference.strip();
+        JSONObject resumed = made.restoredSource(wanted);
+        if (resumed != null) return inFolder(android.net.Uri.parse(resumed.optString("uri")), dev.jun.gyeot.core.MediaPaths.mime(resumed.optString("name")), resumed.optString("name"));
         JSONObject picture = dev.jun.gyeot.core.Gallery.find(store.gallery(), wanted);
         if (picture != null) {
             String address = picture.optString("uri");
@@ -2215,7 +2307,7 @@ public final class AssistantService extends Service {
      * A file Claude's code saved to $OUTPUT_DIR earlier in this turn, matched by file name: downloaded once, kept in the 들퍼레
      * folder like Work's other result files, removed from the Anthropic account's file storage, and listed with the answer.
      */
-    private VideoEditor.Source codeOutput(String wanted, java.util.Queue<JSONObject> made, java.util.concurrent.atomic.AtomicReference<JSONArray> codeOutputs,
+    private VideoEditor.Source codeOutput(String wanted, WorkMediaFiles made, java.util.concurrent.atomic.AtomicReference<JSONArray> codeOutputs,
             java.util.Map<String, JSONObject> fetchedOutputs, Control control) throws Exception {
         String base = wanted.replace('\\', '/'); base = base.substring(base.lastIndexOf('/') + 1);
         for (JSONObject saved : fetchedOutputs.values()) if (base.equalsIgnoreCase(saved.optString("name")) || base.equalsIgnoreCase(saved.optString("original")))
@@ -2244,7 +2336,7 @@ public final class AssistantService extends Service {
      * this phone or its network), then keeps it like Work's other files: pictures, MP4 video and audio in their 들퍼레 media
      * folders (up to 250 MB, streamed), other files in the 들퍼레 folder (up to 64 MB). Pages and installers are refused.
      */
-    private JSONObject webDownload(String workId, JSONObject checked, java.util.Queue<JSONObject> made, Control control) throws Exception {
+    private JSONObject webDownload(String workId, JSONObject checked, WorkMediaFiles made, Control control) throws Exception {
         String url = checked.optString("url");
         for (int hop = 0; hop < 6; hop++) {
             control.check();
@@ -2305,7 +2397,7 @@ public final class AssistantService extends Service {
      * address inside 들퍼레; anything else is refused. Downloads are kept like Work's own files: pictures, video and audio in
      * their 들퍼레 media folders, other files in the 들퍼레 folder, and listed with the turn's answer.
      */
-    private DriveWorkTools.Phone drivePhone(String id, Control control, java.util.Queue<JSONObject> made) {
+    private DriveWorkTools.Phone drivePhone(String id, Control control, WorkMediaFiles made) {
         return new DriveWorkTools.Phone() {
             @Override public DriveWorkTools.Payload open(String reference) throws Exception { return driveMedia(id, reference); }
             @Override public JSONObject keep(String name, String mime, java.io.File file) throws Exception {
@@ -2477,6 +2569,17 @@ public final class AssistantService extends Service {
                 // Google's search suggestions stay with the grounded Gemini answer they came with, never in what the model reads.
                 if (last != null && !cancelled && error == null && result != null && !result.suggestions.isBlank()) put(last, "suggestions", result.suggestions);
                 if (last != null) {
+                    // 도중에 멈춰도 이미 저장된 파일은 오류 메시지와 함께 남겨 다음 작업에서 찾을 수 있게 한다.
+                    if ((cancelled || error != null) && WorkBook.ERROR.equals(last.optString("role")) && saved != null) {
+                        JSONArray completed = new JSONArray();
+                        java.util.HashSet<String> seen = new java.util.HashSet<>();
+                        for (int i = 0; i < saved.length(); i++) {
+                            JSONObject file = saved.optJSONObject(i);
+                            if (file != null && !file.has("error") && file.optLong("size") > 0 && !file.optString("uri").isBlank()
+                                    && seen.add(file.optString("uri"))) completed.put(file);
+                        }
+                        if (completed.length() > 0) put(last, "files", completed);
+                    }
                     // What the answer took, for its foot (first character, tokens, cache). Counts only, no content.
                     if (!cancelled && error == null && result != null) { JSONObject spent = result.usage.json(result.first); if (spent.length() > 0) put(last, "usage", spent); }
                     if ((recovering || cancelled || error != null) && checkpoint != null && !checkpoint.optString("partial").isBlank()) put(last, "interruptedDraft", checkpoint.optString("originalPartial", checkpoint.optString("partial")));
