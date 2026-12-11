@@ -9,7 +9,7 @@ import java.util.function.Consumer;
 import dev.jun.gyeot.core.TextFix;
 
 /**
- * 들퍼레 자판의 AI 문장 교정: 메인 대화의 AI(고른 모델, 생각 깊이 낮게)로 한 번 묻는다(CaptionTranslator와 같은 길).
+ * 들퍼레 자판의 AI 문장 교정: 설정 → 들퍼레 자판의 'AI 교정 모델'(ScopedModels.keyboard, 처음엔 메인 대화의 선택; 생각 깊이를 안 골랐으면 낮게)로 한 번 묻는다(CaptionTranslator와 같은 길).
  * 준이 ✦를 눌렀을 때만, 그 글만 보낸다. 폰 기록에는 모델·글자 수·시간만 남긴다(글은 남기지 않음).
  */
 final class KeyboardFix {
@@ -19,10 +19,10 @@ final class KeyboardFix {
     /** 모델 이름(보일 이름): 없으면 null. */
     static String modelName(AppStore store) {
         try {
-            ScopedModels models = ScopedModels.main(store); String engine = models.engine();
+            ScopedModels models = ScopedModels.keyboard(store); String engine = models.engine();
             if (engine == null || engine.isBlank() || !store.ready(engine)) return null;
             String model = models.model(engine);
-            return model == null || model.isBlank() ? engine : model;
+            return model == null || model.isBlank() ? WorkBook.author(engine) : new TeamRoster(store, models).label(engine, model);
         } catch (RuntimeException e) { return null; }
     }
 
@@ -30,10 +30,12 @@ final class KeyboardFix {
         Thread work = new Thread(() -> {
             long started = System.currentTimeMillis();
             try {
-                ScopedModels models = ScopedModels.main(store); String engine = models.engine();
-                if (engine == null || engine.isBlank() || !store.ready(engine)) { MAIN.post(() -> failed.accept("교정하려면 메인 대화의 AI를 연결해 주세요")); return; }
+                ScopedModels models = ScopedModels.keyboard(store); String engine = models.engine();
+                if (engine == null || engine.isBlank() || !store.ready(engine)) { MAIN.post(() -> failed.accept("설정 → 들퍼레 자판에서 교정 AI를 골라 주세요")); return; }
                 String model = models.model(engine);
-                String effort = new TeamRoster(store).profile(engine, model).normalize("low");
+                // 고른 생각 깊이, 안 골랐으면 빠르게 낮음.
+                String picked = models.effort(engine, model);
+                String effort = new TeamRoster(store).profile(engine, model).normalize(picked == null || picked.isBlank() ? "low" : picked);
                 String answer = TextFix.clean(FileAiOperationsUi.complete(store, FileAiOperationsUi.Connection.capture(store, engine), model, effort,
                     TextFix.instructions(kind, level), TextFix.input(text), () -> {}, cancel), text);
                 long ms = System.currentTimeMillis() - started;

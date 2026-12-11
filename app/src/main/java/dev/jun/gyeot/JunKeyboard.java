@@ -318,7 +318,7 @@ public final class JunKeyboard extends InputMethodService implements KeyboardVie
         fixFrom = text; fixStart = start; fixEnd = end;
         AppStore store;
         try { store = ((GyeotApp) getApplicationContext()).store(); } catch (RuntimeException e) { view.fixShow(KeyboardView.FIX_ERROR, "AI 연결을 읽지 못했어요", null); return; }
-        if (KeyboardFix.modelName(store) == null) { view.fixShow(KeyboardView.FIX_ERROR, "메인 대화의 AI를 연결해 주세요", null); return; }
+        if (KeyboardFix.modelName(store) == null) { view.fixShow(KeyboardView.FIX_ERROR, "설정 → 들퍼레 자판에서 교정 AI를 골라 주세요", null); return; }
         view.fixShow(KeyboardView.FIX_BUSY, null, null);
         String asked = text;
         KeyboardFix.ask(store, asked, kind, level, fixCancel,

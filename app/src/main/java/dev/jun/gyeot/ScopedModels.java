@@ -64,6 +64,18 @@ final class ScopedModels {
         }
         return new ScopedModels(store, "", "kakaoDeskModels");
     }
+    /** 들퍼레 자판 AI 교정 ✦의 모델(준: "키보드 설정 들어가서 모델 고를 수 있게"): 처음엔 메인 대화의 선택을 옮겨 온다. */
+    static ScopedModels keyboard(AppStore store) {
+        synchronized (store) {
+            if (!store.settings.contains("keyboardFixModels")) {
+                JSONObject value = main(store).snapshot();
+                value.remove("team");
+                if (!store.settings.edit().putString("keyboardFixModels", value.toString()).commit())
+                    throw new IllegalStateException("자판 교정 모델을 저장하지 못했어요.");
+            }
+        }
+        return new ScopedModels(store, "", "keyboardFixModels");
+    }
     static ScopedModels recording(AppStore store) { return new ScopedModels(store, "", RECORDING); }
     /**
      * A screen's choice to read only (API 맵: ApiMapUi): its saved selection as it is, nothing made or written when it was never

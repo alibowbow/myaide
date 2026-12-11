@@ -6236,6 +6236,16 @@ public final class MainActivity extends Activity {
         ui.addRow(state, ui.listRow(R.drawable.ic_key, Ui.BLUE, "들퍼레 자판으로 바꾸기", chosen ? "지금 쓰는 자판이에요" : enabled ? "자판 고르기 창에서 골라요" : "먼저 위에서 켜 주세요", chosen ? ui.badge("쓰는 중", Ui.GREEN) : ui.chevron(),
             () -> { android.view.inputmethod.InputMethodManager imm = getSystemService(android.view.inputmethod.InputMethodManager.class); if (imm != null) imm.showInputMethodPicker(); }), true);
         add(state, 0);
+        // ✦ AI 교정의 모델(준: "키보드 설정 들어가서 모델 고를 수 있게 해줘"): 다른 화면과 같은 모델 메뉴(ModelPopover).
+        add(ui.sectionHeader("AI 교정 ✦"), 0);
+        LinearLayout fix = ui.group();
+        String fixModel = KeyboardFix.modelName(store);
+        LinearLayout[] fixRow = {null};
+        fixRow[0] = ui.listRow(R.drawable.ic_text, Ui.ORANGE, "AI 교정 모델", fixModel == null ? "골라 주세요 · 연결된 AI 중에서" : fixModel + " · 자판 위 ✦로 문장·프롬프트 다듬기", ui.chevron(),
+            () -> new ApiMapUi(this, ui, store, (page, x) -> { if (page != null && !page.isEmpty()) openSettings(page); }, () -> { if (!isDestroyed() && tab == 2) showTab(2); })
+                .popover(fixRow[0], () -> ScopedModels.keyboard(store)));
+        ui.addRow(fix, fixRow[0], false);
+        add(fix, 0);
         add(ui.sectionHeader("모양"), 0);
         LinearLayout look = ui.group();
         ui.addRow(look, ui.choiceRow("넓은 화면 배치", "펼친 폴드 · 가로 화면", "폰을 접었을 때는 늘 화면 가득이에요", KeyboardSettings.MODE_LABELS, KeyboardSettings.modeIndex(this),
