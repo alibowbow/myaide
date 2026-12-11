@@ -32,7 +32,12 @@ final class KeyboardSettings {
     /** 키 사이 경계 무시(KeyTouch.dead: 키 폭의 비율). */
     static final float[] DEADS = {0f, 0.06f, 0.1f, 0.15f};
     static final String[] DEAD_LABELS = {"끔", "좁게", "보통", "넓게"};
-    static int deadIndex(Context context) { return Math.max(0, Math.min(3, prefs(context).getInt(DEAD, 1))); }
+    static int deadIndex(Context context) {
+        // 준의 터치 기록(2026-12-11)에서 경계 무시는 정말 누르려던 글자(ㅁ, ㅡ)만 버렸다: 기본은 끔, 한 번 끈다(다시 켤 수 있음).
+        android.content.SharedPreferences p = prefs(context);
+        if (!p.getBoolean("deadOff1", false)) { p.edit().putBoolean("deadOff1", true).putInt(DEAD, 0).apply(); return 0; }
+        return Math.max(0, Math.min(3, p.getInt(DEAD, 0)));
+    }
     static float dead(Context context) { return DEADS[deadIndex(context)]; }
     static void setDead(Context context, int index) { prefs(context).edit().putInt(DEAD, Math.max(0, Math.min(3, index))).apply(); }
     /** 왼쪽·오른쪽 여백(dp, 준이 슬라이더로 고른 값; 없으면 -1 = 배치마다 기본값). */

@@ -21,6 +21,7 @@ public final class KeyboardRegression {
         trace();
         edges();
         deadBand();
+        habitStaysInLetters();
         splitGap();
         clipsAndEmoji();
         freePads();
@@ -245,6 +246,18 @@ public final class KeyboardRegression {
         check(t.resolve(keys, h.right - 0.03f * u, h.centerY(), Hangul.Expect.VOWEL, null) == o, "모음 경계 고침이 먼저");
         t.dead = 0;
         check(t.resolve(keys, d.right - 0.03f * u, d.centerY(), Hangul.Expect.EITHER, null) == d, "끄면 전처럼");
+    }
+
+    /** 손버릇은 글자를 숫자 줄로 옮기지 않는다(준의 기록 #74: ㅔ 윗부분 → 0). */
+    private static void habitStaysInLetters() {
+        List<KeyLayout.Key> keys = KeyLayout.keys(KeyLayout.Sheet.HANGUL, false);
+        KeyLayout.place(keys, KeyLayout.Mode.WIDE, PHONE_W, 0, D, 1);
+        KeyLayout.Key e = key(keys, "ㅔ");
+        KeyTouch t = new KeyTouch(); t.dy[0] = t.dy[1] = 0.25f;
+        float h = e.bottom - e.top;
+        check(t.resolve(keys, e.centerX(), e.top + 0.03f * h, Hangul.Expect.VOWEL, null) == e, "ㅔ 윗부분은 ㅔ");
+        KeyLayout.Key g = key(keys, "ㄱ");
+        check(t.resolve(keys, g.centerX(), g.bottom - 0.02f * (g.bottom - g.top) + 0.3f * h, Hangul.Expect.EITHER, null) != null, "아래로 옮기는 건 그대로");
     }
 
     /** 클립보드·이모지(준: "클립보드가 없어", "이모지 넣는것도 없어"). */
