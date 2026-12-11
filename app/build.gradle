@@ -156,8 +156,9 @@ android {
         // 0.4.856: 퍼레가 지금 입은 것·꺼낸 장난감·놀이를 홈 화면이 앱에 알려 두뇌가 사실로 알고, "한번 써 봐"는 바로 앞에 말한 그 모자, AI가 "마녀 모자 썼어!"라고만 하면 다시 묻지 않고 바로 씌움
         // 0.4.857: 음성조작 "A와 B를 화면 분할로"는 AI 없이 작업 표시줄의 화면 나누기 길로, "내비 전체 화면으로"는 작은 창·길안내 앱을 앞으로, 폰 작업 끝을 확인 못 하면 그렇게 말함, Whisper가 힌트 목록을 되읽은 것은 메아리
         // 0.4.860: 들퍼레 자판(설정 → 휴대폰): 오타 덜 나는 두벌식 입력기, 펼친 폴드는 자음 왼손·모음 오른손 나눔, 틈은 가장 가까운 키, 자음 뒤 경계는 모음, 손버릇을 배움 (0.4.858·0.4.859는 galileo 몫으로 비워 둠), 설정 첫 화면 한 줄
-        versionCode 885
-        versionName '0.4.860'
+        // 0.4.861: 퍼레 답 속도 3: 누구 목소리인지 말이 멈출 때 미리 판단, 고른 AI(ChatGPT·Grok) 연결은 말하는 동안 미리 열고 이어 씀, 생각 깊이를 고르지 않았으면 음성은 낮음, 폰 기록에 첫 글자까지 시간
+        versionCode 886
+        versionName '0.4.861'
     }
     // The APK the phone installs is built from this type and re-signed with the pinned key (tools/build.py): never debuggable,
     // so a computer with USB debugging cannot run-as the app's files, attach a debugger to its keys or feed GeckoView a config
