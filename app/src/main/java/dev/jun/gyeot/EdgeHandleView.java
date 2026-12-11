@@ -22,7 +22,7 @@ final class EdgeHandleView extends View {
      * 은은한 웜 그래파이트(준, 2026-12-11: "색상을 좀 더 고급스럽고 은은하게": 전에는 반투명 테라코타 한 색): 위아래로 살짝 밝아졌다
      * 어두워지는 그라데이션, 둘레에 얇은 샴페인 골드 선(밝은 바탕에서는 몸이, 어두운 바탕에서는 선이 보인다).
      */
-    private static final int TOP = 0xd9524c47, MID = 0xe03a3633, BOTTOM = 0xd92c2926, RIM = 0x8cd8c3a0;
+    private static final int TOP = 0xd9524c47, MID = 0xe03a3633, BOTTOM = 0xd92c2926, RIM = 0xe6d8c3a0;
     private float shadedFor = -1;
     private final Path path = new Path();
     private boolean right = true;
@@ -34,7 +34,7 @@ final class EdgeHandleView extends View {
         super(context);
         density = context.getResources().getDisplayMetrics().density;
         paint.setColor(color); paint.setStyle(Paint.Style.FILL); paint.setPathEffect(new CornerPathEffect(4 * density));
-        rim.setColor(RIM); rim.setStyle(Paint.Style.STROKE); rim.setStrokeWidth(Math.max(1f, 0.8f * density)); rim.setPathEffect(new CornerPathEffect(4 * density));
+        rim.setColor(RIM); rim.setStyle(Paint.Style.STROKE); rim.setStrokeWidth(Math.max(1.5f, 1.4f * density)); rim.setPathEffect(new CornerPathEffect(4 * density));
     }
     private float dp(float value) { return value * density; }
     void side(boolean right) { this.right = right; invalidate(); }
@@ -83,7 +83,7 @@ final class EdgeHandleView extends View {
         float span = bottom - tipBottom;
         path.cubicTo(x(c2x, w), lerp(tipBottom + span / 3, tipBottom, k), x(c1x, w), lerp(tipBottom + 2 * span / 3, bottom - span * 0.85f, k), x(0, w), bottom);
         path.close();
-        canvas.drawPath(path, paint);
+        // 안은 투명, 테두리만(준, 2026-12-11: "음성조작바 테두리만 보이게하고 내부색상은 투명하게").
         canvas.drawPath(path, rim);
     }
     private static float lerp(float a, float b, float t) { return a + (b - a) * t; }

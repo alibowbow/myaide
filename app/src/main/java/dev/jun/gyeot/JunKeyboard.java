@@ -79,7 +79,7 @@ public final class JunKeyboard extends InputMethodService implements KeyboardVie
             ClipData.Item item = clip.getItemAt(0);
             CharSequence text = item.getText();
             if (text == null && item.getHtmlText() != null) text = android.text.Html.fromHtml(item.getHtmlText(), android.text.Html.FROM_HTML_MODE_COMPACT).toString();
-            if (CLIPS.add(text == null ? null : text.toString(), sensitive)) { clipsMoved(); if (view != null) view.clipsChanged(); }
+            if (CLIPS.add(text == null ? null : text.toString(), sensitive)) { clipsMoved(); if (view != null && !reading) view.clipsChanged(); }
         } catch (RuntimeException notAllowed) {
             // 앞에 있지 않을 때 읽기가 막힌 폰: 까닭은 판에 보이고 폰 기록에 한 번(글은 남기지 않음).
             clipWhy = "폰이 자판의 클립보드 읽기를 막았어요";
@@ -99,7 +99,9 @@ public final class JunKeyboard extends InputMethodService implements KeyboardVie
         ic.performContextMenuAction(android.R.id.paste);
     }
 
-    @Override public java.util.List<String> clips() { takeClip(); return CLIPS.all(); }
+    /** 판이 읽는 목록: 판을 다시 그리라고 알리지 않는다(알림이 다시 이것을 불러 끝없이 돌았다: 준, 2026-12-11 "클립보드 버튼 누를때마다 다운"). */
+    @Override public java.util.List<String> clips() { reading = true; try { takeClip(); } finally { reading = false; } return CLIPS.all(); }
+    private boolean reading;
 
     @Override public void paste(String text) {
         InputConnection ic = getCurrentInputConnection();

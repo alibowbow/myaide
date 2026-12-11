@@ -114,8 +114,8 @@ body.launcher{position:fixed;inset:0}
 .shorts.ai{padding-top:0;margin-top:10px}
 .shorts.ai .own-ic.ai-tile{overflow:hidden;font:800 15px/1 system-ui,sans-serif;color:#fff;background:linear-gradient(150deg,var(--a,#6b7280),var(--b,#3f3f46))}
 /* 깔린 앱의 아이콘도 윗줄과 같은 둥근 네모 안에(준: "Ai앱 바로가기 2단과 마찬가지로 같은 규격의 네모로"): 흰 판에 아이콘을 꽉 채워 자른다. */
-.shorts.ai .own-ic.ai-tile.has{background:#fff}
-.shorts.ai .own-ic.ai-tile img{width:100%;height:100%;object-fit:cover;display:block;transform:scale(1.08)}
+.shorts.ai .own-ic.ai-tile.has{background:none;box-shadow:none;overflow:visible}
+.shorts.ai .own-ic.ai-tile img{width:100%;height:100%;object-fit:contain;display:block;border-radius:26%;filter:drop-shadow(0 1px 2px rgba(0,0,0,.18))}
 .shorts.ai .app.missing .own-ic{opacity:.5;filter:grayscale(.6)}
 .shorts .app{width:38px}
 .shorts .app .ic{width:38px;height:38px}
@@ -1216,7 +1216,7 @@ function drawAiShorts() {
   box.innerHTML = AI_APPS.map(x => {
     const a = aiApp(x), missing = !a && !x.own;
     const tint = ' style="--a:' + x.tint[0] + ';--b:' + x.tint[1] + '"';
-    const face = a ? '<span class="own-ic ai-tile has"><img alt="" decoding="async" src="' + iconOf(a) + '"></span>'
+    const face = a ? '<span class="own-ic ai-tile has"><img alt="" decoding="async" src="' + squareOf(a) + '"></span>'
       : '<span class="own-ic ai-tile"' + tint + '>' + esc(x.own ? "들" : x.label.slice(0, 1)) + '</span>';
     return '<button class="app short' + (missing ? ' missing' : '') + '" data-ai="' + x.id + '" aria-label="' + esc(x.label + (missing ? " · 설치 안 됨 · 스토어에서 찾기" : " 열기")) + '"><span class="ic">' + face + '</span></button>';
   }).join("");

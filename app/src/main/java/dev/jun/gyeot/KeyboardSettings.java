@@ -89,7 +89,7 @@ final class KeyboardSettings {
     static void setScale(Context context, int index) { prefs(context).edit().putInt(SCALE, Math.max(0, Math.min(2, index))).apply(); }
 
     /** 키 진동 세기(약하게 · 보통 · 강하게): 길이(ms)와 세기(1~255). */
-    static final int[][] BUZZ = {{10, 70}, {16, 140}, {24, 230}};
+    static final int[][] BUZZ = {{6, 45}, {10, 90}, {16, 160}};
     static final String[] BUZZ_LABELS = {"약하게", "보통", "강하게"};
     static int buzzIndex(Context context) { return Math.max(0, Math.min(2, prefs(context).getInt("buzz", 1))); }
     static void setBuzz(Context context, int index) { prefs(context).edit().putInt("buzz", Math.max(0, Math.min(2, index))).apply(); }

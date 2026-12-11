@@ -69,7 +69,7 @@ final class KeyboardView extends View {
     private boolean shiftLocked, haptic = true;
 
     /** 손가락마다: 누른 키, 누른 자리, 시각. */
-    private static final class Press { KeyLayout.Key key; float x, y; String strip; boolean longFired; int correctedBefore; int finger; }
+    private static final class Press { KeyLayout.Key key; float x, y, lastY; String strip; boolean longFired, scrolled; int correctedBefore; int finger; }
     /** 터치 기록의 손가락 번호(1부터, 입력창마다 다시). */
     private int fingers; private boolean told;
     private boolean tracing() { return KeyboardSettings.tracing() && keys.traceable(); }
@@ -319,7 +319,45 @@ final class KeyboardView extends View {
 
     private boolean wideScreen() { return getWidth() / density >= 600; }
 
+    /** 클립보드 판의 머리(삼성 키보드처럼): ⌨ | 클립보드 ……… 휴지통. */
+    private final RectF stripKbd = new RectF(), stripTrash = new RectF();
+    private void drawClipHeader(Canvas canvas, int text, int muted) {
+        float h = stripHeight(), w = getWidth();
+        stripKbd.set(8 * density, 0, 60 * density, h);
+        drawKbdIcon(canvas, stripKbd.centerX(), h / 2, 20 * density, muted);
+        paint.setColor(muted); paint.setAlpha(90); canvas.drawRect(66 * density, h * 0.28f, 67 * density, h * 0.72f, paint); paint.setAlpha(255);
+        paint.setTextSize(15.5f * density); paint.setTextAlign(Paint.Align.LEFT); paint.setColor(text);
+        canvas.drawText("클립보드", 80 * density, h / 2 - (paint.descent() + paint.ascent()) / 2, paint);
+        stripTrash.setEmpty();
+        if (!clipList.isEmpty()) {
+            stripTrash.set(w - 56 * density, 0, w - 8 * density, h);
+            drawTrashIcon(canvas, stripTrash.centerX(), h / 2, 20 * density, muted);
+        }
+    }
+    private void drawKbdIcon(Canvas canvas, float cx, float cy, float size, int color) {
+        float u = size / 24f, l = cx - size / 2, t = cy - size / 2;
+        Paint.Style was = paint.getStyle(); float stroke = paint.getStrokeWidth();
+        paint.setStyle(Paint.Style.STROKE); paint.setStrokeWidth(1.7f * u); paint.setColor(color);
+        box.set(l + 2.5f * u, t + 5.5f * u, l + 21.5f * u, t + 18.5f * u); canvas.drawRoundRect(box, 2.5f * u, 2.5f * u, paint);
+        paint.setStyle(Paint.Style.FILL);
+        for (int r = 0; r < 2; r++) for (int c = 0; c < 5; c++) canvas.drawCircle(l + (6 + c * 3) * u, t + (9 + r * 3) * u, 0.9f * u, paint);
+        canvas.drawRect(l + 8 * u, t + 14.6f * u, l + 16 * u, t + 15.8f * u, paint);
+        paint.setStyle(was); paint.setStrokeWidth(stroke);
+    }
+    private void drawTrashIcon(Canvas canvas, float cx, float cy, float size, int color) {
+        float u = size / 24f, l = cx - size / 2, t = cy - size / 2;
+        Paint.Style was = paint.getStyle(); float stroke = paint.getStrokeWidth(); Paint.Cap cap = paint.getStrokeCap();
+        paint.setStyle(Paint.Style.STROKE); paint.setStrokeWidth(1.7f * u); paint.setStrokeCap(Paint.Cap.ROUND); paint.setColor(color);
+        canvas.drawLine(l + 4 * u, t + 6.5f * u, l + 20 * u, t + 6.5f * u, paint);
+        canvas.drawLine(l + 9.5f * u, t + 3.5f * u, l + 14.5f * u, t + 3.5f * u, paint);
+        box.set(l + 6 * u, t + 6.5f * u, l + 18 * u, t + 20.5f * u); canvas.drawRoundRect(box, 2 * u, 2 * u, paint);
+        canvas.drawLine(l + 10 * u, t + 10.5f * u, l + 10 * u, t + 16.5f * u, paint);
+        canvas.drawLine(l + 14 * u, t + 10.5f * u, l + 14 * u, t + 16.5f * u, paint);
+        paint.setStyle(was); paint.setStrokeWidth(stroke); paint.setStrokeCap(cap);
+    }
+
     private void drawStrip(Canvas canvas, int text, int muted) {
+        if ("clip".equals(panel)) { drawClipHeader(canvas, text, muted); return; }
         float h = stripHeight(), w = getWidth();
         paint.setTextSize(13.5f * density); paint.setTypeface(Typeface.DEFAULT); paint.setTextAlign(Paint.Align.CENTER);
         float cy = h / 2 - (paint.descent() + paint.ascent()) / 2;
@@ -334,17 +372,61 @@ final class KeyboardView extends View {
         stripSettings.set(w - 100 * density, 0, w - 52 * density, h);
         stripClip.set(w - 148 * density, 0, w - 100 * density, h);
         stripEmoji.set(w - 196 * density, 0, w - 148 * density, h);
-        paint.setTextSize(17 * density); paint.setColor(muted);
-        drawStripButton(canvas, stripEmoji, "☺", "emoji".equals(panel), muted);
-        drawStripButton(canvas, stripClip, "", "clip".equals(panel), muted);
-        drawClipIcon(canvas, stripClip.centerX(), stripClip.centerY(), 19 * density, muted);
-        paint.setTextSize(17 * density); paint.setColor(muted);
-        canvas.drawText("⚙", stripSettings.centerX(), h / 2 - (paint.descent() + paint.ascent()) / 2, paint);
-        canvas.drawText("⌄", stripHide.centerX(), h / 2 - (paint.descent() + paint.ascent()) / 2 - 3 * density, paint);
+        // 삼성 키보드처럼: 옅은 동그라미 위에 선 아이콘.
+        float is = 20 * density;
+        stripDot(canvas, stripEmoji, "emoji".equals(panel)); drawSmileIcon(canvas, stripEmoji.centerX(), h / 2, is, muted);
+        stripDot(canvas, stripClip, "clip".equals(panel)); drawClipIcon(canvas, stripClip.centerX(), h / 2, is, muted);
+        stripDot(canvas, stripSettings, false); drawGearIcon(canvas, stripSettings.centerX(), h / 2, is, muted);
+        drawChevronIcon(canvas, stripHide.centerX(), h / 2, is, muted);
+    }
+
+    private void stripDot(Canvas canvas, RectF r, boolean on) {
+        boolean dark = dark();
+        paint.setStyle(Paint.Style.FILL);
+        paint.setColor(on ? (dark ? 0xff4a4a4f : 0xffc9ccd3) : (dark ? 0xff2c2c2f : 0xffdcdee3));
+        canvas.drawCircle(r.centerX(), r.centerY(), Math.min(r.width(), r.height()) * 0.42f, paint);
+    }
+    private void strokeIcon(float u, int color) {
+        paint.setStyle(Paint.Style.STROKE); paint.setStrokeWidth(1.7f * u); paint.setStrokeCap(Paint.Cap.ROUND); paint.setStrokeJoin(Paint.Join.ROUND); paint.setColor(color);
+    }
+    private void endIcon() { paint.setStyle(Paint.Style.FILL); paint.setStrokeWidth(0); paint.setStrokeCap(Paint.Cap.BUTT); paint.setStrokeJoin(Paint.Join.MITER); }
+    private void drawSmileIcon(Canvas canvas, float cx, float cy, float size, int color) {
+        float u = size / 24f;
+        strokeIcon(u, color);
+        canvas.drawCircle(cx, cy, 9 * u, paint);
+        box.set(cx - 4.5f * u, cy - 3 * u, cx + 4.5f * u, cy + 5 * u); canvas.drawArc(box, 20, 140, false, paint);
+        paint.setStyle(Paint.Style.FILL);
+        canvas.drawCircle(cx - 3.2f * u, cy - 2.2f * u, 1.1f * u, paint); canvas.drawCircle(cx + 3.2f * u, cy - 2.2f * u, 1.1f * u, paint);
+        endIcon();
+    }
+    private void drawGearIcon(Canvas canvas, float cx, float cy, float size, int color) {
+        float u = size / 24f;
+        strokeIcon(u, color);
+        icon.reset();
+        int teeth = 8;
+        for (int i = 0; i < teeth * 2; i++) {
+            double a1 = Math.PI * 2 * i / (teeth * 2) - Math.PI / (teeth * 4), a2 = a1 + Math.PI / (teeth * 2);
+            float r = (i % 2 == 0 ? 9.3f : 7.2f) * u;
+            float x1 = cx + (float) Math.cos(a1) * r, y1 = cy + (float) Math.sin(a1) * r, x2 = cx + (float) Math.cos(a2) * r, y2 = cy + (float) Math.sin(a2) * r;
+            if (i == 0) icon.moveTo(x1, y1); else icon.lineTo(x1, y1);
+            icon.lineTo(x2, y2);
+        }
+        icon.close();
+        canvas.drawPath(icon, paint);
+        canvas.drawCircle(cx, cy, 3 * u, paint);
+        endIcon();
+    }
+    private void drawChevronIcon(Canvas canvas, float cx, float cy, float size, int color) {
+        float u = size / 24f;
+        strokeIcon(u, color);
+        canvas.drawLine(cx - 6 * u, cy - 3 * u, cx, cy + 3 * u, paint);
+        canvas.drawLine(cx, cy + 3 * u, cx + 6 * u, cy - 3 * u, paint);
+        endIcon();
     }
 
     private String stripAt(float x, float y) {
         if (y > stripHeight()) return null;
+        if ("clip".equals(panel)) return stripKbd.contains(x, y) ? "kbd" : stripTrash.contains(x, y) ? "trash" : "";
         if (stripMode.contains(x, y)) return "mode";
         if (stripSettings.contains(x, y)) return "settings";
         if (stripClip.contains(x, y)) return "clip";
@@ -377,6 +459,16 @@ final class KeyboardView extends View {
         switch (action) {
             case MotionEvent.ACTION_DOWN, MotionEvent.ACTION_POINTER_DOWN -> down(id, event.getX(index), event.getY(index));
             case MotionEvent.ACTION_UP, MotionEvent.ACTION_POINTER_UP -> up(id, event.getX(index), event.getY(index));
+            case MotionEvent.ACTION_MOVE -> {
+                for (int i = 0; i < event.getPointerCount(); i++) {
+                    Press p = presses.get(event.getPointerId(i));
+                    if (p != null && "#panel".equals(p.strip) && "clip".equals(panel)) {
+                        float y = event.getY(i);
+                        if (!p.scrolled && Math.abs(y - p.y) > 10 * density) { p.scrolled = true; p.lastY = y; main.removeCallbacksAndMessages(null); }
+                        if (p.scrolled) { clipScroll = Math.max(0, Math.min(clipScrollMax, clipScroll - (y - p.lastY))); p.lastY = y; invalidate(); }
+                    }
+                }
+            }
             case MotionEvent.ACTION_CANCEL -> { presses.clear(); main.removeCallbacksAndMessages(null); invalidate(); }
             default -> { }
         }
@@ -392,6 +484,10 @@ final class KeyboardView extends View {
             p.strip = "#panel"; presses.put(id, p);
             Hit hit = hitAt(x, y);
             if (hit != null && hit.repeats) { hit.run.run(); main.postDelayed(() -> repeatHit(id, hit), 420); }
+            if (hit != null && hit.hold != null) main.postDelayed(() -> {
+                try { if (presses.get(id) == p && !p.scrolled) { p.longFired = true; hit.hold.run(); if (haptic) buzz(); invalidate(); } }
+                catch (RuntimeException e) { survived(getContext(), "클립 길게 누르기", e); }
+            }, 450);
             if (haptic && hit != null) buzz();
             invalidate();
             return;
@@ -433,10 +529,12 @@ final class KeyboardView extends View {
         presses.remove(id);
         if ("#panel".equals(p.strip)) {
             Hit start = hitAt(p.x, p.y), end = hitAt(x, y);
-            if (start != null && start == end && !start.repeats) start.run.run();
+            if (!p.scrolled && !p.longFired && start != null && start == end && !start.repeats) start.run.run();
         } else if (p.strip != null) {
             if (!p.strip.isEmpty() && p.strip.equals(stripAt(x, y))) {
                 if (p.strip.equals("clip") || p.strip.equals("emoji")) open(p.strip.equals(panel) ? null : p.strip);
+                else if (p.strip.equals("kbd")) open(null);
+                else if (p.strip.equals("trash")) { keys.forgetClip(null); clipList = keys.clips(); clipScroll = 0; }
                 else keys.toolbar(p.strip);
             }
         } else if (p.key != null && !p.key.code.equals(KeyLayout.DEL) && !p.longFired) {
@@ -474,15 +572,20 @@ final class KeyboardView extends View {
     /** 열린 판: null(키), "emoji", "clip". */
     private String panel;
     private int page, emojiGroup = -1;
+    /** 클립보드 판은 위아래로 넘긴다(쪽 대신). */
+    private float clipScroll, clipScrollMax;
+    /** 길게 눌러 관리 중인 클립(그 카드에 고정 | 삭제). */
+    private String managing;
     private List<String> clipList = new ArrayList<>();
     /** 최근 쓴 이모지(메모리에만). */
     private static final List<String> recentEmoji = new ArrayList<>();
-    private static final class Hit { final RectF r; final Runnable run; final boolean repeats; Hit(RectF r, Runnable run, boolean repeats) { this.r = r; this.run = run; this.repeats = repeats; } }
+    private static final class Hit { final RectF r; final Runnable run; final boolean repeats; Runnable hold; Hit(RectF r, Runnable run, boolean repeats) { this.r = r; this.run = run; this.repeats = repeats; } }
     private final List<Hit> hits = new ArrayList<>();
 
     void open(String which) {
         panel = which; page = 0;
-        if ("clip".equals(which)) clipList = keys.clips();
+        if ("clip".equals(which)) { clipList = keys.clips(); clipScroll = 0; }
+        managing = null;
         if ("emoji".equals(which) && emojiGroup < 0) emojiGroup = recentEmoji.isEmpty() ? 1 : 0;
         invalidate();
     }
@@ -550,51 +653,8 @@ final class KeyboardView extends View {
                 hit(l, t, l + cw, t + ch, () -> { keys.paste(e); Emojis.used(recentEmoji, e); if (emojiGroup == 0) invalidate(); });
             }
         } else {
-            List<String> list = clipList;
-            float gap = 6 * density, cardH = 54 * density;
-            // 맨 위 한 줄: 지금 복사된 글을 입력창 앱이 붙인다(자판이 클립보드를 못 읽어도 된다).
-            float rowH = 40 * density;
-            box.set(side, top + gap, w - sideR, top + gap + rowH);
-            paint.setColor(function); canvas.drawRoundRect(box, 9 * density, 9 * density, paint);
-            paint.setTextSize(14 * density); paint.setColor(text); paint.setTextAlign(Paint.Align.CENTER);
-            canvas.drawText("지금 복사된 글 붙여넣기", box.centerX(), box.centerY() - (paint.descent() + paint.ascent()) / 2, paint);
-            hit(side, top + gap, w - sideR, top + gap + rowH, () -> { keys.pasteSystem(); open(null); });
-            areaTop = top + gap + rowH;
-            int cols = w / density >= 600 ? 3 : 2, rows = Math.max(1, (int) ((areaBottom - areaTop - gap) / (cardH + gap)));
-            float cw = (w - side - sideR - gap * (cols - 1)) / cols;
-            int per = cols * rows;
-            pages = Math.max(1, (list.size() + per - 1) / per);
-            page = Math.min(page, pages - 1);
-            if (list.isEmpty()) {
-                paint.setTextSize(14 * density); paint.setColor(muted); paint.setTextAlign(Paint.Align.CENTER);
-                String why = keys.clipWhy();
-                canvas.drawText(why == null ? "복사한 글이 여기 쌓여요" : why, w / 2, (areaTop + areaBottom) / 2 - 8 * density, paint);
-                paint.setTextSize(12 * density);
-                canvas.drawText(why == null ? "복사한 글만 · 오른쪽 핀을 누르면 지울 때까지 남아요" : "위의 '지금 복사된 글 붙여넣기'는 그래도 돼요", w / 2, (areaTop + areaBottom) / 2 + 14 * density, paint);
-            }
-            for (int i = page * per; i < Math.min(list.size(), (page + 1) * per); i++) {
-                int at = i - page * per;
-                float l = side + (at % cols) * (cw + gap), t = areaTop + gap + (at / cols) * (cardH + gap);
-                box.set(l, t, l + cw, t + cardH);
-                paint.setColor(letter); canvas.drawRoundRect(box, 9 * density, 9 * density, paint);
-                String clip = list.get(i);
-                paint.setTextSize(13.5f * density); paint.setColor(text); paint.setTextAlign(Paint.Align.LEFT);
-                String one = ClipHistory.shown(clip, 200);
-                boolean pinnedClip = keys.clipPinned(clip);
-                float pinW = 34 * density, inner = cw - 20 * density - pinW;
-                int n1 = paint.breakText(one, true, inner, null);
-                String line1 = one.substring(0, n1), rest = one.substring(n1).trim();
-                canvas.drawText(line1, l + 10 * density, t + 22 * density, paint);
-                if (!rest.isEmpty()) {
-                    int n2 = paint.breakText(rest, true, inner - paint.measureText("…"), null);
-                    String line2 = n2 < rest.length() ? rest.substring(0, n2) + "…" : rest;
-                    canvas.drawText(line2, l + 10 * density, t + 42 * density, paint);
-                }
-                // 오른쪽 핀: 누르면 고정·풀기(카드의 나머지는 붙여넣기). 핀 칸을 먼저 둬야 hitAt이 그것을 먼저 찾는다.
-                drawPinIcon(canvas, l + cw - pinW / 2 - 2 * density, t + cardH / 2, 16 * density, pinnedClip ? accent : muted, pinnedClip);
-                hit(l + cw - pinW - 4 * density, t, l + cw, t + cardH, () -> { keys.pinClip(clip, !pinnedClip); clipList = keys.clips(); invalidate(); });
-                hit(l, t, l + cw, t + cardH, () -> { keys.paste(clip); open(null); });
-            }
+            drawClips(canvas, top, getHeight() - bottomInset, w, side, sideR, text, muted, letter, function, accent);
+            return;
         }
         // 아래 줄
         paint.setTextAlign(Paint.Align.CENTER);
@@ -621,6 +681,106 @@ final class KeyboardView extends View {
             drawBarKey(canvas, rl, y, w - sideR, yb, "모두 지우기", function, muted);
             hit(rl, y, w - sideR, yb, () -> { keys.forgetClip(null); clipList = keys.clips(); page = 0; invalidate(); });
         }
+    }
+
+    /**
+     * 클립보드 판(준, 2026-12-11: 삼성 키보드처럼 "이런식으로 구현해"): 큰 카드에 글을 여러 줄로, 화면 폭에 맞춰 여러 칸, 위아래로 넘김.
+     * 카드를 누르면 붙여 넣고, 오른쪽 위 핀은 고정·풀기. 자판이 클립보드를 못 읽는 폰이면 맨 위에 '지금 복사된 글 붙여넣기' 한 줄.
+     */
+    private void drawClips(Canvas canvas, float top, float bottom, float w, float side, float sideR, int text, int muted, int letter, int function, int accent) {
+        List<String> list = clipList;
+        float gap = 8 * density, pad = 12 * density;
+        float areaTop = top + gap;
+        String why = keys.clipWhy();
+        if (why != null) {
+            float rowH = 40 * density;
+            box.set(side, areaTop, w - sideR, areaTop + rowH);
+            paint.setColor(function); canvas.drawRoundRect(box, 10 * density, 10 * density, paint);
+            paint.setTextSize(14 * density); paint.setColor(text); paint.setTextAlign(Paint.Align.CENTER);
+            canvas.drawText("지금 복사된 글 붙여넣기", box.centerX(), box.centerY() - (paint.descent() + paint.ascent()) / 2, paint);
+            hit(side, areaTop, w - sideR, areaTop + rowH, () -> { keys.pasteSystem(); open(null); });
+            areaTop += rowH + gap;
+        }
+        if (list.isEmpty()) {
+            paint.setTextSize(14.5f * density); paint.setColor(muted); paint.setTextAlign(Paint.Align.CENTER);
+            float cy = (areaTop + bottom) / 2;
+            canvas.drawText(why == null ? "복사한 글이 여기 쌓여요" : why, w / 2, cy - 8 * density, paint);
+            paint.setTextSize(12 * density);
+            canvas.drawText("직접 복사한 글만 · 누르면 입력 · 길게 누르면 고정·삭제", w / 2, cy + 14 * density, paint);
+            clipScrollMax = 0;
+            return;
+        }
+        float inner = w - side - sideR;
+        int cols = Math.max(2, Math.min(6, Math.round(inner / density / 165)));
+        float cw = (inner - gap * (cols - 1)) / cols;
+        float cardH = Math.max(120 * density, Math.min(210 * density, cw * 1.15f));
+        int rows = (list.size() + cols - 1) / cols;
+        float content = rows * (cardH + gap);
+        clipScrollMax = Math.max(0, content - (bottom - areaTop));
+        clipScroll = Math.min(clipScroll, clipScrollMax);
+        canvas.save();
+        canvas.clipRect(0, areaTop, w, bottom);
+        paint.setTextSize(15 * density);
+        float lineH = paint.getFontSpacing() * 1.05f;
+        for (int i = 0; i < list.size(); i++) {
+            float l = side + (i % cols) * (cw + gap), t = areaTop + (i / cols) * (cardH + gap) - clipScroll;
+            if (t + cardH < areaTop || t > bottom) continue;
+            String clip = list.get(i);
+            boolean pinnedClip = keys.clipPinned(clip);
+            box.set(l, t, l + cw, t + cardH);
+            paint.setColor(letter); canvas.drawRoundRect(box, 12 * density, 12 * density, paint);
+            if (pinnedClip) { paint.setStyle(Paint.Style.STROKE); paint.setStrokeWidth(1.5f * density); paint.setColor(accent); canvas.drawRoundRect(box, 12 * density, 12 * density, paint); paint.setStyle(Paint.Style.FILL); }
+            // 글: 줄바꿈은 살리고, 카드에 들어가는 만큼(마지막 줄은 …)
+            paint.setTextSize(15 * density); paint.setColor(text); paint.setTextAlign(Paint.Align.LEFT);
+            float textW = cw - pad * 2, firstW = textW - 22 * density;
+            int most = Math.max(1, (int) ((cardH - pad * 2) / lineH));
+            String rest = clip.length() > 1200 ? clip.substring(0, 1200) : clip;
+            rest = rest.replace("\r", "").replaceAll("\n{2,}", "\n").trim();
+            float y = t + pad - paint.ascent();
+            for (int line = 0; line < most && !rest.isEmpty(); line++) {
+                float lw = line == 0 ? firstW : textW;
+                int nl = rest.indexOf('\n');
+                String para = nl < 0 ? rest : rest.substring(0, nl);
+                int n = Math.max(1, paint.breakText(para, true, lw, null));
+                String shown = para.substring(0, Math.min(n, para.length()));
+                String after = (para.length() > n ? para.substring(n) : "") + (nl < 0 ? "" : rest.substring(nl));
+                after = para.length() > n ? after : (nl < 0 ? "" : rest.substring(nl + 1));
+                if (line == most - 1 && !after.isEmpty()) {
+                    int m = Math.max(1, paint.breakText(shown, true, lw - paint.measureText("…"), null));
+                    shown = shown.substring(0, Math.min(m, shown.length())) + "…";
+                }
+                canvas.drawText(shown, l + pad, y, paint);
+                y += lineH; rest = after;
+            }
+            if (pinnedClip) drawPinIcon(canvas, l + cw - pad - 4 * density, t + pad + 6 * density, 15 * density, accent, true);
+            float vt = Math.max(t, areaTop), vb = Math.min(t + cardH, bottom);
+            if (clip.equals(managing)) {
+                // 관리: 카드 아래 반에 고정 | 삭제(누르면 하고 닫힘), 위 반을 누르면 그냥 닫힘.
+                float half = t + cardH / 2;
+                paint.setColor(function); paint.setAlpha(240);
+                box.set(l, t, l + cw, t + cardH); canvas.drawRoundRect(box, 12 * density, 12 * density, paint); paint.setAlpha(255);
+                paint.setTextAlign(Paint.Align.CENTER); paint.setTextSize(14.5f * density);
+                float bl = l + pad, br = l + cw - pad, bm = (bl + br) / 2, bt = half - 4 * density, bb = t + cardH - pad;
+                box.set(bl, bt, bm - 4 * density, bb); paint.setColor(letter); canvas.drawRoundRect(box, 9 * density, 9 * density, paint);
+                paint.setColor(text); canvas.drawText(pinnedClip ? "고정 해제" : "고정", box.centerX(), box.centerY() - (paint.descent() + paint.ascent()) / 2, paint);
+                box.set(bm + 4 * density, bt, br, bb); paint.setColor(letter); canvas.drawRoundRect(box, 9 * density, 9 * density, paint);
+                paint.setColor(0xffd9534f); canvas.drawText("삭제", box.centerX(), box.centerY() - (paint.descent() + paint.ascent()) / 2, paint);
+                paint.setColor(muted); paint.setTextSize(12.5f * density);
+                String head = ClipHistory.shown(clip, 80); int hn = paint.breakText(head, true, cw - pad * 2, null);
+                canvas.drawText(hn < head.length() ? head.substring(0, Math.max(1, hn - 1)) + "…" : head, l + cw / 2, t + pad + 12 * density, paint);
+                if (bb > areaTop && bt < bottom) {
+                    hit(bl, Math.max(bt, areaTop), bm, Math.min(bb, bottom), () -> { keys.pinClip(clip, !pinnedClip); managing = null; clipList = keys.clips(); invalidate(); });
+                    hit(bm, Math.max(bt, areaTop), br, Math.min(bb, bottom), () -> { keys.forgetClip(clip); managing = null; clipList = keys.clips(); invalidate(); });
+                }
+                if (vb > vt) hit(l, vt, l + cw, vb, () -> { managing = null; invalidate(); });
+                continue;
+            }
+            if (vb > vt) {
+                hit(l, vt, l + cw, vb, () -> { managing = null; keys.paste(clip); open(null); });
+                hits.get(hits.size() - 1).hold = () -> managing = clip;
+            }
+        }
+        canvas.restore();
     }
 
     private void drawBarKey(Canvas canvas, float l, float t, float r, float b, String label, int fill, int color) {

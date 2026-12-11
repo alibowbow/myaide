@@ -30,6 +30,8 @@ public final class ClipHistory {
     public synchronized boolean add(String text, boolean sensitive, long now) {
         if (sensitive || text == null || text.isBlank()) return false;
         String clip = text.length() > LONGEST ? text.substring(0, LONGEST) : text;
+        // 이미 맨 앞의 글이면 바뀐 게 없다(전에는 true라 판 열기 → 알림 → 다시 읽기가 끝없이 돌아 자판이 죽었다).
+        if (!clips.isEmpty() && clips.get(0).text.equals(clip)) return false;
         boolean pinned = false;
         for (int i = clips.size() - 1; i >= 0; i--) if (clips.get(i).text.equals(clip)) { pinned |= clips.get(i).pinned; clips.remove(i); }
         clips.add(0, new Clip(clip, now, pinned));
