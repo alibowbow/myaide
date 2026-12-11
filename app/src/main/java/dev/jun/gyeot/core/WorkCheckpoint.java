@@ -61,6 +61,74 @@ public final class WorkCheckpoint {
         while (receipts.length() > 64) receipts.remove(0);
         put(checkpoint, "savedAt", now);
     }
+    private static final String MEDIA = "savedMedia";
+    private static final int MEDIA_LIMIT = 64;
+
+    /**
+     * 휴대폰에 저장을 마친 파일만 기록한다. 도구 실행 기록과 따로 두므로 조사 단계가 길어져도
+     * 파일 목록이 밀려나지 않는다. 원고·프롬프트·인증 정보·실행 인수는 복사하지 않는다.
+     * 호출하는 쪽은 저장한 URI가 들퍼레 폴더에 속하는지 먼저 확인해야 한다.
+     */
+    public static boolean recordMedia(JSONObject thread, String run, JSONObject saved, long now) {
+        if (run == null || run.isBlank() || !matches(thread, run))
+            throw new IllegalStateException("이미 끝난 작업의 파일은 기록하지 않아요.");
+        JSONObject checkpoint = get(thread);
+        if (checkpoint.optBoolean("readOnly") || checkpoint.optBoolean("cancelled"))
+            throw new IllegalStateException("중지했거나 읽기 전용인 작업에는 파일을 추가하지 않아요.");
+        JSONObject clean = mediaEntry(saved);
+        if (clean == null) return false;
+        JSONArray files = checkpoint.optJSONArray(MEDIA);
+        if (files == null) { files = arr(); put(checkpoint, MEDIA, files); }
+        for (int i = 0; i < files.length(); i++) {
+            JSONObject earlier = files.optJSONObject(i);
+            if (earlier != null && clean.optString("uri").equals(earlier.optString("uri"))) return false;
+        }
+        files.put(clean);
+        while (files.length() > MEDIA_LIMIT) files.remove(0);
+        put(checkpoint, "savedAt", now);
+        return true;
+    }
+
+    /**
+     * 같은 실행에서 저장한 파일의 메타데이터 사본. 이 기록만으로 파일의 존재나 접근 권한을
+     * 증명하지 않는다. 복구하는 쪽에서 폴더 소유권·읽기 가능 여부·크기를 다시 검사한다.
+     */
+    public static JSONArray mediaFiles(JSONObject thread, String run) {
+        JSONArray out = arr();
+        if (run == null || run.isBlank() || !matches(thread, run)) return out;
+        JSONObject checkpoint = get(thread);
+        if (checkpoint.optBoolean("cancelled")) return out;
+        JSONArray files = checkpoint.optJSONArray(MEDIA);
+        if (files == null) return out;
+        java.util.HashSet<String> seen = new java.util.HashSet<>();
+        for (int i = Math.max(0, files.length() - MEDIA_LIMIT); i < files.length(); i++) {
+            JSONObject file = mediaEntry(files.optJSONObject(i));
+            if (file != null && seen.add(file.optString("uri"))) out.put(file);
+        }
+        return out;
+    }
+
+    /** 앱이 만든 파일의 제한된 필드만 허용하며, 저장 실패·빈 파일·외부 URL은 버린다. */
+    private static JSONObject mediaEntry(JSONObject file) {
+        if (file == null || file.has("error") || !(file.opt("name") instanceof String name)
+                || !(file.opt("uri") instanceof String uri)) return null;
+        long size = file.optLong("size", -1);
+        if (size <= 0 || name.isBlank() || name.length() > 240 || !name.equals(WorkBook.fileName(name))
+                || !name.matches("(?i).+\\.(?:png|jpe?g|webp|gif|avif|mp4|webm|mov|m4v|wav|mp3|m4a|aac|ogg|opus|flac)")
+                || uri.length() > 4096 || !uri.startsWith("content://")) return null;
+        try {
+            java.net.URI address = java.net.URI.create(uri);
+            if (address.getRawAuthority() == null || address.getRawAuthority().isBlank()
+                    || address.getRawAuthority().contains("@") || address.getRawPath() == null
+                    || address.getRawPath().isBlank() || address.getRawQuery() != null
+                    || address.getRawFragment() != null) return null;
+        } catch (IllegalArgumentException malformed) { return null; }
+        JSONObject clean = obj("name", name, "uri", uri, "size", size);
+        long duration = file.optLong("durationMs", 0);
+        if (duration > 0 && duration <= 24L * 60 * 60 * 1000) put(clean, "durationMs", duration);
+        return clean;
+    }
+
     public static boolean recover(JSONObject thread, long now) {
         JSONObject checkpoint = get(thread);
         if (checkpoint == null || checkpoint.optInt("version") != 1 || checkpoint.optString("run").isBlank()) return false;
