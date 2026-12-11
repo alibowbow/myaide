@@ -167,8 +167,10 @@ android {
         // 0.4.877: 0.4.876과 같음 · 빌드가 테스트 없이 바로 나옴(준: "테스트 좀 그만하자": 손으로 시작한 빌드만 테스트를 다 돌림)
         // 0.4.878: 폰 조작 바(오른쪽 가장자리)를 은은한 웜 그래파이트 그라데이션 + 샴페인 골드 테두리로, 세로 60 → 76dp
         // 0.4.879: 홈 AI 앱 줄도 윗줄과 같은 둥근 네모(띄움), 들퍼레 자판 클립보드 저장(글만, 1시간 기본·7일까지, 📌 고정, 백업 제외)
-        versionCode 904
-        versionName '0.4.879'
+        // 0.4.881: 아바타 다시 만듦 · 부위를 하나씩 잘라(앞머리·뒷머리·몸·눈 흰자·눈동자·감은 눈·웃는 눈·눈썹·입 모양 7가지, 나노바나나 변형 그림의 차이로) 부위마다 메시로 움직임(고개 돌림 원근·머리카락 스프링·깜빡임·모음 입), 아바타 화면에서 말·글로 바로 대화(음성조작과 같은 AI·받아쓰기·목소리), 예전 아바타는 다시 나누기 안내 (0.4.879·0.4.880은 비워 둠)
+        // 0.4.882: 0.4.879(홈 AI 앱 네모·자판 클립보드 저장)와 0.4.881(아바타 v2)을 합친 판
+        versionCode 907
+        versionName '0.4.882'
     }
     // The APK the phone installs is built from this type and re-signed with the pinned key (tools/build.py): never debuggable,
     // so a computer with USB debugging cannot run-as the app's files, attach a debugger to its keys or feed GeckoView a config

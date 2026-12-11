@@ -8,6 +8,7 @@ import android.os.Looper;
 
 import dev.jun.gyeot.core.Drawing;
 import dev.jun.gyeot.core.LiveAvatarPlan;
+import dev.jun.gyeot.core.LiveCut;
 import dev.jun.gyeot.core.LiveLayers;
 import dev.jun.gyeot.core.LiveLayers.Box;
 import dev.jun.gyeot.core.LiveLayers.Fit;
@@ -250,7 +251,7 @@ final class LiveAvatarMaker {
                 score = LiveLayers.layerScore(base, LiveLayers.place(pic, fit, base.w(), base.h()), LiveLayers.place(a, base.w(), base.h(), fit, base.w(), base.h()), j.character, s.step.min(), s.step.max(), s.step.optional());
             } else {
                 fit = LiveLayers.register(base, pic, null);
-                score = LiveLayers.variantScore(base, LiveLayers.place(pic, fit, base.w(), base.h()));
+                score = LiveCut.score(base, LiveLayers.place(pic, fit, base.w(), base.h()), j.character, s.step.min(), s.step.max());
             }
             if (Double.isNaN(s.best) || score < s.best) { s.best = score; s.file = name; s.scale = fit.scale(); s.dx = fit.dx(); s.dy = fit.dy(); }
             j.save();
@@ -262,12 +263,12 @@ final class LiveAvatarMaker {
     }
 
     // ── the rig ───────────────────────────────────────────────────────────────────────
-    /** The rig from the best tries: layers, patches and where things are, written as rig.json and PNGs. */
+    /** The rig from the best tries: LiveCut cuts the parts, each saved as its own PNG, and the rig (LiveRig) as rig.json. */
     private static void build(Job j) {
         try {
-            j.note = "레이어를 맞추는 중"; tell(j);
+            j.note = "부위를 자르는 중"; tell(j);
             Img base = j.base(); int w = base.w(), h = base.h();
-            Map<String, Img> pics = new HashMap<>(); Map<String, float[]> alphas = new HashMap<>();
+            Map<String, Img> pics = new HashMap<>(); Map<String, float[]> alphas = new HashMap<>(); Map<String, Img> layers = new HashMap<>();
             for (StepState s : j.steps.values()) {
                 if (!s.usable() || s.best >= 999) continue;
                 Bitmap b = decode(Files.readAllBytes(new File(j.work, s.file).toPath())); if (b == null) continue;
@@ -276,11 +277,24 @@ final class LiveAvatarMaker {
                     float[] a = LiveLayers.keyAlpha(pic, LiveLayers.KEYS[j.key]);
                     if (LiveLayers.coverage(a) < 0.0015) continue; // an optional part that is not there
                     alphas.put(s.step.key(), LiveLayers.place(a, w, h, fit, w, h));
-                }
-                pics.put(s.step.key(), LiveLayers.place(pic, fit, w, h));
+                    layers.put(s.step.key(), LiveLayers.place(pic, fit, w, h));
+                } else pics.put(s.step.key(), LiveLayers.place(pic, fit, w, h));
             }
-            JSONObject rig = rig(j, base, pics, alphas);
-            LiveAvatarStore.write(new File(LiveAvatarStore.dir(j.app, j.id), LiveAvatarStore.RIG), rig);
+            LiveCut.Result cut = LiveCut.cut(base, j.character, pics, layers.get("hair_back"), alphas.get("hair_back"), alphas.get("hair_front"));
+            File dir = LiveAvatarStore.dir(j.app, j.id);
+            Map<LiveCut.Piece, String> files = new HashMap<>(); int n = 0;
+            for (LiveCut.Piece p : cut.pieces) {
+                String name = "p" + (n++) + "-" + p.role() + (p.side() >= 0 ? "-" + p.side() : "") + (p.shape().isEmpty() ? "" : "-" + p.shape()) + ".png";
+                Bitmap b = Bitmap.createBitmap(p.img().px(), p.img().w(), p.img().h(), Bitmap.Config.ARGB_8888);
+                try (java.io.FileOutputStream out = new java.io.FileOutputStream(new File(dir, name))) { b.compress(Bitmap.CompressFormat.PNG, 100, out); }
+                b.recycle();
+                files.put(p, name);
+            }
+            JSONObject rig = cut.rig(files).json().put("name", j.name()).put("made", System.currentTimeMillis()).put("thumb", "thumb.png")
+                .put("missing", new JSONArray(cut.missing)).put("variants", new JSONArray(pics.keySet()));
+            float headW = cut.rx * 2;
+            thumb(dir, base, new Box(Math.round(cut.hcx - headW / 2), Math.round(cut.top), Math.round(cut.hcx + headW / 2), Math.round(cut.chin)));
+            LiveAvatarStore.write(new File(dir, LiveAvatarStore.RIG), rig);
             j.phase = "done"; j.note = ""; j.save();
             if (LiveAvatarStore.current(j.app).isEmpty()) LiveAvatarStore.current(j.app, j.id); else AssistantProfile.refreshAll();
         } catch (Throwable e) {
@@ -289,148 +303,6 @@ final class LiveAvatarMaker {
         tell(j);
     }
 
-    static JSONObject rig(Job j, Img base, Map<String, Img> pics, Map<String, float[]> alphas) throws Exception {
-        int w = base.w(), h = base.h();
-        File dir = LiveAvatarStore.dir(j.app, j.id);
-        float[] cut = alphas.containsKey("cut") ? LiveLayers.times(alphas.get("cut"), LiveLayers.grow(j.character, w, h, 6)) : j.character;
-        float[] taken = new float[w * h];
-        Map<String, float[]> vis = new HashMap<>();
-        float[] browsGrown = alphas.containsKey("brows") ? LiveLayers.grow(alphas.get("brows"), w, h, 2) : null;
-        for (String key : new String[]{"hair_front", "face", "body", "hair_back"}) {
-            float[] a = alphas.get(key); if (a == null) continue;
-            float[] v = new float[w * h];
-            for (int i = 0; i < v.length; i++) v[i] = Math.min(a[i], cut[i]) * (1 - taken[i]) * ("face".equals(key) && browsGrown != null ? 1 - browsGrown[i] : 1);
-            vis.put(key, v);
-            for (int i = 0; i < v.length; i++) taken[i] = taken[i] + v[i] * (1 - taken[i]);
-        }
-        JSONArray layers = new JSONArray();
-        float[] rest = LiveLayers.minus(cut, taken);
-        String[][] order = {{"hair_back", "-0.6"}, {"rest", "-0.05"}, {"body", "0"}, {"face", "0"}};
-        for (String[] o : order) {
-            Img layer;
-            if ("rest".equals(o[0])) { if (LiveLayers.coverage(rest) < 0.004) continue; layer = LiveLayers.compose(base, base, rest, null); }
-            else {
-                float[] a = alphas.get(o[0]), v = vis.get(o[0]); if (a == null) continue;
-                float[] alpha = new float[a.length]; for (int i = 0; i < a.length; i++) alpha[i] = a[i] * (1 - v[i]) + cut[i] * v[i];
-                layer = LiveLayers.compose(base, pics.get(o[0]), alpha, v);
-            }
-            JSONObject saved = save(dir, o[0] + ".png", layer, null); if (saved == null) continue;
-            layers.put(saved.put("id", o[0]).put("depth", Double.parseDouble(o[1])));
-        }
-        // where the head is: the face layer's box, else the top of the character
-        Box all = LiveLayers.box(cut, w, h, 0.5f, null);
-        Box head = alphas.containsKey("face") ? LiveLayers.box(alphas.get("face"), w, h, 0.5f, null) : new Box(Math.round(all.cx() - all.width() * 0.3f), all.top(), Math.round(all.cx() + all.width() * 0.3f), Math.round(all.top() + all.height() * 0.42f));
-        if (head.empty()) head = new Box(w / 4, h / 10, w * 3 / 4, h / 2);
-        Box[] eyes = eyes(base, pics, alphas, head, w, h);
-        Box mouth = mouth(base, pics, head, w, h);
-        JSONObject eyePatches = new JSONObject(), mouthPatches = new JSONObject();
-        for (String v : new String[]{"eyes_closed", "eyes_smile", "whites"}) {
-            Img pic = pics.get(v); if (pic == null) continue;
-            JSONArray sides = new JSONArray();
-            for (int e = 0; e < 2; e++) {
-                Box roi = new Box(Math.round(eyes[e].left() - eyes[e].width() * 0.45f), Math.round(eyes[e].top() - eyes[e].height() * 0.75f), Math.round(eyes[e].right() + eyes[e].width() * 0.45f), Math.round(eyes[e].bottom() + eyes[e].height() * 0.6f)).grow(0, w, h);
-                float[] ring = LiveLayers.ellipse(w, h, roi, 0.35f);
-                Img matched = LiveLayers.matched(base, pic, ring, roi);
-                JSONObject saved = save(dir, v + "-" + e + ".png", LiveLayers.compose(matched, matched, LiveLayers.times(ring, cut), null), roi);
-                if (saved != null) sides.put(saved);
-            }
-            if (sides.length() == 2) eyePatches.put(v.replace("eyes_", ""), sides);
-        }
-        if (pics.containsKey("whites") && alphas.containsKey("iris")) {
-            JSONArray sclera = new JSONArray(), iris = new JSONArray();
-            for (int e = 0; e < 2; e++) {
-                Box eye = eyes[e].grow(Math.max(2, eyes[e].height() / 6), w, h);
-                float[] white = LiveLayers.times(LiveLayers.whites(pics.get("whites"), eye), LiveLayers.ellipse(w, h, eye.grow(eye.height() / 4, w, h), 0.2f));
-                white = LiveLayers.times(LiveLayers.blur(white, w, h, 1), cut);
-                int[] px = new int[w * h]; for (int i = 0; i < px.length; i++) px[i] = Math.round(Math.min(1, white[i] * 1.3f) * 255) << 24 | 0xFFFFFF;
-                JSONObject s = save(dir, "sclera-" + e + ".png", new Img(px, w, h), eye);
-                Box irisRoi = new Box(Math.round(eyes[e].left() - eyes[e].width() * 0.2f), Math.round(eyes[e].top() - eyes[e].height() * 0.5f), Math.round(eyes[e].right() + eyes[e].width() * 0.2f), Math.round(eyes[e].bottom() + eyes[e].height() * 0.5f)).grow(0, w, h);
-                float[] ia = LiveLayers.times(alphas.get("iris"), LiveLayers.ellipse(w, h, irisRoi, 0.1f));
-                JSONObject i = save(dir, "iris-" + e + ".png", LiveLayers.compose(pics.get("iris"), pics.get("iris"), ia, null), irisRoi);
-                if (s != null && i != null) { sclera.put(s); iris.put(i); }
-            }
-            if (sclera.length() == 2) { eyePatches.put("sclera", sclera); eyePatches.put("iris", iris); }
-        }
-        for (String v : new String[]{"mouth_a", "mouth_i", "mouth_u", "mouth_e", "mouth_o", "mouth_smile", "mouth_frown"}) {
-            Img pic = pics.get(v); if (pic == null) continue;
-            Box roi = new Box(Math.round(mouth.left() - mouth.width() * 0.5f), Math.round(mouth.top() - mouth.height() * 0.7f), Math.round(mouth.right() + mouth.width() * 0.5f), Math.round(mouth.bottom() + mouth.height() * 0.8f)).grow(0, w, h);
-            float[] ring = LiveLayers.ellipse(w, h, roi, 0.45f);
-            Img matched = LiveLayers.matched(base, pic, ring, roi);
-            JSONObject saved = save(dir, v + ".png", LiveLayers.compose(matched, matched, LiveLayers.times(ring, cut), null), roi);
-            if (saved != null) mouthPatches.put(v.substring(6), saved);
-        }
-        if (alphas.containsKey("brows")) {
-            float[] a = alphas.get("brows"), hf = vis.get("hair_front");
-            float[] v = new float[w * h]; for (int i = 0; i < v.length; i++) v[i] = Math.min(a[i], cut[i]) * (hf == null ? 1 : 1 - hf[i]);
-            JSONObject saved = save(dir, "brows.png", LiveLayers.compose(base, pics.get("brows"), a, v), null);
-            if (saved != null) { saved.put("id", "brows").put("depth", 0.3); eyePatches.put("brows", saved); }
-        }
-        // the front hair last, on top of everything
-        if (alphas.containsKey("hair_front")) {
-            float[] a = alphas.get("hair_front"), v = vis.get("hair_front");
-            float[] alpha = new float[a.length]; for (int i = 0; i < a.length; i++) alpha[i] = a[i] * (1 - v[i]) + cut[i] * v[i];
-            JSONObject saved = save(dir, "hair_front.png", LiveLayers.compose(base, pics.get("hair_front"), alpha, v), null);
-            if (saved != null) layers.put(saved.put("id", "hair_front").put("depth", 0.5));
-        }
-        if (layers.length() == 0) { // nothing separated: the whole character, the head moved by the rig's warp
-            JSONObject saved = save(dir, "whole.png", LiveLayers.compose(base, base, cut, null), null);
-            if (saved == null) throw new IllegalStateException("캐릭터가 보이지 않아요.");
-            layers.put(saved.put("id", "whole").put("depth", 0));
-        }
-        thumb(dir, base, head);
-        JSONObject json = new JSONObject().put("version", 1).put("name", j.name()).put("made", System.currentTimeMillis()).put("w", w).put("h", h)
-            .put("head", new JSONObject().put("cx", head.cx()).put("cy", head.cy()).put("rx", head.width() / 2f).put("ry", head.height() / 2f).put("neckX", head.cx()).put("neckY", head.bottom() - head.height() * 0.04f))
-            .put("body", new JSONObject().put("top", all.top()).put("bottom", all.bottom()).put("cx", all.cx()))
-            .put("eyes", new JSONArray().put(box(eyes[0])).put(box(eyes[1]))).put("mouth", box(mouth))
-            .put("layers", layers).put("eye", eyePatches).put("mouths", mouthPatches).put("thumb", "thumb.png")
-            .put("separated", new JSONArray(alphas.keySet())).put("variants", new JSONArray(pics.keySet()));
-        return json;
-    }
-    private static JSONObject box(Box b) throws Exception { return new JSONObject().put("l", b.left()).put("t", b.top()).put("r", b.right()).put("b", b.bottom()); }
-
-    /** The two eyes (picture's left first): what changed when the eyes closed, else the irises, else where eyes usually are. */
-    static Box[] eyes(Img base, Map<String, Img> pics, Map<String, float[]> alphas, Box head, int w, int h) {
-        Box search = new Box(head.left(), Math.round(head.top() + head.height() * 0.25f), head.right(), Math.round(head.top() + head.height() * 0.82f));
-        float min = head.width() * head.height() * 0.002f;
-        List<int[]> found = new ArrayList<>();
-        if (pics.containsKey("eyes_closed")) found = LiveLayers.blobs(LiveLayers.grow(LiveLayers.changed(base, pics.get("eyes_closed"), 38, search), w, h, 3), w, h, 0.5f);
-        if (found.size() < 1 && alphas.containsKey("iris")) found = LiveLayers.blobs(LiveLayers.times(alphas.get("iris"), LiveLayers.ellipse(w, h, search, 0.01f)), w, h, 0.5f);
-        List<Box> two = new ArrayList<>();
-        for (int[] b : found) { if (b[0] < min) break; two.add(new Box(b[1], b[2], b[3], b[4])); if (two.size() == 2) break; }
-        float cx = head.cx();
-        if (two.size() == 1) { Box o = two.get(0); two.add(new Box(Math.round(2 * cx - o.right()), o.top(), Math.round(2 * cx - o.left()), o.bottom())); }
-        if (two.isEmpty()) {
-            int ew = Math.round(head.width() * 0.2f), eh = Math.round(head.height() * 0.12f), ey = Math.round(head.top() + head.height() * 0.55f);
-            two.add(new Box(Math.round(cx - head.width() * 0.3f) - ew / 2, ey - eh / 2, Math.round(cx - head.width() * 0.3f) + ew / 2, ey + eh / 2));
-            two.add(new Box(Math.round(cx + head.width() * 0.3f) - ew / 2, ey - eh / 2, Math.round(cx + head.width() * 0.3f) + ew / 2, ey + eh / 2));
-        }
-        two.sort((a, b) -> Float.compare(a.cx(), b.cx()));
-        return new Box[]{two.get(0), two.get(1)};
-    }
-    /** The mouth: what changed when it opened wide (and round), else where a mouth usually is. */
-    static Box mouth(Img base, Map<String, Img> pics, Box head, int w, int h) {
-        Box search = new Box(Math.round(head.left() + head.width() * 0.2f), Math.round(head.top() + head.height() * 0.6f), Math.round(head.right() - head.width() * 0.2f), Math.min(h, Math.round(head.bottom() + head.height() * 0.08f)));
-        Box found = null; float min = head.width() * head.height() * 0.0015f;
-        for (String v : new String[]{"mouth_a", "mouth_o"}) {
-            if (!pics.containsKey(v)) continue;
-            List<int[]> blobs = LiveLayers.blobs(LiveLayers.grow(LiveLayers.changed(base, pics.get(v), 38, search), w, h, 2), w, h, 0.5f);
-            if (!blobs.isEmpty() && blobs.get(0)[0] >= min) { int[] b = blobs.get(0); Box box = new Box(b[1], b[2], b[3], b[4]); found = found == null ? box : found.union(box); }
-        }
-        if (found != null) return found;
-        int mw = Math.round(head.width() * 0.2f), mh = Math.round(head.height() * 0.08f), my = Math.round(head.top() + head.height() * 0.82f), cx = Math.round(head.cx());
-        return new Box(cx - mw / 2, my - mh / 2, cx + mw / 2, my + mh / 2);
-    }
-
-    /** Saves the part of img that shows (alpha), or the crop box; {file, x, y, w, h}, null when nothing shows. */
-    private static JSONObject save(File dir, String name, Img img, Box crop) throws Exception {
-        Box box = crop != null ? crop : LiveLayers.box(LiveLayers.alpha(img), img.w(), img.h(), 0.01f, null).grow(2, img.w(), img.h());
-        if (box.empty() || box.width() < 2 || box.height() < 2) return null;
-        Img part = LiveLayers.crop(img, box);
-        Bitmap b = Bitmap.createBitmap(part.px(), part.w(), part.h(), Bitmap.Config.ARGB_8888);
-        try (java.io.FileOutputStream out = new java.io.FileOutputStream(new File(dir, name))) { b.compress(Bitmap.CompressFormat.PNG, 100, out); }
-        b.recycle();
-        return new JSONObject().put("file", name).put("x", box.left()).put("y", box.top()).put("w", box.width()).put("h", box.height());
-    }
     /** A square picture of the head for lists. */
     private static void thumb(File dir, Img base, Box head) throws Exception {
         int side = Math.round(Math.max(head.width(), head.height()) * 1.5f), cx = Math.round(head.cx()), cy = Math.round(head.cy());

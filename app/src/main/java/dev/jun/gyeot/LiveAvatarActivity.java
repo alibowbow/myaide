@@ -62,6 +62,10 @@ public final class LiveAvatarActivity extends Activity {
     private TextView referenceNote;
     private final Map<String, Bitmap> thumbs = new HashMap<>();
     private Voice voice;
+    private LiveAvatarTalk talker;
+    private boolean talking;
+    private EditText chatIn;
+    private TextView modelLine, talkButton;
     private String lastPhase = "";
     private int stageTicket;
 
@@ -107,17 +111,32 @@ public final class LiveAvatarActivity extends Activity {
         LinearLayout.LayoutParams fp = new LinearLayout.LayoutParams(-1, tall); fp.bottomMargin = ui.dp(10); body.addView(frame, fp);
         stage.onTouched(new LiveAvatarView.Touched() {
             @Override public void tapped(boolean head) { tap(head); }
-            @Override public void held() { talk(); }
+            @Override public void held() { if (!talking) toggleTalk(); }
             @Override public void petted() { say(pick("헤헤, 좋아.", "쓰담쓰담 최고야!", "기분 좋아져."), false); }
             @Override public void dizzy() { say(pick("어질어질…", "그만 그만, 눈이 돌아가!", "우왓, 빙글빙글해."), false); }
         });
 
+        // talking with it: by voice (말로 대화하기: it listens again after each answer) or typed, answered by 음성조작's AI
         LinearLayout actions = ui.row();
         LinearLayout.LayoutParams half = new LinearLayout.LayoutParams(0, -2, 1); half.rightMargin = ui.dp(8);
-        actions.addView(ui.button("말 걸기", true, this::talk), half);
+        talkButton = ui.button("말로 대화하기", true, this::toggleTalk);
+        actions.addView(talkButton, half);
         actions.addView(ui.button("말 시켜 보기", false, this::lines), new LinearLayout.LayoutParams(0, -2, 1));
-        ui.add(body, actions, 4);
-        ui.add(body, ui.footer("길게 누르거나 말 걸기를 누르면 음성조작으로 대화해요. 톡 치기·여러 번 치기·머리 쓰다듬기에도 반응해요."), 6);
+        ui.add(body, actions, 8);
+        LinearLayout composer = ui.row(); composer.setGravity(Gravity.CENTER_VERTICAL);
+        chatIn = ui.input("아바타에게 글로 말 걸기", 1, 400); chatIn.setContentDescription("아바타에게 할 말");
+        chatIn.setImeOptions(android.view.inputmethod.EditorInfo.IME_ACTION_SEND); chatIn.setSingleLine(true);
+        chatIn.setOnEditorActionListener((v, action, event) -> { if (action == android.view.inputmethod.EditorInfo.IME_ACTION_SEND) { sendTyped(); return true; } return false; });
+        composer.addView(chatIn, new LinearLayout.LayoutParams(0, -2, 1));
+        ImageView send = ui.sendButton("보내기", this::sendTyped);
+        LinearLayout.LayoutParams sp0 = new LinearLayout.LayoutParams(ui.dp(44), ui.dp(44)); sp0.leftMargin = ui.dp(8);
+        composer.addView(send, sp0);
+        body.addView(composer);
+        modelLine = ModelLine.make(this, ui, v -> chooseModel());
+        body.addView(ModelLine.row(ui, modelLine));
+        modelLabel();
+        FrontAgent.put(this, "아바타와 대화", chatIn, this::sendTyped, () -> talker != null && talking, this::stopTalk);
+        ui.add(body, ui.footer("음성조작과 같은 AI가 아바타가 되어 답하고, 음성조작 목소리로 입을 움직여 말해요. 톡 치기·여러 번 치기·머리 쓰다듬기에도 반응해요."), 6);
 
         body.addView(ui.sectionHeader("표정"));
         body.addView(chips(LiveMotion.EXPRESSIONS, key -> { LiveAvatarDrawable d = stage.avatar(); if (d != null) d.motion().expression(key, SystemClock.uptimeMillis(), 4000); }));
@@ -186,10 +205,18 @@ public final class LiveAvatarActivity extends Activity {
         int ticket = ++stageTicket;
         io.execute(() -> {
             LiveAvatarDrawable d = LiveAvatarDrawable.current(this, false, true);
+            String cur = LiveAvatarStore.current(this);
+            String oldId = d == null && !cur.isEmpty() && LiveAvatarDrawable.old(this, cur) ? cur : "";
             main.post(() -> {
                 if (destroyed || ticket != stageTicket) { if (d != null) d.recycle(); return; }
                 stage.avatar(d);
+                if (talker != null) { talker.close(); talker = null; talking = false; talkLabel(); }
                 empty.setVisibility(d == null ? View.VISIBLE : View.GONE);
+                empty.setOnClickListener(null);
+                if (d == null && !oldId.isEmpty()) {
+                    empty.setText("이 아바타는 예전 방식으로 나눠서 움직이지 않아요.\n여기를 누르면 고른 그림으로 부위를 새로 나눠요.");
+                    empty.setOnClickListener(v -> again(oldId));
+                } else if (d == null) empty.setText("아직 아바타가 없어요.\n아래에서 새로 만들어 보세요.");
                 if (d != null) { long now = SystemClock.uptimeMillis(); d.motion().expression("smile", now, 2500); d.motion().play("bow", now); }
             });
         });
@@ -231,19 +258,86 @@ public final class LiveAvatarActivity extends Activity {
         sheet.primary.setOnClickListener(v -> { String t = in.getText().toString().strip(); if (t.isEmpty()) return; sheet.dismiss(); say(t, true); });
         sheet.show();
     }
-    /** 음성조작 starts (to talk with the avatar); with it already on, the avatar only listens along. */
-    private void talk() {
-        if (store.voiceControlActive) { bubble("듣고 있어. 말해 줘!"); return; }
+    // ── talking with it (LiveAvatarTalk: 음성조작's AI as the avatar, 음성조작's voice) ─────────
+    private LiveAvatarTalk talker() {
+        if (talker != null) return talker;
+        LiveAvatarDrawable d0 = stage.avatar();
+        talker = new LiveAvatarTalk(this, store, d0 == null ? "아바타" : d0.name, new LiveAvatarTalk.Listener() {
+            @Override public void stage(String s) {
+                LiveAvatarDrawable d = stage.avatar(); if (d == null) return;
+                long now = SystemClock.uptimeMillis();
+                d.motion().state(s, now);
+                if ("listening".equals(s)) bubble("듣고 있어. 말해 줘!");
+            }
+            @Override public void heard(String words) { bubble("“" + words + "”"); }
+            @Override public void answer(dev.jun.gyeot.core.LiveAvatarChat.Answer a) {
+                LiveAvatarDrawable d = stage.avatar();
+                bubble(a.say());
+                if (d != null) {
+                    long now = SystemClock.uptimeMillis();
+                    if (!a.face().isEmpty()) d.motion().expression(a.face(), now, 4000); else d.react(a.say(), false);
+                    if (!a.move().isEmpty()) d.motion().play(a.move(), now);
+                }
+                if (voice == null) voice = new Voice();
+                voice.say(a.say(), () -> { if (talking && !destroyed && resumed) talker().listen(); });
+            }
+            @Override public void failed(String why) {
+                bubble(why);
+                LiveAvatarDrawable d = stage.avatar(); if (d != null) { long now = SystemClock.uptimeMillis(); d.motion().expression("sad", now, 1800); }
+                if (talking) { talking = false; talkLabel(); }
+            }
+        });
+        return talker;
+    }
+    private void talkLabel() { if (talkButton != null) talkButton.setText(talking ? "대화 멈추기" : "말로 대화하기"); }
+    /** 말로 대화하기: it listens, answers aloud, and listens again until stopped. */
+    private void toggleTalk() {
+        if (talking) { stopTalk(); return; }
+        if (stage.avatar() == null) { Toast.makeText(this, "먼저 아바타를 만들어 주세요", Toast.LENGTH_SHORT).show(); return; }
+        if (store.voiceControlActive) { bubble("음성조작이 켜져 있으면 마이크를 음성조작이 써. 음성조작을 끄고 다시 눌러 줘. 글로는 지금도 말할 수 있어."); return; }
         if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) { requestPermissions(new String[]{Manifest.permission.RECORD_AUDIO}, MIC); return; }
-        try {
-            if (store.voiceActive) startService(new Intent(this, AssistantService.class).setAction(AssistantService.END_LIVE));
-            startForegroundService(new Intent(this, VoiceControlService.class).setAction(VoiceControlService.START));
-            bubble("음성조작을 켰어. 말해 줘!");
-        } catch (Exception e) { Toast.makeText(this, "음성조작을 시작하지 못했어요", Toast.LENGTH_SHORT).show(); }
+        talking = true; talkLabel();
+        if (voice != null) voice.stop();
+        talker().listen();
+    }
+    private void stopTalk() {
+        talking = false; talkLabel();
+        if (talker != null) talker.stop();
+        if (voice != null) voice.stop();
+    }
+    private void sendTyped() {
+        if (chatIn == null) return;
+        String t = chatIn.getText().toString().strip(); if (t.isEmpty()) return;
+        if (stage.avatar() == null) { Toast.makeText(this, "먼저 아바타를 만들어 주세요", Toast.LENGTH_SHORT).show(); return; }
+        chatIn.setText("");
+        if (voice != null) voice.stop();
+        talker().say(t);
+    }
+    private void modelLabel() { if (modelLine != null) ModelLine.show(modelLine, ProjectActivity.modelParts(store, () -> ScopedModels.voiceControl(store)), "음성조작과 같은 AI"); }
+    /** The same model menu as every chat input, for 음성조작's AI (the avatar answers with it, so 음성조작 does too). */
+    private void chooseModel() {
+        ScopedModels selection; try { selection = ScopedModels.voiceControl(store); } catch (Exception e) { Toast.makeText(this, e.getMessage(), Toast.LENGTH_LONG).show(); return; }
+        Runnable changed = this::modelLabel;
+        Runnable all = () -> FileExplorerModelUi.show(this, store, () -> ScopedModels.voiceControl(store), "음성조작 AI", "음성조작에 적용", () -> !isDestroyed(), dialog -> dialog.show(), changed);
+        String engine = selection.engine();
+        if (engine == null || engine.isBlank() || !store.ready(engine)) { all.run(); return; }
+        TeamRoster roster = new TeamRoster(store, selection);
+        new ModelPopover(this, ui, store, selection, new ModelPopover.Catalog() {
+            @Override public org.json.JSONArray models(String e) { return roster.catalog(e); }
+            @Override public String label(String e, String m) { return roster.label(e, m); }
+            @Override public dev.jun.gyeot.core.Reasoning.Profile profile(String e, String m) { return new TeamRoster(store).profile(e, m); }
+            @Override public String effortLabel(String e, String effort) { return MyTubeChat.effortWord(e, effort); }
+            @Override public String effortHint(String effort, String fallback) { return MainActivity.effortHint(effort, fallback); }
+            @Override public String team() { return ""; }
+        }, e -> {
+            try { selection.chooseEngine(e); } catch (Exception failed) { Toast.makeText(this, failed.getMessage(), Toast.LENGTH_LONG).show(); return; }
+            if (!store.ready(e)) Toast.makeText(this, dev.jun.gyeot.core.WorkBook.author(e) + "를 설정에서 먼저 연결해 주세요.", Toast.LENGTH_LONG).show();
+            changed.run();
+        }, all, null, changed).without(dev.jun.gyeot.core.WorkBook.ANTIGRAVITY).show(modelLine);
     }
     @Override public void onRequestPermissionsResult(int request, String[] permissions, int[] results) {
         super.onRequestPermissionsResult(request, permissions, results);
-        if (request == MIC && results.length > 0 && results[0] == PackageManager.PERMISSION_GRANTED) talk();
+        if (request == MIC && results.length > 0 && results[0] == PackageManager.PERMISSION_GRANTED) toggleTalk();
         else if (request == MIC) Toast.makeText(this, "말을 걸려면 마이크 권한이 필요해요", Toast.LENGTH_SHORT).show();
     }
 
@@ -270,12 +364,14 @@ public final class LiveAvatarActivity extends Activity {
     @Override protected void onPause() {
         resumed = false; LiveAvatarBus.answersAloud = false;
         LiveAvatarBus.unlisten(bus); LiveAvatarMaker.unwatch(watcher);
+        if (talking || talker != null) stopTalk();
         if (voice != null) voice.stop();
         super.onPause();
     }
     @Override protected void onDestroy() {
         destroyed = true; main.removeCallbacksAndMessages(null);
         if (voice != null) voice.close();
+        if (talker != null) talker.close();
         if (stage != null) stage.release();
         io.shutdownNow();
         for (Bitmap b : thumbs.values()) b.recycle();
@@ -487,8 +583,12 @@ public final class LiveAvatarActivity extends Activity {
         private VoiceControlVoice live;
         private TextToSpeech phone; private boolean phoneReady; private String pending;
         private int ids;
-        void say(String line) {
-            if (VoiceControlService.avatarLine(line)) return;
+        private Runnable done;
+        void say(String line) { say(line, null); }
+        /** after: once the line has been said (or could not be). */
+        void say(String line, Runnable after) {
+            done = after;
+            if (VoiceControlService.avatarLine(line)) { done = null; return; }
             if (live == null) live = new VoiceControlVoice(LiveAvatarActivity.this, store, new VoiceControlVoice.Listener() {
                 @Override public void started(String words, boolean brief) { mouth(words, 0); }
                 @Override public void ended(String words) { quiet(); }
@@ -505,7 +605,7 @@ public final class LiveAvatarActivity extends Activity {
             if (phone != null) return;
             phone = new TextToSpeech(getApplicationContext(), status -> main.post(() -> {
                 phoneReady = status == TextToSpeech.SUCCESS && phone != null;
-                if (!phoneReady) { Toast.makeText(LiveAvatarActivity.this, "목소리를 낼 수 없어요", Toast.LENGTH_SHORT).show(); return; }
+                if (!phoneReady) { Toast.makeText(LiveAvatarActivity.this, "목소리를 낼 수 없어요", Toast.LENGTH_SHORT).show(); quiet(); return; }
                 phone.setLanguage(java.util.Locale.KOREAN);
                 phone.setOnUtteranceProgressListener(new UtteranceProgressListener() {
                     @Override public void onStart(String id) { String w = said.get(id); main.post(() -> { if (w != null) mouth(w, VoiceControl.speakingMs(w)); }); }
@@ -522,8 +622,11 @@ public final class LiveAvatarActivity extends Activity {
             phone.speak(line, TextToSpeech.QUEUE_FLUSH, null, id);
         }
         private void mouth(String words, long ms) { LiveAvatarDrawable d = stage.avatar(); if (d != null) d.motion().say(words, SystemClock.uptimeMillis(), ms); }
-        private void quiet() { LiveAvatarDrawable d = stage.avatar(); if (d != null) d.motion().quiet(SystemClock.uptimeMillis()); }
-        void stop() { if (live != null) live.stop(); if (phone != null) phone.stop(); quiet(); }
+        private void quiet() {
+            LiveAvatarDrawable d = stage.avatar(); if (d != null) d.motion().quiet(SystemClock.uptimeMillis());
+            Runnable after = done; done = null; if (after != null) main.postDelayed(after, 350);
+        }
+        void stop() { done = null; if (live != null) live.stop(); if (phone != null) phone.stop(); quiet(); }
         void close() { if (live != null) live.close(); if (phone != null) phone.shutdown(); phone = null; live = null; }
     }
 }
