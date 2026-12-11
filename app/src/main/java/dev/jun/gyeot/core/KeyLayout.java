@@ -91,8 +91,18 @@ public final class KeyLayout {
      * 화면 가장자리 여백(픽셀, 왼쪽·오른쪽). 맨 끝 키는 엄지가 닿기 힘들어(준, 2026-12-11: "양쪽 가장자리는 약간의 여백을 좀 줘
      * 가장 가장자리는 타이핑 하기가 빡세 특히 왼쪽이 더 그럼") 나눔은 왼쪽 24dp·오른쪽 16dp, 화면 가득은 왼쪽 10dp·오른쪽 6dp.
      */
-    public static float padLeft(Mode mode, float density) { return (mode == Mode.SPLIT ? 24 : mode == Mode.WIDE ? 10 : 6) * density; }
-    public static float padRight(Mode mode, float density) { return (mode == Mode.SPLIT ? 16 : 6) * density; }
+    public static float padLeft(Mode mode, float density) { return padLeft(mode, density, 1); }
+    public static float padRight(Mode mode, float density) { return padRight(mode, density, 1); }
+    /**
+     * edge: '가장자리 여백' 설정(좁게 0.5 · 보통 1 · 넓게 1.5 · 더 넓게 2). 화면 가득은 0.4.865에서 왼쪽 10dp·오른쪽 6dp라 전과 거의
+     * 같아 보였다(준: "좌우 여백 만들어 달라했는데 왜 안 만들었어"): 보통이 왼쪽 24dp·오른쪽 16dp(나눔은 32dp·22dp). 가운데 배치는 이미 양옆이 비어 그대로.
+     */
+    public static float padLeft(Mode mode, float density, float edge) {
+        return mode == Mode.CENTER ? 6 * density : (mode == Mode.SPLIT ? 32 : 24) * edge * density;
+    }
+    public static float padRight(Mode mode, float density, float edge) {
+        return mode == Mode.CENTER ? 6 * density : (mode == Mode.SPLIT ? 22 : 16) * edge * density;
+    }
 
     /** 나눔이 들어갈 만큼 넓은 화면인가(두 덩어리 사이에 최소 한 키 폭의 틈). */
     public static boolean splitFits(float width, float density, float scale) {
@@ -107,9 +117,12 @@ public final class KeyLayout {
     public static void place(List<Key> keys, Mode mode, float width, float top, float density, float scale) { place(keys, mode, width, top, density, scale, 1); }
 
     /** tall: 키 높이 설정(폭은 그대로 두고 줄 높이만 곱한다; 준: "키보드 너비조절만 있고 높이 조절이 없어"). */
-    public static void place(List<Key> keys, Mode mode, float width, float top, float density, float scale, float tall) {
+    public static void place(List<Key> keys, Mode mode, float width, float top, float density, float scale, float tall) { place(keys, mode, width, top, density, scale, tall, 1); }
+
+    /** edge: 가장자리 여백 설정(곱). */
+    public static void place(List<Key> keys, Mode mode, float width, float top, float density, float scale, float tall, float edge) {
         float u = unit(mode, width, density, scale), h = rowHeight(mode, density, scale) * tall;
-        float padL = padLeft(mode, density), padR = padRight(mode, density);
+        float padL = padLeft(mode, density, edge), padR = padRight(mode, density, edge);
         if (mode == Mode.WIDE) u = (width - padL - padR) / 10f;
         float origin = mode == Mode.CENTER ? (width - 10 * u) / 2 : padL;
         for (Key k : keys) {
@@ -124,6 +137,8 @@ public final class KeyLayout {
         // block's rows start at 5 or 5.5 units, so a touch beside them still lands (Samsung leaves a dead half key at each end).
         float[] lo = {Float.MAX_VALUE, Float.MAX_VALUE}, hi = {-Float.MAX_VALUE, -Float.MAX_VALUE};
         for (Key k : keys) { lo[k.side] = Math.min(lo[k.side], k.left); hi[k.side] = Math.max(hi[k.side], k.right); }
+        // 가장자리 여백은 보이는 키만 안쪽으로 옮긴다: 여백을 누른 손가락은 그 줄 맨 끝 키다(넓은 여백도 죽은 자리가 아니게).
+        if (mode != Mode.CENTER) { lo[0] = 0; hi[mode == Mode.SPLIT ? 1 : 0] = width; }
         for (int row = 0; row < 5; row++) for (int side = 0; side < 2; side++) {
             Key first = null, last = null;
             for (Key k : keys) {

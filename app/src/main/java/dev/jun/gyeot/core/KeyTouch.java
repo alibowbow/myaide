@@ -30,11 +30,17 @@ public final class KeyTouch {
     /** 고침이 일어난 횟수(시험·기록용). */
     public int corrected;
     /** 마지막 resolve의 단계(터치 기록용): 닿은 키, 손버릇만큼 옮긴 키, 경계 고침이 있었는지. */
-    public KeyLayout.Key lastRaw, lastShifted; public boolean lastBoundary;
+    public KeyLayout.Key lastRaw, lastShifted; public boolean lastBoundary, lastDead;
+    /**
+     * 키 사이 경계 무시(준, 2026-12-11: "버튼의 가장자리는 터치가 안먹히게 해서 오류율을 줄여줘"): 옆 키와 맞닿은 변에서 키 폭(위아래는
+     * 키 높이)의 이만큼 안을 누르면 어느 키인지 모르는 손가락이라 아무것도 넣지 않는다. 0이면 끔. 화면 가장자리 쪽 변은 무시하지 않고,
+     * 자음 다음 모음 경계 고침이 먼저다.
+     */
+    public float dead;
 
     /** 손가락이 닿은 자리의 키. 아무 키도 가깝지 않으면 null. previous는 방금 누른 키(없으면 null). */
     public KeyLayout.Key resolve(List<KeyLayout.Key> keys, float x, float y, Hangul.Expect expect, KeyLayout.Key previous) {
-        lastRaw = lastShifted = null; lastBoundary = false;
+        lastRaw = lastShifted = null; lastBoundary = lastDead = false;
         if (keys.isEmpty()) return null;
         KeyLayout.Key raw = nearest(keys, x, y);
         lastRaw = raw;
@@ -56,7 +62,23 @@ public final class KeyTouch {
                 if (other != null && otherD <= slop) { corrected++; lastBoundary = true; return other; }
             }
         }
+        if (dead > 0 && between(keys, best, sx, sy, dead)) { lastDead = true; return null; }
         return best;
+    }
+
+    /** 키 칸 안에서 옆 키와 맞닿은 변의 띠(폭·높이의 band) 안인가. */
+    static boolean between(List<KeyLayout.Key> keys, KeyLayout.Key k, float x, float y, float band) {
+        if (x < k.left || x > k.right || y < k.top || y > k.bottom) return false;
+        float bw = band * unitWidth(keys), bh = band * (k.bottom - k.top), e = 1f;
+        for (KeyLayout.Key o : keys) {
+            if (o == k) continue;
+            boolean rows = o.top < y && y < o.bottom, cols = o.left < x && x < o.right;
+            if (rows && Math.abs(o.right - k.left) < e && x - k.left < bw) return true;
+            if (rows && Math.abs(o.left - k.right) < e && k.right - x < bw) return true;
+            if (cols && Math.abs(o.bottom - k.top) < e && y - k.top < bh) return true;
+            if (cols && Math.abs(o.top - k.bottom) < e && k.bottom - y < bh) return true;
+        }
+        return false;
     }
 
     /** 확실히 한 키 안(가운데 60%)을 누른 손가락으로 손버릇을 배운다. 지우기 바로 앞의 손가락은 배우지 않는다(자판이 부르지 않음). */

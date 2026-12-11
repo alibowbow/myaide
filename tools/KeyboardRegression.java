@@ -19,6 +19,8 @@ public final class KeyboardRegression {
         touches();
         lateCursor();
         trace();
+        edges();
+        deadBand();
         System.out.println("Keyboard regression checks passed: " + checks);
     }
 
@@ -206,6 +208,40 @@ public final class KeyboardRegression {
         int before = noisy.seen[0];
         noisy.learn(d, d.centerX(), d.bottom + 2f * (d.bottom - d.top), wide);
         check(noisy.seen[0] == before, "키에서 먼 손가락은 배우지 않음");
+    }
+
+    /** 가장자리 여백(준: "좌우 여백 만들어 달라했는데 왜 안 만들었어"): 화면 가득도 보이게, 설정으로 더 넓게. */
+    private static void edges() {
+        for (float edge : new float[]{0.5f, 1, 1.5f, 2}) for (float width : new float[]{PHONE_W, FOLD_W}) {
+            List<KeyLayout.Key> keys = KeyLayout.keys(KeyLayout.Sheet.HANGUL, false);
+            KeyLayout.place(keys, KeyLayout.Mode.WIDE, width, 0, D, 1, 1, edge);
+            float lo = Float.MAX_VALUE, hi = -Float.MAX_VALUE;
+            for (KeyLayout.Key k : keys) { lo = Math.min(lo, k.drawLeft); hi = Math.max(hi, k.drawRight); }
+            check(Math.abs(lo - 24 * edge * D) < 0.5f && Math.abs(width - hi - 16 * edge * D) < 0.5f, "화면 가득 여백 " + edge + " · " + lo / D + "dp, " + (width - hi) / D + "dp");
+            if (edge == 1) check(lo >= 24 * D && width - hi >= 16 * D, "보통도 눈에 보이는 여백");
+            KeyLayout.Key first = keys.get(0);
+            check(new KeyTouch().resolve(keys, 1, first.centerY(), Hangul.Expect.EITHER, null) != null, "여백을 눌러도 가장 가까운 키 " + edge);
+        }
+    }
+
+    /** 키 사이 경계 무시(준: "버튼의 가장자리는 터치가 안먹히게"): 옆 키와 맞닿은 띠는 아무것도 안 넣고, 키 가운데·화면 쪽 변은 그대로. */
+    private static void deadBand() {
+        List<KeyLayout.Key> keys = KeyLayout.keys(KeyLayout.Sheet.HANGUL, false);
+        KeyLayout.place(keys, KeyLayout.Mode.WIDE, PHONE_W, 0, D, 1);
+        KeyLayout.Key d = key(keys, "ㄷ"), g = key(keys, "ㄱ");
+        KeyTouch t = new KeyTouch(); t.dead = 0.1f;
+        float u = KeyTouch.unitWidth(keys);
+        check(t.resolve(keys, d.centerX(), d.centerY(), Hangul.Expect.EITHER, null) == d, "가운데는 그대로");
+        check(t.resolve(keys, d.right - 0.03f * u, d.centerY(), Hangul.Expect.EITHER, null) == null && t.lastDead, "ㄷ|ㄱ 경계는 무시");
+        check(t.resolve(keys, g.left + 0.03f * u, g.centerY(), Hangul.Expect.EITHER, null) == null, "ㄱ쪽 경계도 무시");
+        check(t.resolve(keys, d.right - 0.15f * u, d.centerY(), Hangul.Expect.EITHER, null) == d, "띠 밖은 ㄷ");
+        check(t.resolve(keys, d.centerX() + 0.2f * u, d.bottom - 0.03f * (d.bottom - d.top), Hangul.Expect.EITHER, null) == null, "아랫줄과의 경계도 무시");
+        KeyLayout.Key first = null; for (KeyLayout.Key k : keys) if (k.row == 1 && (first == null || k.left < first.left)) first = k;
+        check(t.resolve(keys, 2, first.centerY(), Hangul.Expect.EITHER, null) == first, "화면 가장자리 쪽은 무시하지 않음");
+        KeyLayout.Key h = key(keys, "ㅎ"), o = key(keys, "ㅗ");
+        check(t.resolve(keys, h.right - 0.03f * u, h.centerY(), Hangul.Expect.VOWEL, null) == o, "모음 경계 고침이 먼저");
+        t.dead = 0;
+        check(t.resolve(keys, d.right - 0.03f * u, d.centerY(), Hangul.Expect.EITHER, null) == d, "끄면 전처럼");
     }
 
     /** 터치 기록(준: "어느구역이 터치됐는지 뭘로 출력이 됐는지 동시에 두구역이 터치됐는지"): 닿은 키·자리, 손버릇·경계 고침, 동시 손가락, 들어간 글자. */

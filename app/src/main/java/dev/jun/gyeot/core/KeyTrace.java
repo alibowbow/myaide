@@ -33,13 +33,16 @@ public final class KeyTrace {
 
     /** 손가락이 닿음: 닿은 키(raw)와 그 안의 자리, 손버릇으로 옮긴 키, 경계 고침, 그때 떠 있던 다른 손가락. */
     public static String down(int finger, int others, float x, float y, KeyLayout.Key raw, KeyLayout.Key shifted, KeyLayout.Key got, boolean boundary, List<KeyLayout.Key> keys) {
+        return down(finger, others, x, y, raw, shifted, got, boundary, false, keys);
+    }
+    public static String down(int finger, int others, float x, float y, KeyLayout.Key raw, KeyLayout.Key shifted, KeyLayout.Key got, boolean boundary, boolean dead, List<KeyLayout.Key> keys) {
         StringBuilder b = new StringBuilder("↓").append(finger);
         if (others > 0) b.append(" [동시 ").append(others + 1).append("손가락]");
         if (raw == null) return b.append(" 키 없음 (").append(Math.round(x)).append(",").append(Math.round(y)).append(")").toString();
         b.append(" 닿은 키 ").append(name(raw)).append(" ").append(where(raw, x, y, keys));
         if (shifted != null && shifted != raw) b.append(" → 손버릇 ").append(name(shifted));
         if (boundary && got != null) b.append(" → 경계 고침 ").append(name(got));
-        if (got == null) b.append(" → 아무것도 안 누름");
+        if (got == null) b.append(dead ? " → 키 사이 경계라 무시" : " → 아무것도 안 누름");
         return b.toString();
     }
 

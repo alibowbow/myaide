@@ -67,6 +67,7 @@ final class KeyboardView extends View {
         this.keys = keys;
         density = context.getResources().getDisplayMetrics().density;
         loadHabit();
+        touch.dead = KeyboardSettings.dead(context);
         setHapticFeedbackEnabled(true);
     }
 
@@ -83,7 +84,7 @@ final class KeyboardView extends View {
 
     /** 설정이 바뀌었을 때(배치·크기·진동). 높이가 바뀔 수 있다. */
     void reloadSettings() {
-        laidWidth = -1; haptic = KeyboardSettings.haptic(getContext());
+        laidWidth = -1; haptic = KeyboardSettings.haptic(getContext()); touch.dead = KeyboardSettings.dead(getContext());
         if (clears != KeyboardSettings.habitClears(getContext())) loadHabit();
         fingers = 0; told = false;
         requestLayout(); invalidate();
@@ -105,7 +106,7 @@ final class KeyboardView extends View {
         scale = KeyboardSettings.scale(getContext());
         mode = KeyboardSettings.mode(getContext(), width, density);
         layout = KeyLayout.keys(sheet, mode == KeyLayout.Mode.SPLIT);
-        KeyLayout.place(layout, mode, width, stripHeight(), density, scale, KeyboardSettings.tall(getContext()));
+        KeyLayout.place(layout, mode, width, stripHeight(), density, scale, KeyboardSettings.tall(getContext()), KeyboardSettings.edge(getContext()));
     }
 
     @Override protected void onMeasure(int widthSpec, int heightSpec) {
@@ -274,10 +275,10 @@ final class KeyboardView extends View {
         p.finger = ++fingers;
         if (tracing() && !told) {
             told = true;
-            trace(String.format(java.util.Locale.ROOT, "배치 %s · 폭 %ddp · 키 크기 %.2f · 높이 %.2f · 손버릇 왼 %+.0f%%,%+.0f%% 오른 %+.0f%%,%+.0f%%", mode, Math.round(getWidth() / density), scale,
-                KeyboardSettings.tall(getContext()), touch.dx[0] * 100, touch.dy[0] * 100, touch.dx[1] * 100, touch.dy[1] * 100));
+            trace(String.format(java.util.Locale.ROOT, "배치 %s · 폭 %ddp · 키 크기 %.2f · 높이 %.2f · 여백 %.1f · 손버릇 왼 %+.0f%%,%+.0f%% 오른 %+.0f%%,%+.0f%%", mode, Math.round(getWidth() / density), scale,
+                KeyboardSettings.tall(getContext()), KeyboardSettings.edge(getContext()), touch.dx[0] * 100, touch.dy[0] * 100, touch.dx[1] * 100, touch.dy[1] * 100));
         }
-        if (tracing()) trace(dev.jun.gyeot.core.KeyTrace.down(p.finger, others, x, y, touch.lastRaw, touch.lastShifted, p.key, touch.lastBoundary, layout));
+        if (tracing()) trace(dev.jun.gyeot.core.KeyTrace.down(p.finger, others, x, y, touch.lastRaw, touch.lastShifted, p.key, touch.lastBoundary, touch.lastDead, layout));
         if (p.key == null) return;
         presses.put(id, p);
         if (haptic) performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP);

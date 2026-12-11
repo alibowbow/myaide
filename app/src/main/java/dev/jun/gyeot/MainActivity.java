@@ -6221,6 +6221,10 @@ public final class MainActivity extends Activity {
             i -> KeyboardSettings.setScale(this, i)), false);
         ui.addRow(look, ui.choiceRow("키 높이", "키 높이", "폭은 그대로 두고 높이만", KeyboardSettings.TALL_LABELS, KeyboardSettings.tallIndex(this),
             i -> KeyboardSettings.setTall(this, i)), false);
+        ui.addRow(look, ui.choiceRow("가장자리 여백", "가장자리 여백", "맨 끝 키를 안쪽으로 · 왼쪽을 더 넓게", KeyboardSettings.EDGE_LABELS, KeyboardSettings.edgeIndex(this),
+            i -> KeyboardSettings.setEdge(this, i)), false);
+        ui.addRow(look, ui.choiceRow("키 사이 경계 무시", "키 사이 경계 무시", "두 키 사이 경계를 누르면 아무것도 안 들어가요", KeyboardSettings.DEAD_LABELS, KeyboardSettings.deadIndex(this),
+            i -> KeyboardSettings.setDead(this, i)), false);
         ui.addRow(look, ui.switchRow("누를 때 진동", "키마다 짧게", KeyboardSettings.haptic(this), on -> KeyboardSettings.setHaptic(this, on)), false);
         add(look, 0);
         add(ui.sectionHeader("써 보기"), 0);
