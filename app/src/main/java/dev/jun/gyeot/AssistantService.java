@@ -1938,7 +1938,28 @@ public final class AssistantService extends Service {
                 PythonWorkTools python = recovering ? null : PythonWorkTools.offered(this, "work-" + id, () -> control.stopped || destroying || workRuns.get(id) != control);
                 // The 들퍼레 folder: what is in it, and keeping files this job downloaded there when the user's words ask; not for recovery.
                 FolderWorkTools folders = recovering ? null : new FolderWorkTools(this, () -> WorkBook.authority(WorkBook.find(store.works(), id)), FolderWorkTools.room(store, id), () -> control.stopped || destroying || workRuns.get(id) != control);
-                WorkLedger ledger = new WorkLedger(WorkTools.combine(WorkTools.combine(WorkTools.combine(WorkTools.combine(WorkTools.combine(WorkTools.combine(WorkTools.combine(WorkTools.combine(WorkTools.combine(repos, team[0]), browser[0]), media.offers() ? media : null), drive), calendar), pages), projects), python), folders), (tool, target, outcome) ->
+                // engine 저장소를 선택한 일반 작업에서만 전용 3D 촬영을 제공한다.
+                // 자동 복구·예약·위임에서 무거운 촬영을 새로 시작하지 않는다.
+                // 같은 실행의 미디어 목록을 공유해 촬영한 컷을 edit_video에서 바로 사용할 수 있다.
+                Engine3dWorkTools engine3d = Engine3dWorkTools.offered(this, repos,
+                    makes && !scheduled && !mainDelegated && !voiceDelegated && store.workCode()
+                        && !run.isBlank() && dev.jun.gyeot.core.WorkCheckpoint.matches(mediaOwner, run),
+                    () -> {
+                        control.check();
+                        if (destroying || workRuns.get(id) != control || !store.workCode())
+                            throw new java.util.concurrent.CancellationException("3D 촬영을 멈췄어요.");
+                    }, onStage, madeMedia::add);
+                WorkTools tools = WorkTools.combine(repos, team[0]);
+                tools = WorkTools.combine(tools, browser[0]);
+                tools = WorkTools.combine(tools, media.offers() ? media : null);
+                tools = WorkTools.combine(tools, engine3d);
+                tools = WorkTools.combine(tools, drive);
+                tools = WorkTools.combine(tools, calendar);
+                tools = WorkTools.combine(tools, pages);
+                tools = WorkTools.combine(tools, projects);
+                tools = WorkTools.combine(tools, python);
+                tools = WorkTools.combine(tools, folders);
+                WorkLedger ledger = new WorkLedger(tools, (tool, target, outcome) ->
                     saveWorkCheckpoint(id, run, draft.toString(), tool, target, outcome, control));
                 JSONObject submittedModels = checkpoint == null ? null : checkpoint.optJSONObject(ScopedModels.KEY);
                 String submittedSpeed = WorkBook.CHATGPT.equals(engine) && submittedModels != null ? ScopedModels.frozen(store, submittedModels).speed(model) : "standard";
