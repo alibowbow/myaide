@@ -74,7 +74,13 @@ public final class BrowserWorkJobs {
     public synchronized boolean running(String id) { JSONObject j = jobs.get(id); if (closed || j == null || !j.optString("state").equals("queued")) return false; put(j,"state","running"); return true; }
     public synchronized boolean finish(String id, JSONObject result) {
         JSONObject j = jobs.get(id); if (closed || j == null || !(j.optString("state").equals("running") || j.optString("state").equals("queued"))) return false;
-        put(j, "state", BrowserTools.resultState(result)); put(j, "result", copy(result)); return true;
+        put(j, "state", BrowserTools.resultState(result)); put(j, "result", copy(result));
+        // 결과 본문뿐 아니라 바깥 작업 기록에도 보류된 주소나 요청 원문을 되돌려 주지 않는다.
+        if (j.optBoolean("skip_optional_transfer") && !result.optBoolean("ok")
+                && result.optBoolean("optional_transfer_skipped")) {
+            j.remove("url"); j.remove("request");
+        }
+        return true;
     }
     public synchronized JSONObject status(String id) { JSONObject job = jobs.get(id); return job == null ? obj("ok",false,"error","이 작업방 실행에 속한 브라우저 작업이 아니에요.") : copy(job); }
     public synchronized void close() {
