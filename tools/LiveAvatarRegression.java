@@ -14,7 +14,7 @@ public final class LiveAvatarRegression {
     private static void ok(boolean c, String what) { checks++; if (!c) throw new AssertionError(what); }
 
     public static void main(String[] args) {
-        lips(); looks(); motion(); layers(); plan();
+        lips(); looks(); motion(); layers(); plan(); chat(); rig();
         System.out.println("Live avatar checks passed: " + checks);
     }
 
@@ -135,11 +135,49 @@ public final class LiveAvatarRegression {
         ok(LiveLayers.variantScore(base, new LiveLayers.Img(whole, w, h)) > LiveLayers.variantScore(base, changed), "a picture changed everywhere scores worse than a small change");
     }
 
+    static void chat() {
+        LiveAvatarChat.Answer a = LiveAvatarChat.read("```json\n{\"say\":\"안녕! 반가워.\",\"face\":\"joy\",\"move\":\"hop\"}\n```");
+        ok(a.say().equals("안녕! 반가워.") && a.face().equals("joy") && a.move().equals("hop"), "the answer read from a code block: " + a);
+        LiveAvatarChat.Answer b = LiveAvatarChat.read("{\"say\":\"음…\",\"face\":\"FURIOUS\",\"move\":\"fly\"}");
+        ok(b.say().equals("음…") && b.face().isEmpty() && b.move().isEmpty(), "unknown faces and moves dropped");
+        ok(LiveAvatarChat.read("그냥 **말**로 답했어").say().equals("그냥 말로 답했어"), "plain words said as they are");
+        java.util.List<LiveAvatarChat.Turn> turns = new java.util.ArrayList<>();
+        for (int i = 0; i < 40; i++) turns = LiveAvatarChat.add(turns, new LiveAvatarChat.Turn(i % 2 == 0, "말 " + i));
+        ok(turns.size() == LiveAvatarChat.KEEP * 2, "the last turns kept");
+        String in = LiveAvatarChat.input(turns, "오늘 어때?");
+        ok(in.endsWith("JSON 한 줄만.") && in.contains("준: 오늘 어때?") && !in.contains("말 0\n"), "the input: the last turns, then the words");
+        ok(LiveAvatarChat.instructions("루미").contains("루미") && LiveAvatarChat.instructions("").contains("joy"), "the instructions name it and its faces");
+    }
+
+    static void rig() {
+        java.util.List<LiveRig.Part> parts = new java.util.ArrayList<>();
+        parts.add(new LiveRig.Part(LiveRig.BODY, -1, "", "body.png", 0, 0, 200, 300));
+        parts.add(new LiveRig.Part(LiveRig.EYE, 0, "", "e0.png", 60, 90, 30, 20));
+        parts.add(new LiveRig.Part(LiveRig.EYE, 1, "", "e1.png", 110, 90, 30, 20));
+        parts.add(new LiveRig.Part(LiveRig.EYE_CLOSED, 0, "", "c0.png", 60, 90, 30, 20));
+        parts.add(new LiveRig.Part(LiveRig.MOUTH, -1, "closed", "m.png", 90, 140, 20, 8));
+        parts.add(new LiveRig.Part(LiveRig.MOUTH, -1, "a", "ma.png", 88, 136, 24, 16));
+        LiveRig r = new LiveRig(200, 300, 100, 110, 50, 60, 50, 170, 100, 175, 100, 300, new float[][]{{60, 90, 90, 110}, {110, 90, 140, 110}}, new float[]{90, 140, 110, 148}, 0xFF332222, 0xFFCC6677, parts);
+        LiveRig back = LiveRig.read(r.json());
+        ok(back.parts.size() == parts.size() && back.part(LiveRig.MOUTH, -1, "a") != null && back.chin == 170, "the rig written and read again");
+        boolean old = false; try { LiveRig.read(new org.json.JSONObject().put("version", 1)); } catch (IllegalArgumentException e) { old = true; }
+        ok(old, "an old rig is told apart");
+        LiveMotion m = new LiveMotion(new java.util.Random(3)); m.pose(0);
+        m.say("아아아", 10, 0);
+        boolean open = false;
+        for (double t = 10; t < 600; t += 16) for (LiveRig.Draw d : back.frame(m.pose(t), t)) if (d.part != null && "a".equals(d.part.shape) && d.alpha > 0.5f) open = true;
+        ok(open, "talking shows the open mouth's picture");
+        LiveMotion w = new LiveMotion(new java.util.Random(4)); w.pose(0); w.expression("wink", 5, 0);
+        boolean shut = false; for (double t = 5; t < 900; t += 16) for (LiveRig.Draw d : back.frame(w.pose(t), t)) if (d.part != null && LiveRig.EYE_CLOSED.equals(d.part.role) && d.alpha > 0.5f) shut = true;
+        ok(shut, "a wink shuts an eye with its picture");
+    }
+
     static void plan() {
         ok(LiveAvatarPlan.STEPS.size() >= 10, "the steps");
         for (LiveAvatarPlan.Step s : LiveAvatarPlan.STEPS)
             for (int key = 0; key < LiveLayers.KEYS.length; key++) { String p = LiveAvatarPlan.partPrompt(s, key); ok(p != null && p.length() > 40, "a prompt for " + s.key()); }
         ok(LiveAvatarPlan.step("mouth_a") != null && LiveAvatarPlan.step("nope") == null, "steps by key");
+        ok(LiveAvatarPlan.step("bald") != null && LiveAvatarPlan.step("faceless") != null && LiveAvatarPlan.step("eyes_closed") != null, "the v2 pictures: bald, faceless, eyes closed");
         ok(LiveAvatarPlan.tries(0) == 1 && LiveAvatarPlan.tries(99) == 8, "tries kept 1 to 8");
         String c = LiveAvatarPlan.characterPrompt("은발 단발 소녀", "chibi", true);
         ok(c.contains("은발") && c.toLowerCase().contains("chibi"), "the character prompt keeps the words and the style");

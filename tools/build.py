@@ -613,11 +613,12 @@ if __name__ == '__main__':
     trading.mkdir(parents=True, exist_ok=True)
     javac(['-encoding', 'UTF-8', '-d', trading, core / 'TradingViewLink.java', ROOT / 'tools/TradingViewRegression.java'])
     run(['java', '-ea', '-cp', trading, 'dev.jun.gyeot.core.TradingViewRegression'])
-    # 아바타 만들기 (core/LiveMotion, LiveLayers, LiveAvatarPlan): 입 모양, 표정·동작 범위, 레이어 맞추기.
+    # 아바타 만들기 (core/LiveMotion, LiveLayers, LiveAvatarPlan, LiveCut, LiveRig, LiveAvatarChat): 입 모양, 표정·동작 범위, 레이어
+    # 맞추기, 리그 읽고 쓰기와 한 장면, 아바타 대화의 답 읽기. (tools/LiveAvatarFrames: the whole cut on a drawn character, as pictures.)
     live = BUILD / 'live-avatar-checks'
     live.mkdir(parents=True, exist_ok=True)
-    javac(['-encoding', 'UTF-8', '-d', live, core / 'LiveMotion.java', core / 'LiveLayers.java', core / 'LiveAvatarPlan.java', ROOT / 'tools/LiveAvatarRegression.java'])
-    run(['java', '-ea', '-Dstdout.encoding=UTF-8', '-cp', live, 'dev.jun.gyeot.core.LiveAvatarRegression'])
+    javac(['-encoding', 'UTF-8', '-d', live, '-cp', jars[-1], *(core / (n + '.java') for n in ('LiveMotion', 'LiveLayers', 'LiveAvatarPlan', 'LiveCut', 'LiveRig', 'LiveAvatarChat')), ROOT / 'tools/LiveAvatarRegression.java'])
+    run(['java', '-ea', '-Dstdout.encoding=UTF-8', '-cp', os.pathsep.join(map(str, (live, jars[-1]))), 'dev.jun.gyeot.core.LiveAvatarRegression'])
     # 이 브라우저를 문 앞에서 막는 사이트 (core/SiteCompat): 쿠팡은 Chrome 이름으로 열고 AI는 조작하지 않는다.
     compat = BUILD / 'sitecompat-checks'
     compat.mkdir(parents=True, exist_ok=True)

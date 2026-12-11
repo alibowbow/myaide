@@ -91,7 +91,39 @@ public final class LiveLayers {
     public static float[] backgroundAlpha(Img img, int background) {
         float[] a = new float[img.px.length];
         for (int i = 0; i < a.length; i++) a[i] = smooth(18, 60, (float) dist(img.px[i], background));
-        return a;
+        return filled(img, a, background, 20, 10);
+    }
+    /**
+     * The soft alpha made whole inside: only what reaches the picture's edge through pixels near the background color (within
+     * reach) is background; everything it encloses is the character, opaque, except real holes (within hole of the color). Light
+     * skin or a white shirt near the background's gray would otherwise come out half see-through, the back hair showing through
+     * the face. The 1-pixel rim keeps its soft edge.
+     */
+    public static float[] filled(Img img, float[] a, int background, float reach, float hole) {
+        int w = img.w, h = img.h, n = w * h;
+        boolean[] out = new boolean[n]; int[] stack = new int[n]; int sp = 0;
+        for (int x = 0; x < w; x++) { sp = seed(img, out, stack, sp, x, background, reach); sp = seed(img, out, stack, sp, (h - 1) * w + x, background, reach); }
+        for (int y = 0; y < h; y++) { sp = seed(img, out, stack, sp, y * w, background, reach); sp = seed(img, out, stack, sp, y * w + w - 1, background, reach); }
+        while (sp > 0) {
+            int p = stack[--sp], x = p % w, y = p / w;
+            if (x > 0) sp = seed(img, out, stack, sp, p - 1, background, reach);
+            if (x < w - 1) sp = seed(img, out, stack, sp, p + 1, background, reach);
+            if (y > 0) sp = seed(img, out, stack, sp, p - w, background, reach);
+            if (y < h - 1) sp = seed(img, out, stack, sp, p + w, background, reach);
+        }
+        float[] o = new float[n];
+        for (int y = 0; y < h; y++) for (int x = 0; x < w; x++) {
+            int i = y * w + x;
+            if (out[i]) { o[i] = a[i]; continue; }
+            boolean rim = false; // within 2 pixels of the background: the anti-aliased edge keeps its soft alpha
+            for (int dy = -2; dy <= 2 && !rim; dy++) for (int dx = -2; dx <= 2 && !rim; dx++) { int xx = x + dx, yy = y + dy; rim = xx >= 0 && yy >= 0 && xx < w && yy < h && out[yy * w + xx]; }
+            o[i] = rim || dist(img.px[i], background) < hole ? a[i] : 1;
+        }
+        return o;
+    }
+    private static int seed(Img img, boolean[] out, int[] stack, int sp, int i, int background, float reach) {
+        if (out[i] || dist(img.px[i], background) >= reach) return sp;
+        out[i] = true; stack[sp] = i; return sp + 1;
     }
 
     // ── putting a returned picture back on the grid ───────────────────────────────────
@@ -280,7 +312,7 @@ public final class LiveLayers {
         for (int y = within.top; y < within.bottom; y++) for (int x = within.left; x < within.right; x++) {
             int c = img.px[y * img.w + x]; int r = (c >> 16) & 255, g = (c >> 8) & 255, b = c & 255;
             int mx = Math.max(r, Math.max(g, b)), mn = Math.min(r, Math.min(g, b));
-            m[y * img.w + x] = smooth(150, 205, mn) * (1 - smooth(35, 70, mx - mn));
+            m[y * img.w + x] = smooth(196, 230, mn) * (1 - smooth(22, 46, mx - mn)); // whiter and grayer than any skin
         }
         return m;
     }

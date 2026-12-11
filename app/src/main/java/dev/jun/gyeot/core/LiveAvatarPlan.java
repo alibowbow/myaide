@@ -7,37 +7,35 @@ import java.util.Locale;
  * What the Live2D-style avatar is made of and what each picture asks for (준, 2026-12-11: "캐릭터를 gpt로 이용해 만들고",
  * "나노바나나가 레이어를 분리하고", "이미지 장수는 제한없이 퀄리티를 위해 더 생성 가능", "나노바나나3 이용 … 안티그래비티 구독으로").
  * GPT image draws the character (several candidates, 준 picks one); Nano Banana, through the Antigravity subscription, then
- * edits that one picture once per part: a part kept alone on a flat key color (the layers: back hair, body, face, front hair,
- * brows, irises, the whole character), or the same picture with one thing changed (the variants: eyes closed, smiling eyes,
- * empty eyes, each mouth shape). Each step may be drawn again until it is good (tries), and the best try is kept
- * (LiveLayers measures them). Pure Java: tools/LiveAvatarRegression checks the plan.
+ * edits that one picture once per step. Second form (after 0.4.872, "레이어는 엉망"): no part is asked to be drawn alone from
+ * scratch any more except the hair on a flat key color; every other step is the whole picture with one thing taken away or
+ * changed (bald, faceless, the eyes blank, shut, smiling, each mouth shape), on the same canvas, so LiveCut can take each part
+ * from the original itself where the two pictures differ. Each step may be drawn again until it is good (tries), and the best
+ * try is kept (LiveCut.score, LiveLayers.layerScore). Pure Java: tools/LiveAvatarRegression checks the plan.
  */
 public final class LiveAvatarPlan {
     private LiveAvatarPlan() {}
 
     public enum Kind { LAYER, VARIANT }
-    /** One picture Nano Banana makes. min/max: the share of the picture the kept part may cover (a layer outside it is not good);
-     *  optional: it may come back empty (short hair has no back hair, bangs can hide the brows). */
+    /** One picture Nano Banana makes. min/max: for a layer, the share of the picture the kept part may cover; for a variant, the
+     *  share of the character that should change (LiveCut.CHANGE); optional: the avatar is made without it when it fails. */
     public record Step(String key, String label, Kind kind, String ask, double min, double max, boolean optional) {}
 
     public static final List<Step> STEPS = List.of(
-        new Step("cut", "배경 지우기", Kind.LAYER, "the whole character exactly as it is (hair, face, body, clothes)", 0.08, 0.95, false),
-        new Step("hair_back", "뒷머리", Kind.LAYER, "ONLY the hair that lies behind the head and body (the back of the hair, long hair falling behind the shoulders). Remove the face, the bangs and front hair, the body and the clothes, and continue the back hair naturally where the head covered it so it is one complete piece", 0.0, 0.6, true),
-        new Step("body", "몸·옷", Kind.LAYER, "ONLY the neck, shoulders, torso, arms and clothes. Remove the head and all of the hair, and draw the neck, shoulders and clothes complete where the hair covered them", 0.04, 0.75, false),
-        new Step("face", "얼굴", Kind.LAYER, "ONLY the head's skin with its ears, eyes, nose and mouth, as if the character had no hair and no eyebrows: paint plain skin where the eyebrows were, and draw the forehead, the top of the head and the sides of the face complete where the hair covered them. Remove the neck below the jaw and the body", 0.015, 0.4, false),
-        new Step("hair_front", "앞머리", Kind.LAYER, "ONLY the front hair: the bangs, the side locks and the hair on top of the head that lies in front of the face. Remove the face, the back hair and the body", 0.0, 0.55, true),
-        new Step("brows", "눈썹", Kind.LAYER, "ONLY the two eyebrows, drawn complete even where hair covered them. Remove everything else, the hair too", 0.0, 0.03, true),
-        new Step("iris", "눈동자", Kind.LAYER, "ONLY the irises and pupils of both eyes, each drawn as a complete round iris (also the parts the eyelids hide), with their highlights. Remove everything else: the whites of the eyes, the eyelids, the lashes, the skin", 0.0003, 0.03, true),
-        new Step("whites", "빈 눈", Kind.VARIANT, "the eyes are empty: the whites of the eyes fill the whole eye openings, with no iris and no pupil. Keep the eyelids, the eyelashes and their shapes exactly", 0, 0, true),
-        new Step("eyes_closed", "눈 감기", Kind.VARIANT, "both eyes are gently closed: each eye is a soft closed eyelid line with its lashes, as in a blink. Nothing else changes", 0, 0, false),
-        new Step("eyes_smile", "웃는 눈", Kind.VARIANT, "both eyes are closed in a happy smile, curved upward like ^ ^. Nothing else changes", 0, 0, true),
-        new Step("mouth_a", "입 ‘아’", Kind.VARIANT, "the mouth is open wide as when saying “ah”", 0, 0, false),
-        new Step("mouth_i", "입 ‘이’", Kind.VARIANT, "the mouth is wide and a little open showing the teeth, as when saying “ee”", 0, 0, true),
-        new Step("mouth_u", "입 ‘우’", Kind.VARIANT, "the lips are small, round and pushed forward, as when saying “oo”", 0, 0, true),
-        new Step("mouth_e", "입 ‘에’", Kind.VARIANT, "the mouth is half open and wide, as when saying “eh”", 0, 0, true),
-        new Step("mouth_o", "입 ‘오’", Kind.VARIANT, "the mouth is open in a round O, as when saying “oh”", 0, 0, true),
-        new Step("mouth_smile", "미소 입", Kind.VARIANT, "the mouth is a gentle closed smile", 0, 0, true),
-        new Step("mouth_frown", "시무룩 입", Kind.VARIANT, "the mouth is a small sad frown curving down", 0, 0, true));
+        new Step("bald", "머리카락 지우기", Kind.VARIANT, "the character has no hair at all: remove every hair (the bangs, the side locks, the hair on top and the back hair) and draw the bare scalp, the forehead, the ears and the sides of the face and neck in the same skin color and shading, as they would look under the hair. Keep the eyebrows, the eyes, the nose, the mouth, the body and the clothes exactly as they are", 0.03, 0.6, false),
+        new Step("faceless", "이목구비 지우기", Kind.VARIANT, "the face has no eyebrows, no eyes and no mouth: paint plain smooth skin, in the face's own skin color and shading, where the eyebrows, the eyes with their lashes and the mouth were. Keep the nose, the face's outline, the hair, the body and the clothes exactly as they are", 0.002, 0.09, false),
+        new Step("hair_front", "앞머리", Kind.LAYER, "ONLY the hair that lies in front of the face and the body: the bangs, the side locks and the hair on top of the head, exactly where they are. Remove the face, the back hair behind the head and the body", 0.0, 0.55, true),
+        new Step("hair_back", "뒷머리", Kind.LAYER, "ONLY the hair that lies behind the head and body (the back of the hair, long hair falling behind the shoulders), and continue it naturally where the head and the front hair covered it so it is one complete piece. Remove the face, the bangs and front hair, the body and the clothes", 0.0, 0.6, true),
+        new Step("blank_eyes", "빈 눈", Kind.VARIANT, "the eyes are empty: the whites of the eyes fill the whole eye openings, with no iris and no pupil. Keep the eyelids, the eyelashes and their shapes exactly", 0.0004, 0.03, true),
+        new Step("eyes_closed", "눈 감기", Kind.VARIANT, "both eyes are gently closed: each eye is a soft closed eyelid line with its lashes, as in a blink. Nothing else changes", 0.0008, 0.04, false),
+        new Step("eyes_smile", "웃는 눈", Kind.VARIANT, "both eyes are closed in a happy smile, curved upward like ^ ^. Nothing else changes", 0.0008, 0.04, true),
+        new Step("mouth_a", "입 ‘아’", Kind.VARIANT, "the mouth is open wide as when saying “ah”, showing the inside of the mouth and the tongue", 0.0002, 0.03, false),
+        new Step("mouth_i", "입 ‘이’", Kind.VARIANT, "the mouth is wide and a little open showing the teeth, as when saying “ee”", 0.0002, 0.03, true),
+        new Step("mouth_u", "입 ‘우’", Kind.VARIANT, "the lips are small, round and pushed forward, a little open, as when saying “oo”", 0.0002, 0.03, true),
+        new Step("mouth_e", "입 ‘에’", Kind.VARIANT, "the mouth is half open and wide, as when saying “eh”", 0.0002, 0.03, true),
+        new Step("mouth_o", "입 ‘오’", Kind.VARIANT, "the mouth is open in a round O, as when saying “oh”", 0.0002, 0.03, true),
+        new Step("mouth_smile", "미소 입", Kind.VARIANT, "the mouth is a happy open smile showing a little of the inside", 0.0002, 0.03, true),
+        new Step("mouth_frown", "시무룩 입", Kind.VARIANT, "the mouth is a small sad frown curving down", 0.0002, 0.03, true));
 
     public static Step step(String key) { for (Step s : STEPS) if (s.key().equals(key)) return s; return null; }
 
@@ -77,7 +75,7 @@ public final class LiveAvatarPlan {
     /** Nano Banana's prompt for a step, on the key color (LiveLayers.KEYS[key]). */
     public static String partPrompt(Step step, int key) {
         String keyWords = LiveLayers.KEY_NAMES[key] + String.format(Locale.ROOT, " (#%06X)", LiveLayers.KEYS[key]);
-        String same = "Keep the exact same canvas, framing, position, size, line art, colors and art style as the input picture: do not move, resize, redraw or restyle anything that is kept. No text, no border.";
+        String same = "Keep the exact same canvas size, framing, position, size, line art, colors and art style as the input picture, pixel for pixel: do not move, zoom, crop, resize, redraw or restyle anything that is kept, and keep the flat background exactly as it is. No text, no border.";
         if (step.kind() == Kind.LAYER)
             return "Edit the input picture. Keep " + step.ask() + ". Fill everything else with one flat " + keyWords
                 + " color with no gradient, no shadow and no texture. " + same;

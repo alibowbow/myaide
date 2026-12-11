@@ -156,14 +156,22 @@ public final class LiveMotion {
         Pose p = pose; float t = (float) (now / 1000.0);
         // idle life: breathing, slow sway, a look somewhere now and then
         p.breath = (float) (0.5 + 0.5 * Math.sin(t * 2 * Math.PI / 3.6));
-        float ax = (float) (Math.sin(t * 0.53) * 0.10 + Math.sin(t * 0.21 + 1.3) * 0.06), ay = (float) (Math.sin(t * 0.41 + 0.7) * 0.05);
-        float az = (float) (Math.sin(t * 0.37 + 2.1) * 1.6), bx = (float) (Math.sin(t * 0.29) * 0.05), bz = (float) (Math.sin(t * 0.31 + 0.4) * 0.8), by = 0, sq = 1;
-        if (now >= nextSaccade) { nextSaccade = now + 900 + random.nextDouble() * 2600; saccadeX = (float) (random.nextGaussian() * 0.25); saccadeY = (float) (random.nextGaussian() * 0.15); }
+        // (0.4.872 moved too little to be seen: 준 "모션도 거의 없고". These are several times wider.)
+        float ax = (float) (Math.sin(t * 0.53) * 0.26 + Math.sin(t * 0.21 + 1.3) * 0.14), ay = (float) (Math.sin(t * 0.41 + 0.7) * 0.12 + Math.sin(t * 0.83) * 0.04);
+        float az = (float) (Math.sin(t * 0.37 + 2.1) * 4.5 + Math.sin(t * 0.9) * 1.2), bx = (float) (Math.sin(t * 0.29) * 0.1), bz = (float) (Math.sin(t * 0.31 + 0.4) * 2.2), by = 0, sq = 1;
+        if (now >= nextSaccade) { nextSaccade = now + 700 + random.nextDouble() * 2200; saccadeX = (float) (random.nextGaussian() * 0.4); saccadeY = (float) (random.nextGaussian() * 0.22); }
         float gx = saccadeX, gy = saccadeY;
         if ("idle".equals(state) && gesture.isEmpty() && now >= nextIdle && !speaking) {
-            if (nextIdle > 0 && now - touchAt > 4000) play(random.nextDouble() < 0.5 ? "look_around" : random.nextDouble() < 0.5 ? "sway" : "tilt", now);
-            nextIdle = now + 7000 + random.nextDouble() * 9000;
+            if (nextIdle > 0 && now - touchAt > 3000) {
+                double r = random.nextDouble();
+                play(r < 0.3 ? "look_around" : r < 0.55 ? "sway" : r < 0.75 ? "tilt" : r < 0.88 ? "nod" : "giggle", now);
+                if (random.nextDouble() < 0.35 && "neutral".equals(face)) expression("smile", now, 2200);
+            }
+            nextIdle = now + 3500 + random.nextDouble() * 4500;
         }
+        // speaking: the head dips a little with each open syllable, as people do
+        float talkNod = 0;
+        if (speaking) { Lip l = LipSync.at(lips, now - speakAt); if (l != null && !"closed".equals(l.mouth())) talkNod = 0.07f * l.open() * (float) Math.sin(Math.PI * Math.min(1, (now - speakAt - l.start()) / Math.max(1, l.end() - l.start()))); }
         // the state's own posture
         float stateIn = ease((float) Math.min(1, (now - stateSince) / 500));
         switch (state) {
@@ -171,7 +179,7 @@ public final class LiveMotion {
             case "hearing" -> { ay += 0.1f * stateIn + (float) Math.sin(t * 5.2) * 0.03f; gx *= 0.2f; gy *= 0.2f; }
             case "thinking" -> { ax += -0.12f * stateIn; ay += -0.14f * stateIn; az += -4 * stateIn + (float) Math.sin(t * 1.4) * 1.2f; }
             case "working" -> { ay += 0.18f * stateIn; gy = 0.45f; gx = (float) Math.sin(t * 1.7) * 0.35f; az += (float) Math.sin(t * 3) * 0.8f; }
-            case "speaking" -> { ax += (float) Math.sin(t * 2.3) * 0.06f; ay += (float) Math.sin(t * 3.1 + 0.5) * 0.04f; az += (float) Math.sin(t * 1.7) * 1.5f; gx *= 0.3f; gy *= 0.3f; }
+            case "speaking" -> { ax += (float) Math.sin(t * 2.3) * 0.14f; ay += (float) Math.sin(t * 3.1 + 0.5) * 0.06f + talkNod; az += (float) Math.sin(t * 1.7) * 3f; bz += (float) Math.sin(t * 1.1) * 1.2f; gx *= 0.3f; gy *= 0.3f; }
             case "sad", "error" -> { ay += 0.16f * stateIn; bz += -1.2f * stateIn; }
             default -> {}
         }
@@ -190,14 +198,14 @@ public final class LiveMotion {
         if (!gesture.isEmpty()) {
             float env = (float) Math.sin(Math.PI * Math.min(1, gP));
             switch (gesture) {
-                case "nod" -> ay += (float) Math.sin(gP * Math.PI * 2) * 0.35f * env;
-                case "shake" -> ax += (float) Math.sin(gP * Math.PI * 4) * 0.4f * env;
-                case "tilt" -> { az += 12 * env; gx += 0.2f * env; }
+                case "nod" -> ay += (float) Math.sin(gP * Math.PI * 2) * 0.55f * env;
+                case "shake" -> ax += (float) Math.sin(gP * Math.PI * 4) * 0.7f * env;
+                case "tilt" -> { az += 16 * env; ax += 0.15f * env; gx += 0.3f * env; }
                 case "hop" -> { by += -0.22f * (float) Math.max(0, Math.sin(gP * Math.PI)); sq = 1 + 0.06f * (float) Math.sin(gP * Math.PI * 2); }
                 case "bow" -> { ay += 0.55f * env; bz += 0; by += 0.04f * env; }
                 case "lean" -> { ay += 0.12f * env; az += 5 * env; bx += 0.08f * env; }
-                case "look_around" -> { ax += (float) Math.sin(gP * Math.PI * 2) * 0.45f * env; gx += (float) Math.sin(gP * Math.PI * 2) * 0.7f * env; }
-                case "sway" -> { bz += (float) Math.sin(gP * Math.PI * 2) * 4 * env; az += (float) Math.sin(gP * Math.PI * 2 + 0.6) * 6 * env; bx += (float) Math.sin(gP * Math.PI * 2) * 0.06f * env; }
+                case "look_around" -> { ax += (float) Math.sin(gP * Math.PI * 2) * 0.75f * env; gx += (float) Math.sin(gP * Math.PI * 2) * 0.7f * env; }
+                case "sway" -> { bz += (float) Math.sin(gP * Math.PI * 2) * 6 * env; az += (float) Math.sin(gP * Math.PI * 2 + 0.6) * 9 * env; bx += (float) Math.sin(gP * Math.PI * 2) * 0.06f * env; }
                 case "jump" -> { by += -0.12f * env; eyeWide = Math.max(eyeWide, env); eyeOpen = Math.max(eyeOpen, 1 + 0.15f * env); }
                 case "sigh" -> { ay += 0.25f * env; eyeOpen *= 1 - 0.35f * env; by += 0.03f * env; }
                 case "giggle" -> { by += -0.03f * (float) Math.abs(Math.sin(gP * Math.PI * 6)) * env; eyeSmile = Math.max(eyeSmile, env); az += (float) Math.sin(gP * Math.PI * 6) * 2 * env; }

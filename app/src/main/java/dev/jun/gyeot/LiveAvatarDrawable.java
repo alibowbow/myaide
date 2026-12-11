@@ -5,7 +5,6 @@ import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
 import android.graphics.Canvas;
 import android.graphics.ColorFilter;
-import android.graphics.Matrix;
 import android.graphics.Paint;
 import android.graphics.Path;
 import android.graphics.PixelFormat;
@@ -21,121 +20,69 @@ import android.os.SystemClock;
 import android.view.Choreographer;
 
 import dev.jun.gyeot.core.LiveMotion;
+import dev.jun.gyeot.core.LiveRig;
 
-import org.json.JSONArray;
 import org.json.JSONObject;
 
 import java.io.File;
-import java.util.ArrayList;
 import java.util.HashMap;
-import java.util.List;
 import java.util.Map;
 
 /**
- * Plays a Live2D-style avatar made by 아바타 만들기 (LiveAvatarMaker's rig.json and PNGs): every layer is drawn as a mesh bent each
- * frame by the pose (core/LiveMotion): the head turns and nods with parallax by depth (back hair behind, the face, its features,
- * the front hair in front: a cylinder warp, so the middle moves more than the edge), tilts about the neck, the body sways and
- * breathes, the hair swings after the head; the eyes blink and smile (the closed and smiling patches eased over them), the
- * irises look about inside the whites, the brows lift and tilt, the mouth takes each vowel's shape (its patches), cheeks blush;
- * small marks (hearts, a sweat drop, dizzy stars, sparkles, a question mark, thinking dots) appear beside the head. No radial
- * rays (준 does not like them). head: drawn as a round face for a small place (the main chat's header) instead of the whole
- * character. listen: follows LiveAvatarBus (음성조작's stages and voice, the main chat's reading aloud) while it runs.
+ * Plays a Live2D-style avatar made by 아바타 만들기 (rig.json v2, core/LiveRig, and a PNG per part, cut by core/LiveCut): every part is
+ * a mesh that LiveRig bends each frame by the pose (core/LiveMotion): the head turns on a cylinder with parallax by depth (back hair,
+ * body, eyes, brows, mouth, front hair), nods, tilts about the neck, the body sways and breathes, the hair swings on springs; the eyes
+ * blink (the open eye squashes, then the shut picture), smile (^^), the irises look about clipped by the whites, the brows lift and
+ * tilt, the mouth takes each vowel's own picture, cheeks blush; small marks (hearts, a sweat drop, dizzy stars, sparkles, a question
+ * mark, thinking dots) appear beside the head. No radial rays (준 does not like them). head: drawn as a round face for a small place
+ * (the main chat's header). listen: follows LiveAvatarBus (음성조작's stages and voice, the main chat's reading aloud) while it runs.
+ * An avatar made before (rig v1) loads as null; old() tells it, and LiveAvatarActivity offers to cut it again.
  */
 final class LiveAvatarDrawable extends Drawable implements Animatable, Choreographer.FrameCallback {
     private final Context context;
     final String id, name;
     private final boolean head, listen;
-    private final float W, H, hcx, hcy, rx, ry, neckX, neckY, bottom, bodyCx;
-    private final RectF[] eyes = new RectF[2];
-    private final RectF mouth;
-    private final List<Part> layers = new ArrayList<>();
-    private final Map<String, Part[]> eyeParts = new HashMap<>();
-    private final Map<String, Part> mouthParts = new HashMap<>();
-    private Part browL, browR;
+    private final LiveRig rig;
+    private final float W, H, hcx, hcy, rx, ry, bottom, bodyCx;
+    private final Map<LiveRig.Part, Bitmap> bitmaps = new HashMap<>();
     private final LiveMotion motion = new LiveMotion();
     private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG), mask = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG),
-        blush = new Paint(Paint.ANTI_ALIAS_FLAG), mark = new Paint(Paint.ANTI_ALIAS_FLAG), stroke = new Paint(Paint.ANTI_ALIAS_FLAG), back = new Paint(Paint.ANTI_ALIAS_FLAG);
-    private final Matrix pre = new Matrix();
+        fill = new Paint(Paint.ANTI_ALIAS_FLAG), mark = new Paint(Paint.ANTI_ALIAS_FLAG), stroke = new Paint(Paint.ANTI_ALIAS_FLAG), back = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final float[] point = new float[2];
     private final Path shape = new Path();
+    private final RectF area = new RectF();
     private boolean running;
     private long lastFrame;
     private final long frameNs;
     private LiveMotion.Pose pose;
     private int backdrop;
 
-    /** One picture of the rig: its bitmap, where it sits (rig px), how deep it is, its mesh. */
-    private static final class Part {
-        final Bitmap bitmap; final float x, y, w, h, depth; final boolean hair; final int cols, rows; final float[] rig, verts;
-        Part(Bitmap bitmap, float x, float y, float w, float h, float depth, boolean hair, int cell) {
-            this.bitmap = bitmap; this.x = x; this.y = y; this.w = w; this.h = h; this.depth = depth; this.hair = hair;
-            cols = Math.max(2, Math.min(24, Math.round(w / cell))); rows = Math.max(2, Math.min(28, Math.round(h / cell)));
-            rig = new float[(cols + 1) * (rows + 1) * 2]; verts = new float[rig.length];
-            int k = 0;
-            for (int r = 0; r <= rows; r++) for (int c = 0; c <= cols; c++) { rig[k++] = x + w * c / cols; rig[k++] = y + h * r / rows; }
-        }
-    }
-
-    private LiveAvatarDrawable(Context context, String id, JSONObject rig, File dir, boolean head, boolean listen) throws Exception {
+    private LiveAvatarDrawable(Context context, String id, JSONObject json, File dir, boolean head, boolean listen) throws Exception {
         this.context = context.getApplicationContext(); this.id = id; this.head = head; this.listen = listen;
-        name = rig.optString("name", "아바타");
-        W = (float) rig.getDouble("w"); H = (float) rig.getDouble("h");
-        JSONObject hd = rig.getJSONObject("head");
-        hcx = (float) hd.getDouble("cx"); hcy = (float) hd.getDouble("cy"); rx = (float) hd.getDouble("rx"); ry = (float) hd.getDouble("ry");
-        neckX = (float) hd.optDouble("neckX", hcx); neckY = (float) hd.optDouble("neckY", hcy + ry);
-        JSONObject body = rig.optJSONObject("body");
-        bottom = body == null ? H : (float) body.optDouble("bottom", H); bodyCx = body == null ? W / 2 : (float) body.optDouble("cx", W / 2);
-        JSONArray e = rig.getJSONArray("eyes");
-        for (int i = 0; i < 2; i++) eyes[i] = rect(e.getJSONObject(i));
-        mouth = rect(rig.getJSONObject("mouth"));
-        int sample = head ? 2 : 1, cell = head ? 64 : 40;
-        JSONArray ls = rig.getJSONArray("layers");
-        for (int i = 0; i < ls.length(); i++) {
-            JSONObject l = ls.getJSONObject(i);
-            String lid = l.optString("id");
-            Part p = part(dir, l, (float) l.optDouble("depth", 0), lid.startsWith("hair"), sample, cell);
-            if (p != null) layers.add(p);
+        name = json.optString("name", "아바타");
+        rig = LiveRig.read(json);
+        W = rig.W; H = rig.H; hcx = rig.hcx; hcy = rig.hcy; rx = rig.rx; ry = rig.ry; bottom = rig.bottom; bodyCx = rig.bodyCx;
+        int sample = head ? 2 : 1;
+        if (head) rig.cells(56);
+        for (LiveRig.Part p : rig.parts) {
+            Bitmap b = bitmap(new File(dir, p.file), sample);
+            if (b != null) bitmaps.put(p, b);
         }
-        JSONObject eye = rig.optJSONObject("eye");
-        if (eye != null) {
-            for (String k : new String[]{"closed", "smile", "whites", "sclera", "iris"}) {
-                JSONArray two = eye.optJSONArray(k); if (two == null || two.length() < 2) continue;
-                Part a = part(dir, two.getJSONObject(0), 0.3f, false, sample, 24), b = part(dir, two.getJSONObject(1), 0.3f, false, sample, 24);
-                if (a != null && b != null) eyeParts.put(k, new Part[]{a, b});
-            }
-            JSONObject brows = eye.optJSONObject("brows");
-            if (brows != null) splitBrows(dir, brows, sample);
-        }
-        JSONObject mouths = rig.optJSONObject("mouths");
-        if (mouths != null) for (java.util.Iterator<String> it = mouths.keys(); it.hasNext(); ) {
-            String k = it.next(); Part p = part(dir, mouths.getJSONObject(k), 0.3f, false, sample, 24);
-            if (p != null) mouthParts.put(k, p);
-        }
-        if (!eyeParts.containsKey("sclera") || !eyeParts.containsKey("iris") || !eyeParts.containsKey("whites")) { eyeParts.remove("sclera"); eyeParts.remove("iris"); eyeParts.remove("whites"); }
+        if (bitmaps.isEmpty()) throw new IllegalStateException("no pictures");
         mask.setXfermode(new PorterDuffXfermode(PorterDuff.Mode.DST_IN));
         stroke.setStyle(Paint.Style.STROKE); stroke.setStrokeCap(Paint.Cap.ROUND); stroke.setStrokeJoin(Paint.Join.ROUND);
         frameNs = head ? 33_000_000L : 16_000_000L;
         pose = motion.pose(SystemClock.uptimeMillis());
     }
-    private static RectF rect(JSONObject b) { return new RectF((float) b.optDouble("l"), (float) b.optDouble("t"), (float) b.optDouble("r"), (float) b.optDouble("b")); }
-    private Part part(File dir, JSONObject j, float depth, boolean hair, int sample, int cell) {
-        Bitmap b = bitmap(new File(dir, j.optString("file")), sample); if (b == null) return null;
-        return new Part(b, (float) j.optDouble("x"), (float) j.optDouble("y"), (float) j.optDouble("w", b.getWidth() * sample), (float) j.optDouble("h", b.getHeight() * sample), depth, hair, cell);
-    }
-    /** The brows, cut in two at the middle between the eyes so each lifts and tilts by itself. */
-    private void splitBrows(File dir, JSONObject j, int sample) {
-        Bitmap b = bitmap(new File(dir, j.optString("file")), sample); if (b == null) return;
-        float x = (float) j.optDouble("x"), y = (float) j.optDouble("y"), w = (float) j.optDouble("w", b.getWidth() * sample), h = (float) j.optDouble("h", b.getHeight() * sample);
-        float mid = (eyes[0].centerX() + eyes[1].centerX()) / 2 - x;
-        int cut = Math.max(1, Math.min(b.getWidth() - 1, Math.round(mid * b.getWidth() / w)));
-        Bitmap left = Bitmap.createBitmap(b, 0, 0, cut, b.getHeight()), right = Bitmap.createBitmap(b, cut, 0, b.getWidth() - cut, b.getHeight());
-        float lw = w * cut / b.getWidth();
-        browL = new Part(left, x, y, lw, h, 0.3f, false, 24); browR = new Part(right, x + lw, y, w - lw, h, 0.3f, false, 24);
-    }
     private static Bitmap bitmap(File f, int sample) {
         if (!f.isFile()) return null;
         BitmapFactory.Options o = new BitmapFactory.Options(); o.inPreferredConfig = Bitmap.Config.ARGB_8888; o.inSampleSize = sample;
         return BitmapFactory.decodeFile(f.getPath(), o);
+    }
+    /** Whether the avatar was made before the parts were cut one by one (it plays only once cut again). */
+    static boolean old(Context c, String id) {
+        JSONObject rig = LiveAvatarStore.rig(c, id);
+        return rig != null && rig.optInt("version", 1) < LiveRig.VERSION;
     }
 
     /** The avatar in use, or null (none, or unreadable). IO thread. */
@@ -225,11 +172,8 @@ final class LiveAvatarDrawable extends Drawable implements Animatable, Choreogra
     /** Frees the pictures (the drawable is not drawn again). */
     void recycle() {
         stop();
-        for (Part p : layers) p.bitmap.recycle();
-        for (Part[] two : eyeParts.values()) for (Part p : two) p.bitmap.recycle();
-        for (Part p : mouthParts.values()) p.bitmap.recycle();
-        if (browL != null) { browL.bitmap.recycle(); browR.bitmap.recycle(); }
-        layers.clear(); eyeParts.clear(); mouthParts.clear(); browL = browR = null;
+        for (Bitmap b : bitmaps.values()) b.recycle();
+        bitmaps.clear();
     }
 
     // ── drawing ────────────────────────────────────────────────────────────────────
@@ -245,7 +189,7 @@ final class LiveAvatarDrawable extends Drawable implements Animatable, Choreogra
     }
 
     @Override public void draw(Canvas canvas) {
-        Rect b = getBounds(); if (b.isEmpty() || layers.isEmpty()) return;
+        Rect b = getBounds(); if (b.isEmpty() || bitmaps.isEmpty()) return;
         LiveMotion.Pose p = pose;
         int saved = canvas.save();
         if (head) {
@@ -255,79 +199,48 @@ final class LiveAvatarDrawable extends Drawable implements Animatable, Choreogra
         }
         float[] t = transform(b);
         canvas.translate(t[1], t[2]); canvas.scale(t[0], t[0]);
-        Part hairFront = null;
-        for (Part l : layers) {
-            if (l.hair && l.depth > 0) { hairFront = l; continue; }
-            mesh(canvas, l, null, 255);
+        for (LiveRig.Draw d : rig.frame(p, SystemClock.uptimeMillis())) {
+            if (d.shape != null) { shape(canvas, d.shape); continue; }
+            Bitmap bm = bitmaps.get(d.part); if (bm == null) continue;
+            int alpha = Math.round(255 * Math.max(0, Math.min(1, d.alpha))); if (alpha <= 0) continue;
+            if (d.clip == null) { paint.setAlpha(alpha); canvas.drawBitmapMesh(bm, d.part.cols, d.part.rows, d.verts, 0, null, 0, paint); continue; }
+            // the iris, cut to the white of its eye: drawn in a layer, then the white's own shape keeps only what is inside it
+            Bitmap clip = bitmaps.get(d.clip); if (clip == null) continue;
+            bounds(d.clipVerts, area); area.inset(-2, -2);
+            int layer = canvas.saveLayer(area, null);
+            paint.setAlpha(alpha); canvas.drawBitmapMesh(bm, d.part.cols, d.part.rows, d.verts, 0, null, 0, paint);
+            canvas.drawBitmapMesh(clip, d.clip.cols, d.clip.rows, d.clipVerts, 0, null, 0, mask);
+            canvas.restoreToCount(layer);
         }
-        features(canvas, p);
-        if (hairFront != null) mesh(canvas, hairFront, null, 255);
         marks(canvas, p, t[0]);
         canvas.restoreToCount(saved);
     }
-
-    private void features(Canvas canvas, LiveMotion.Pose p) {
-        // the whites and the moving irises (only when all three were made)
-        Part[] whites = eyeParts.get("whites"), sclera = eyeParts.get("sclera"), iris = eyeParts.get("iris");
-        if (whites != null) for (int e = 0; e < 2; e++) {
-            mesh(canvas, whites[e], null, 255);
-            RectF eye = eyes[e];
-            float shrink = 1 - 0.12f * p.eyeWide;
-            pre.reset();
-            pre.postScale(shrink, shrink, eye.centerX(), eye.centerY());
-            pre.postTranslate(p.gazeX * eye.width() * 0.22f, p.gazeY * eye.height() * 0.22f);
-            RectF area = new RectF(sclera[e].x, sclera[e].y, sclera[e].x + sclera[e].w, sclera[e].y + sclera[e].h);
-            area.inset(-eye.width() * 0.4f, -eye.height() * 0.6f);
-            int layer = canvas.saveLayer(area, null);
-            mesh(canvas, iris[e], pre, 255);
-            meshWith(canvas, sclera[e], null, mask);
-            canvas.restoreToCount(layer);
-        }
-        // lids: closed, smiling (per eye: a wink closes one)
-        Part[] closed = eyeParts.get("closed"), smile = eyeParts.get("smile");
-        for (int e = 0; e < 2; e++) {
-            float open = e == 0 ? p.eyeOpenL : p.eyeOpenR;
-            float smiling = p.eyeSmile;
-            float shut = smooth(0.08f, 0.85f, 1 - Math.min(1, open));
-            if (smile != null && smiling > 0.02f) mesh(canvas, smile[e], null, Math.round(255 * Math.min(1, smiling)));
-            if (closed != null) {
-                float a = smile != null ? shut * (1 - Math.min(1, smiling)) : Math.max(shut, smiling);
-                if (a > 0.02f) mesh(canvas, closed[e], null, Math.round(255 * Math.min(1, a)));
-            }
-        }
-        // brows
-        if (browL != null) {
-            float dy = -p.browY * (eyes[0].height() + eyes[1].height()) * 0.25f;
-            for (int side = 0; side < 2; side++) {
-                Part br = side == 0 ? browL : browR;
-                pre.reset(); pre.postRotate((side == 0 ? -1 : 1) * p.browTilt * 9, br.x + br.w / 2, br.y + br.h / 2); pre.postTranslate(0, dy);
-                mesh(canvas, br, pre, 255);
-            }
-        }
-        // the mouth: each shape's patch by its weight (a missing shape borrows the nearest made)
-        float[] weight = new float[LiveMotion.MOUTHS.size()];
-        for (int i = 1; i < weight.length; i++) {
-            float w = p.mouth[i]; if (w <= 0.01f) continue;
-            String m = LiveMotion.MOUTHS.get(i), use = has(m) ? m : fallback(m);
-            if (use == null) continue;
-            weight[LiveMotion.MOUTHS.indexOf(use)] += w;
-        }
-        for (int i = 1; i < weight.length; i++) if (weight[i] > 0.01f) mesh(canvas, mouthParts.get(LiveMotion.MOUTHS.get(i)), null, Math.round(255 * Math.min(1, weight[i] * 1.35f)));
-        // cheeks
-        if (p.blush > 0.02f) for (int e = 0; e < 2; e++) {
-            RectF eye = eyes[e];
-            float cx = eye.centerX() + (e == 0 ? -1 : 1) * eye.width() * 0.12f, cy = eye.bottom + eye.height() * 0.75f, r = Math.max(4, eye.width() * 0.5f);
-            deform(cx, cy, 0.3f, false, point);
-            blush.setShader(new RadialGradient(point[0], point[1], r, new int[]{0x99FF6F86, 0x00FF6F86}, null, Shader.TileMode.CLAMP));
-            blush.setAlpha(Math.round(255 * Math.min(1, p.blush) * 0.8f));
-            canvas.save(); canvas.scale(1, 0.62f, point[0], point[1]); canvas.drawCircle(point[0], point[1], r, blush); canvas.restore();
-        }
+    private static void bounds(float[] v, RectF out) {
+        float l = Float.MAX_VALUE, tp = Float.MAX_VALUE, r = -Float.MAX_VALUE, bt = -Float.MAX_VALUE;
+        for (int i = 0; i < v.length; i += 2) { l = Math.min(l, v[i]); r = Math.max(r, v[i]); tp = Math.min(tp, v[i + 1]); bt = Math.max(bt, v[i + 1]); }
+        out.set(l, tp, r, bt);
     }
-    private boolean has(String m) { return mouthParts.containsKey(m); }
-    private String fallback(String m) {
-        String[] order = switch (m) { case "i" -> new String[]{"e", "a"}; case "u" -> new String[]{"o", "a"}; case "e" -> new String[]{"a", "i"}; case "o" -> new String[]{"a", "u"}; case "a" -> new String[]{"o", "e"}; default -> new String[]{}; };
-        for (String o : order) if (has(o)) return o;
-        return null;
+    /** A drawn shape: a cheek's soft oval, a drawn lid line or spiral, a drawn mouth. */
+    private void shape(Canvas canvas, LiveRig.Shape s) {
+        switch (s.type) {
+            case LiveRig.Shape.ELLIPSE -> {
+                fill.setShader(null); fill.setColor(s.color);
+                if (s.soft) {
+                    float r = Math.max(1, s.rx);
+                    fill.setShader(new RadialGradient(s.cx, s.cy, r, new int[]{s.color, s.color & 0x00FFFFFF}, null, Shader.TileMode.CLAMP));
+                    canvas.save(); canvas.scale(1, Math.max(0.05f, s.ry / r), s.cx, s.cy); canvas.drawCircle(s.cx, s.cy, r, fill); canvas.restore();
+                    fill.setShader(null);
+                } else { area.set(s.cx - s.rx, s.cy - s.ry, s.cx + s.rx, s.cy + s.ry); canvas.drawOval(area, fill); }
+            }
+            case LiveRig.Shape.STROKE, LiveRig.Shape.FILL -> {
+                if (s.points == null || s.points.length < 4) return;
+                shape.reset(); shape.moveTo(s.points[0], s.points[1]);
+                for (int i = 2; i < s.points.length; i += 2) shape.lineTo(s.points[i], s.points[i + 1]);
+                if (s.type == LiveRig.Shape.FILL) { shape.close(); fill.setColor(s.color); canvas.drawPath(shape, fill); }
+                else { stroke.setColor(s.color); stroke.setStrokeWidth(s.width); canvas.drawPath(shape, stroke); }
+            }
+            default -> { }
+        }
     }
 
     /** The little marks beside the head, in rig px (line widths kept readable when small). */
@@ -389,63 +302,8 @@ final class LiveAvatarDrawable extends Drawable implements Animatable, Choreogra
         shape.close(); c.drawPath(shape, mark);
     }
 
-    private void mesh(Canvas canvas, Part part, Matrix before, int alpha) {
-        if (part == null || alpha <= 0) return;
-        paint.setAlpha(alpha);
-        meshWith(canvas, part, before, paint);
-    }
-    private void meshWith(Canvas canvas, Part part, Matrix before, Paint with) {
-        float[] src = part.rig, dst = part.verts;
-        if (before != null) before.mapPoints(dst, src); else System.arraycopy(src, 0, dst, 0, src.length);
-        for (int i = 0; i < dst.length; i += 2) { deform(dst[i], dst[i + 1], part.depth, part.hair, point); dst[i] = point[0]; dst[i + 1] = point[1]; }
-        canvas.drawBitmapMesh(part.bitmap, part.cols, part.rows, dst, 0, null, 0, with);
-    }
-
-    /**
-     * Where a rig point goes in this frame's pose: the body breathes and sways about its bottom, the head turns and nods with
-     * parallax by depth (the middle of the face more than its edge) and tilts about the neck, the hair swings after it, all
-     * lifted by a hop.
-     */
-    private void deform(float x, float y, float depth, boolean hair, float[] out) {
-        LiveMotion.Pose p = pose;
-        float span = Math.max(1, bottom - neckY);
-        float bodyT = Math.max(0, Math.min(1, (bottom - y) / span));
-        // body: breath lifts the chest, sway turns about the bottom
-        float bx = x, by = y - p.breath * 0.018f * ry * bodyT;
-        float bz = (float) Math.toRadians(p.bodyZ * bodyT);
-        float cos = (float) Math.cos(bz), sin = (float) Math.sin(bz);
-        float ox = bx - bodyCx, oy = by - bottom;
-        bx = bodyCx + ox * cos - oy * sin + p.bodyX * rx * bodyT; by = bottom + ox * sin + oy * cos;
-        // head
-        float hw = smooth(neckY + ry * 0.38f, neckY - ry * 0.12f, y);
-        float fx = bx, fy = by;
-        if (hw > 0) {
-            float u = (x - hcx) / rx, v = (y - hcy) / ry;
-            float cu = (float) Math.cos(Math.max(-1.3f, Math.min(1.3f, u)) * 1.15f), cv = (float) Math.cos(Math.max(-1.3f, Math.min(1.3f, v)) * 1.15f);
-            float par = depth + 0.4f;
-            float hx = x + p.angleX * rx * 0.2f * par * Math.max(0.12f, cu) + p.angleX * rx * 0.05f * u * Math.abs(u) * (depth < 0 ? -1 : 1) * 0;
-            float hy = y + p.angleY * ry * 0.15f * par * Math.max(0.12f, cv);
-            // squash (jelly, hop landing) about the neck
-            hx = hcx + (hx - hcx) * p.squash; hy = neckY + (hy - neckY) * (2 - p.squash);
-            // tilt about the neck, then ride on the body's sway at the neck
-            float az = (float) Math.toRadians(p.angleZ + p.bodyZ);
-            float c2 = (float) Math.cos(az), s2 = (float) Math.sin(az);
-            float qx = hx - neckX, qy = hy - neckY;
-            hx = neckX + qx * c2 - qy * s2; hy = neckY + qx * s2 + qy * c2;
-            // the neck's own body move (sway about the bottom at full weight)
-            float nx = neckX - bodyCx, ny = neckY - p.breath * 0.018f * ry - bottom;
-            float bz1 = (float) Math.toRadians(p.bodyZ), c1 = (float) Math.cos(bz1), s1 = (float) Math.sin(bz1);
-            float neckMovedX = bodyCx + nx * c1 - ny * s1 + p.bodyX * rx - neckX, neckMovedY = bottom + nx * s1 + ny * c1 - neckY;
-            hx += neckMovedX; hy += neckMovedY;
-            fx = bx + (hx - bx) * hw; fy = by + (hy - by) * hw;
-        }
-        if (hair) {
-            float k = Math.max(0, Math.min(1, (y - (hcy - ry * 0.3f)) / (ry * 2.4f)));
-            fx += (depth < 0 ? p.hairBack : p.hairSwing) * rx * 0.22f * k * k;
-        }
-        out[0] = fx; out[1] = fy + p.bodyY * ry * 2;
-    }
-    private static float smooth(float e0, float e1, float x) { float t = Math.max(0, Math.min(1, (x - e0) / (e1 - e0))); return t * t * (3 - 2 * t); }
+    /** Where a point by the head goes in this frame's pose (the marks ride along with the head). */
+    private void deform(float x, float y, float depth, boolean hair, float[] out) { rig.point(x, y, depth, hair ? 2 : 1, pose, out, 0); }
 
     @Override public void setAlpha(int alpha) { paint.setAlpha(alpha); }
     @Override public void setColorFilter(ColorFilter filter) { paint.setColorFilter(filter); }
