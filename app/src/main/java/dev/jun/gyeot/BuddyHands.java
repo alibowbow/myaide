@@ -523,7 +523,12 @@ final class BuddyHands {
                 BuddyJobs.end(job, BuddyJobs.State.DONE, answer, System.currentTimeMillis());
             } catch (Exception error) {
                 String stopped = control.stopped();
-                String why = stopped != null ? stopped : dev.jun.gyeot.core.PhoneTools.forOwner(message(error, "폰 작업 결과를 확인하지 못했어요. 화면을 확인해 주세요."));
+                // The completion never seen on the screen (PhoneAgent gave up after rereading it): said as that, with what did not
+                // run, never the gate's own note to the model (2026-12-11 13:15: "현재 폰 화면에서 완료 근거를 다시 확인해요. 수행한
+                // 동작은 반복하지 않아요." was the job's end, read aloud).
+                String why = stopped != null ? stopped : error instanceof dev.jun.gyeot.core.PhoneAgent.CompletionPending
+                    ? dev.jun.gyeot.core.PhoneTools.unconfirmed(steps.get(), lastRefusal[0].isBlank() ? lastError[0] : lastRefusal[0])
+                    : dev.jun.gyeot.core.PhoneTools.forOwner(message(error, "폰 작업 결과를 확인하지 못했어요. 화면을 확인해 주세요."));
                 store.phoneLog("✗ 퍼레 폰 작업 · " + why);
                 BuddyJobs.end(job, stopped != null ? BuddyJobs.State.STOPPED : BuddyJobs.State.FAILED, why, System.currentTimeMillis());
             } finally {

@@ -596,6 +596,8 @@ final class Taskbar implements AutoCloseable {
         final List<String> path = new ArrayList<>();
         /** Apps whose window came to the front since the try began (their window-state events). */
         final Set<String> came = new HashSet<>();
+        /** Who hears how it ended (음성조작's split: "" split, else why not); null: the bar's own. */
+        java.util.function.Consumer<String> after;
         Attempt(TaskbarView.Item item, LauncherActivityInfo info, TaskbarPlan.Side wanted, String how, String before, boolean wasSplit) {
             this.item = item; this.info = info; this.wanted = wanted; this.how = how; this.before = before; this.wasSplit = wasSplit;
         }
@@ -605,12 +607,15 @@ final class Taskbar implements AutoCloseable {
     static int splitFlags(String app, String front) {
         return Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_LAUNCH_ADJACENT | (TaskbarPlan.ownTask(app, front) ? Intent.FLAG_ACTIVITY_MULTIPLE_TASK : 0);
     }
-    private void split(TaskbarView.Item item, TaskbarPlan.Side wanted, String how) {
-        LauncherActivityInfo info = byId.get(item.id()); if (info == null || splitting != null) return;
+    private void split(TaskbarView.Item item, TaskbarPlan.Side wanted, String how) { split(item, wanted, how, null); }
+    private void split(TaskbarView.Item item, TaskbarPlan.Side wanted, String how, java.util.function.Consumer<String> after) {
+        LauncherActivityInfo info = byId.get(item.id());
+        if (info == null || splitting != null) { if (after != null) after.accept(info == null ? "그 앱을 앱 목록에서 못 찾았어요" : "다른 화면 나누기를 하는 중이에요"); return; }
         hideChip();
         String before = front;
         if (before.isEmpty() && item.pkg().equals(service.getPackageName())) before = PhoneService.frontApp();
         Attempt a = new Attempt(item, info, wanted, how, before, splitNow());
+        a.after = after;
         splitting = a;
         LauncherActivityInfo previous = byPackage.get(before);
         // When the launcher is gone, the service has no source Activity. If the dropped icon is ours, we can
@@ -781,6 +786,55 @@ final class Taskbar implements AutoCloseable {
             if (opened) offerRecents(a.item.label());
             else Toast.makeText(service, a.item.label() + " 앱을 열지 못했어요.", Toast.LENGTH_SHORT).show();
         }
+        if (a.after != null) a.after.accept(split ? "" : opened ? "화면이 나뉘지 않았어요" + (note.isEmpty() ? "" : " · " + note) : a.item.label() + " 앱을 열지 못했어요");
+    }
+
+    /**
+     * 음성조작's split (준's phone log, 2026-12-11 13:14: "트레이딩뷰와 네이버 지도를 화면 분할로 띄워줄래?" was a phone job that tapped
+     * the recents screen for 42 s and failed): first beside second, both apps by package. With second null, first beside the
+     * app in front, or else the last app used. The pair: the one already in front stays, the other opens beside it; neither in
+     * front, first opens as usual and second beside it once it is in front. The same steps as the bar's own 화면 나누기로 열기
+     * (split: adjacent from the home activity, the toggle, the pair), logged the same way. done hears "" (split) or why not,
+     * once, on the main thread. Main thread.
+     */
+    void voiceSplit(String firstPkg, String secondPkg, java.util.function.Consumer<String> done) {
+        if (closed) { done.accept("폰 조작이 꺼졌어요"); return; }
+        LauncherActivityInfo first = byPackage.get(firstPkg), second = secondPkg == null ? null : byPackage.get(secondPkg);
+        if (first == null || secondPkg != null && second == null) { done.accept("그 앱을 앱 목록에서 못 찾았어요"); return; }
+        if (splitting != null) { done.accept("다른 화면 나누기를 하는 중이에요"); return; }
+        if (locked()) { done.accept("잠금 화면에서는 화면을 나누지 않아요"); return; }
+        String now = PhoneService.frontApp();
+        if (now == null || now.isEmpty() || !byPackage.containsKey(now)) now = front;
+        String own = service.getPackageName();
+        LauncherActivityInfo base, beside;
+        if (second == null) {
+            // One app: beside the app in front, else the app used last (never 들퍼레's home, never itself).
+            String partner = !now.isEmpty() && !now.equals(firstPkg) && !now.equals(own) ? now : null;
+            if (partner == null) for (String p : seen) if (!p.equals(firstPkg) && !p.equals(own) && byPackage.containsKey(p)) { partner = p; break; }
+            if (partner == null) { done.accept("옆에 둘 앱이 없어요 · 두 앱을 같이 말해 주세요"); return; }
+            base = byPackage.get(partner); beside = first;
+        } else if (now.equals(secondPkg)) { base = second; beside = first; }
+        else { base = first; beside = second; }
+        String basePkg = base.getComponentName().getPackageName();
+        TaskbarView.Item item = item(HomeActivity.id(beside, users), beside);
+        Runnable go = () -> {
+            if (closed) { done.accept("폰 조작이 꺼졌어요"); return; }
+            try { front = basePkg; split(item, TaskbarPlan.Side.NONE, "음성조작", done); }
+            catch (RuntimeException | LinkageError failure) { done.accept("화면 나누기를 하지 못했어요"); fail(failure); }
+        };
+        if (basePkg.equals(now)) { go.run(); return; }
+        // The base app first, as usual; the other beside it once it is in front (up to 4 s for a cold start).
+        try { service.startActivity(launcherIntent(base).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); }
+        catch (RuntimeException refused) { done.accept(base.getLabel() + " 앱을 열지 못했어요"); return; }
+        long until = SystemClock.uptimeMillis() + 4_000;
+        Runnable[] tick = new Runnable[1];
+        tick[0] = () -> {
+            if (closed) { done.accept("폰 조작이 꺼졌어요"); return; }
+            if (basePkg.equals(PhoneService.frontApp()) || basePkg.equals(front) && appAt > 0 && SystemClock.uptimeMillis() - appAt < 4_500) { main.postDelayed(go, 350); return; }
+            if (SystemClock.uptimeMillis() >= until) { done.accept(base.getLabel() + " 앱이 앞에 뜨지 않았어요"); return; }
+            main.postDelayed(tick[0], 150);
+        };
+        main.postDelayed(tick[0], 300);
     }
 
     /**

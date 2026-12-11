@@ -286,6 +286,15 @@ public final class PhoneTools {
         if (lastError != null && !lastError.isBlank()) return forOwner(lastError);
         return NOT_RUN;
     }
+    /**
+     * A job whose end was never seen on the screen (its completion check gave up): said as that, with how many steps ran and the
+     * last one that did not ("" none), never the check's own note to the model ("현재 폰 화면에서 완료 근거를 다시 확인해요 …",
+     * 2026-12-11 13:15, read aloud as the job's end).
+     */
+    public static String unconfirmed(int steps, String lastNotDone) {
+        String miss = lastNotDone == null || lastNotDone.isBlank() ? "" : forOwner(lastNotDone);
+        return "끝까지 됐는지 화면에서 확인하지 못했어요" + (steps > 0 ? " · " + steps + "단계 함" : "") + (miss.isEmpty() ? "" : " · 안 된 것: " + miss);
+    }
     /** A phone_action did not run: the local gate refused it, or it failed before running (user-facing, also the GPT task's note). */
     public static final String NOT_RUN = "폰 동작 중 실행하지 않은 것이 있어요. 결제·송금, 말하지 않은 삭제·전체 삭제 같은 일은 자동으로 하지 않아요.";
     /** A later report for the same words after a step that did not run: one short spoken line, never the held claim. */

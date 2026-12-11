@@ -154,8 +154,9 @@ android {
         // 0.4.854: AI 브라우저의 ✦·ⓘ 버튼은 AI가 묻거나 멈췄을 때도 '브라우저 작업' 시트 대신 AI 대화창을 바로 엶(길게 누르면 작업 상세)
         // 0.4.855: 퍼레의 귀가 Transcribe Live 1의 중간 글자를 써서 끝난 문장은 0.3초에 닫고 Whisper를 매번 부르지 않으며, 끝난 뒤 확정 글은 바로·늦으면 중간 글자로
         // 0.4.856: 퍼레가 지금 입은 것·꺼낸 장난감·놀이를 홈 화면이 앱에 알려 두뇌가 사실로 알고, "한번 써 봐"는 바로 앞에 말한 그 모자, AI가 "마녀 모자 썼어!"라고만 하면 다시 묻지 않고 바로 씌움
-        versionCode 881
-        versionName '0.4.856'
+        // 0.4.857: 음성조작 "A와 B를 화면 분할로"는 AI 없이 작업 표시줄의 화면 나누기 길로, "내비 전체 화면으로"는 작은 창·길안내 앱을 앞으로, 폰 작업 끝을 확인 못 하면 그렇게 말함, Whisper가 힌트 목록을 되읽은 것은 메아리
+        versionCode 882
+        versionName '0.4.857'
     }
     // The APK the phone installs is built from this type and re-signed with the pinned key (tools/build.py): never debuggable,
     // so a computer with USB debugging cannot run-as the app's files, attach a debugger to its keys or feed GeckoView a config

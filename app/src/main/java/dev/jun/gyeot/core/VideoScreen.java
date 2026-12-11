@@ -58,4 +58,13 @@ public final class VideoScreen {
     }
     /** The outcome of a press when the video already was as asked. */
     public static final String ALREADY = "already";
+    /** What videoFullScreen says when the screen in front shows no video at all (BuddyActs then looks for a small window). */
+    public static final String NO_VIDEO = "앞 화면에서 영상을 못 찾았어요";
+    /**
+     * Whether full screen was asked of the navigation ("내비 전체 화면으로", "네비 크게", "길안내 화면 전체로", "지도 전체 화면"): its
+     * app, not a video (2026-12-11 13:14: from the home screen it looked for a video and found none).
+     */
+    public static boolean meansNavigation(String heard) {
+        return heard != null && java.util.regex.Pattern.compile("내비|네비|길\\s*안내|내비게이션|네비게이션|지도|맵|티맵|카카오\\s*내비").matcher(heard).find();
+    }
 }
