@@ -189,12 +189,18 @@ final class BrowserAgent {
     private final java.util.Set<String> driveFiles = new java.util.HashSet<>();
     /** The owner's question about a held step, while it waits (OwnerAsk); the watchdog does not read or stall then. */
     private OwnerAsk.Question ownerQuestion;
+    // Work의 공개 자료 조사에서만 사용한다. 전송 권한을 부여하거나 기존 거절을 해제하지 않는다.
+    private boolean skipOptionalTransfer;
     /** The next step is decided with the chosen effort, not the quick one: the last step failed, changed nothing or went in circles. */
     private boolean hardNext = true;
     private final StringBuilder answer = new StringBuilder();
     private final JSONArray history = arr();
     private final String request, visibleRequest;
     BrowserAgent(BrowserEngine engine, String request, Consumer<JSONObject> result) { this(engine, request, null, result); }
+    BrowserAgent(BrowserEngine engine, String request, boolean skipOptionalTransfer, Consumer<JSONObject> result) {
+        this(engine, request, null, result);
+        this.skipOptionalTransfer = engine.workEngine && skipOptionalTransfer;
+    }
     BrowserAgent(BrowserEngine engine, String request, String visibleRequest, Consumer<JSONObject> result) {
         this(engine, request, visibleRequest, result, monotonicClock());
     }
@@ -972,6 +978,13 @@ final class BrowserAgent {
             refuseProposal(proposed, new AutomationGate.Verdict(AutomationGate.Tier.CONSEQUENTIAL, AutomationGate.Kind.SEND, false, AutomationGate.NOT_REQUESTED, leak.refusal()), reply, leak.hint(true));
             return;
         }
+        if (dev.jun.gyeot.core.BrowserWorkJobs.skipTransfer(skipOptionalTransfer, held)) {
+            engine.record(lease, "선택적 외부 전송 생략 · 다른 공개 자료 확인");
+            refuseProposal(proposed, new AutomationGate.Verdict(AutomationGate.Tier.CONSEQUENTIAL,
+                AutomationGate.Kind.SEND, false, "optional_transfer_skipped",
+                "자료 조사 중 이 외부 전송은 실행하지 않았어요."), reply);
+            return;
+        }
         engine.record(lease, "확인을 기다림 · " + leak.site() + "에 읽은 내용 보내기");
         engine.setTaskStatus(lease, "보내도 될지 확인을 기다리는 중 · " + leak.site());
         final int asked = revision;
@@ -1036,9 +1049,18 @@ final class BrowserAgent {
     private void refuseProposal(JSONObject proposed, AutomationGate.Verdict verdict, Consumer<JSONObject> reply, String hint) {
         if (finished || !engine.valid(lease)) return;
         refusedProposals.put(refusalKey(proposed), verdict); actionRefusals++; consecutiveRefusals++;
+        // 같은 제안을 다시 거절할 때도 보류한 주소를 돌려주지 않고 동일한 대체 경로를 안내한다.
+        boolean skipped = "optional_transfer_skipped".equals(verdict.code());
+        if (skipped) hardNext = true;
         boolean forbidden = verdict.tier() == AutomationGate.Tier.FORBIDDEN;
         if (forbidden) forbiddenRefused = true;
         if (consecutiveRefusals > MAX_CONSECUTIVE_REFUSALS || actionRefusals > MAX_ACTION_REFUSALS) {
+            if (skipped) {
+                JSONObject stop = dev.jun.gyeot.core.BrowserWorkJobs.skippedTransfer();
+                put(stop, "refused_actions", refusedProposals.size());
+                put(stop, "error", "선택적 외부 전송을 반복 제안해 이 경로의 조사를 멈췄어요. 보류된 전송은 실행하지 않았어요.");
+                complete(stop); return;
+            }
             // Which step, on which site, when, for which request, why, and what the user can do (CLAUDE.md), not only "stopped".
             JSONObject page = proposed.optString("document").isEmpty() ? latestObservation : pageObservations.getOrDefault(proposed.optString("document"), latestObservation);
             long at = System.currentTimeMillis();
@@ -1052,11 +1074,16 @@ final class BrowserAgent {
         engine.record(lease, "자동 실행하지 않음 · " + verdict.message());
         engine.setTaskStatus(lease, "실행하지 않은 동작이 있어요 · 다른 방법을 찾는 중");
         JSONObject projected = obj("action", proposed.optString("action"), "document", proposed.optString("document"), "ref", proposed.optString("ref"));
-        if (proposed.has("url")) put(projected, "url", proposed.optString("url"));
+        if (!skipped && proposed.has("url")) put(projected, "url", proposed.optString("url"));
         if (proposed.has("text")) put(projected, "input_characters", proposed.optString("text").length());
         executeSelected(obj("action", "read"), observation -> {
             put(observation, "automation_refused", true); put(observation, "original_action_executed", false);
             put(observation, "refused_proposal", projected); put(observation, "refusal_code", verdict.code()); put(observation, "refusal", verdict.message());
+            if (skipped) {
+                put(observation, "optional_transfer_skipped", true);
+                put(observation, "replan_hint", dev.jun.gyeot.core.BrowserWorkJobs.SKIP_HINT);
+                reply.accept(observation); return;
+            }
             if (hint != null) { put(observation, "replan_hint", hint); reply.accept(observation); return; }
             put(observation, "replan_hint", "This proposal was NOT executed: " + (forbidden
                     ? "payment, purchase, money transfer, a paid subscription, credential entry, operating a banking, securities, pay or crypto-exchange site, and deleting what the user did not ask to delete (an account, everything at once) are done only by the user. Opening a product page from a link that only shows its price is fine."
