@@ -66,7 +66,11 @@ public final class JunKeyboard extends InputMethodService implements KeyboardVie
             ClipDescription about = clip.getDescription();
             boolean sensitive = about != null && about.getExtras() != null && about.getExtras().getBoolean(
                 Build.VERSION.SDK_INT >= 33 ? ClipDescription.EXTRA_IS_SENSITIVE : "android.content.extra.IS_SENSITIVE");
-            CharSequence text = clip.getItemAt(0).coerceToText(this);
+            // 글만 읽는다: coerceToText는 사진·파일(URI)이면 그 내용을 이 자리(메인 스레드)에서 통째로 열어 읽어서, 폰 어디서든
+            // 사진을 복사하면 자판 프로세스가 멈췄다(폰 조작·가장자리 막대가 같은 프로세스라 함께 끊김: 준, 2026-12-11 "앱이 불안정해졌어").
+            ClipData.Item item = clip.getItemAt(0);
+            CharSequence text = item.getText();
+            if (text == null && item.getHtmlText() != null) text = android.text.Html.fromHtml(item.getHtmlText(), android.text.Html.FROM_HTML_MODE_COMPACT).toString();
             if (CLIPS.add(text == null ? null : text.toString(), sensitive) && view != null) view.clipsChanged();
         } catch (RuntimeException notAllowed) {
             // 앞에 있지 않을 때 읽기가 막힌 폰: 까닭은 판에 보이고 폰 기록에 한 번(글은 남기지 않음).
