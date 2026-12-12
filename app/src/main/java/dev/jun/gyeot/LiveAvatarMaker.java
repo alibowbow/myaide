@@ -276,7 +276,7 @@ final class LiveAvatarMaker {
         int max = j.tries(), waits = 0; String last = "";
         while (s.tries < max && !j.stopped.get()) {
             int n = ++s.tries; s.note = n > 1 ? n + "번째 그리는 중" : ""; tell(j);
-            JSONObject raw = new JSONObject().put("prompt", LiveAvatarPlan.partPrompt(s.step, j.key)).put("aspect", "portrait").put("edit", true).put("renderer", WorkBook.ANTIGRAVITY);
+            JSONObject raw = new JSONObject().put("prompt", LiveAvatarPlan.partPrompt(s.step, j.key)).put("aspect", LiveAvatarPlan.aspect(s.step)).put("edit", true).put("renderer", WorkBook.ANTIGRAVITY);
             JSONArray sources = new JSONArray().put(source(j.baseBytes));
             AtomicReference<Runnable> cancel = new AtomicReference<>(); j.cancels.add(cancel);
             JSONObject picture;
@@ -316,7 +316,7 @@ final class LiveAvatarMaker {
                 break;
             }
             if (b == null) { last = "나노바나나3가 읽을 수 있는 그림을 주지 않았어요"; tried(s, "", model, kind, Double.NaN, last); continue; }
-            LiveParts.Try t = LiveParts.measure(base, j.character, s.step, img(b, base.w(), base.h()), j.key);
+            LiveParts.Try t = LiveParts.measure(base, j.character, s.step, picture(b, s.step, base.w(), base.h()), j.key);
             tried(s, name, model, kind, t.score(), t.why());
             if (!t.usable()) { last = t.why().isEmpty() ? "부위가 잘 그려지지 않았어요" : t.why(); continue; }
             if (Double.isNaN(s.best) || t.score() < s.best) { s.best = t.score(); s.file = name; s.scale = t.fit().scale(); s.dx = t.fit().dx(); s.dy = t.fit().dy(); }
@@ -370,7 +370,7 @@ final class LiveAvatarMaker {
             for (StepState s : j.steps.values()) {
                 Bitmap b = s.usable() ? decode(Files.readAllBytes(new File(j.work, s.file).toPath())) : null;
                 if (b == null) { s.state = "failed"; s.why = "고른 그림을 읽지 못했어요"; continue; }
-                LiveParts.Try t = LiveParts.measure(base, j.character, s.step, img(b, w, h), j.key);
+                LiveParts.Try t = LiveParts.measure(base, j.character, s.step, picture(b, s.step, w, h), j.key);
                 if (!t.usable()) { s.state = "failed"; s.why = t.why(); continue; }
                 layers.put(s.step.key(), t.layer());
             }
@@ -419,6 +419,13 @@ final class LiveAvatarMaker {
     static Bitmap decode(byte[] bytes) {
         BitmapFactory.Options o = new BitmapFactory.Options(); o.inPreferredConfig = Bitmap.Config.ARGB_8888; o.inMutable = false;
         return bytes == null || bytes.length == 0 ? null : BitmapFactory.decodeByteArray(bytes, 0, bytes.length, o);
+    }
+    /** A step's picture as LiveParts measures it: a part on the character's grid; an expression sheet at its own size (its
+     *  width at most 1024, so a big picture costs no more to cut). */
+    static Img picture(Bitmap b, LiveAvatarPlan.Step step, int w, int h) {
+        if (step.kind() != LiveAvatarPlan.Kind.SHEET) return img(b, w, h);
+        int sw = Math.min(1024, b.getWidth()), sh = Math.max(1, Math.round(b.getHeight() * sw / (float) b.getWidth()));
+        return img(b, sw, sh);
     }
     static Img img(Bitmap b, int w, int h) {
         Bitmap s = b.getWidth() == w && b.getHeight() == h ? b : Bitmap.createScaledBitmap(b, w, h, true);

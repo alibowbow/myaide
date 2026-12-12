@@ -17,8 +17,9 @@ import java.util.Map;
  * with the original, and nothing is guessed from the original when a picture is missing or wrong: measure() says a try is not
  * usable (and why), and cut() stops with Missing, naming the step to draw again. The original only says where things are
  * (registering each picture on its grid) and where the character ends (every part is kept inside its outline, so nothing
- * sticks out past the hair or the shoulders). The expression pieces (the eyes shut or smiling, each mouth shape) are set on the
- * eyes and mouth measured from the eye and mouth pictures. Pure Java: tools/LiveAvatarRegression and tools/LiveAvatarFrames run it.
+ * sticks out past the hair or the shoulders). The expression pieces (the eyes shut or smiling, each mouth shape) come from two
+ * sheets drawn at their own size (0.4.906, 19 pictures down to 12): each is cut cell by cell, scaled by the sheet's own open eye
+ * or closed mouth to the eyes and mouth measured from their pictures, and set on them. Pure Java: tools/LiveAvatarRegression and tools/LiveAvatarFrames run it.
  */
 public final class LiveParts {
     private LiveParts() {}
@@ -38,6 +39,7 @@ public final class LiveParts {
     // ── one try ──────────────────────────────────────────────────────────────────────
     /** How good one Nano Banana picture is for its step, and its part on base's grid. */
     public static Try measure(Img base, float[] character, LiveAvatarPlan.Step step, Img picture, int key) {
+        if (step.kind() == LiveAvatarPlan.Kind.SHEET) return measureSheet(step, picture, key);
         int w = base.w(), h = base.h();
         Img sized = LiveLayers.resize(picture, w, h);
         Img pic = new Img(sized.px().clone(), w, h); // keyAlpha takes the key out of the edge pixels in place
@@ -209,6 +211,117 @@ public final class LiveParts {
         return "";
     }
 
+    // ── the expression sheets ──────────────────────────────────────────────────────────
+    /** A sheet's cells, row by row: each the box of what is drawn in it (on the sheet's own grid), or why they are not usable. */
+    public record Sheet(Box[] cells, String why) {}
+    /**
+     * A sheet picture at its own size (not on the character's grid: the pieces are cut from it and scaled onto the measured eyes
+     * and mouth). Usable when every cell holds one feature, the features keep to their cells, and their sizes agree with the
+     * sheet's reference cells (the open eyes, the closed mouth).
+     */
+    static Try measureSheet(LiveAvatarPlan.Step step, Img picture, int key) {
+        int w = picture.w(), h = picture.h();
+        Img pic = new Img(picture.px().clone(), w, h);
+        float[] a = LiveLayers.keyAlpha(pic, LiveLayers.KEYS[key]);
+        despill(pic, a, LiveLayers.KEYS[key], w, h);
+        bleed(pic, a, w, h, 4);
+        Fit still = new Fit(1, 0, 0, 0);
+        double cover = LiveLayers.coverage(a);
+        if (cover > 0.8) return new Try(new Layer(pic, a), still, 999, "배경이 키 색으로 칠해지지 않았어요");
+        if (cover < step.min()) return new Try(new Layer(pic, a), still, 999, "표정이 거의 그려지지 않았어요");
+        if (cover > step.max()) return new Try(new Layer(pic, a), still, 999, "표정 말고 얼굴까지 그려졌어요");
+        a = sheetSpecks(a, w, h);
+        Sheet sh = sheet(step, a, w, h);
+        Layer layer = new Layer(pic, a);
+        return sh.why().isEmpty() ? new Try(layer, still, 4, "") : new Try(layer, still, 999, sh.why());
+    }
+    /** Specks on a sheet taken out: blobs far smaller than the biggest (a closed mouth is a thin line, so the bar is low). */
+    static float[] sheetSpecks(float[] a, int w, int h) {
+        List<int[]> blobs = LiveLayers.blobs(LiveLayers.grow(LiveCut.threshold(a, 0.4f), w, h, 1), w, h, 0.5f);
+        if (blobs.size() < 2) return a;
+        int least = Math.max(12, Math.round(blobs.get(0)[0] * 0.004f));
+        float[] keep = new float[a.length]; boolean drop = false;
+        for (int[] b : blobs) {
+            if (b[0] < least) { drop = true; continue; }
+            Box bb = new Box(b[1], b[2], b[3], b[4]).grow(2, w, h);
+            for (int y = bb.top(); y < bb.bottom(); y++) for (int x = bb.left(); x < bb.right(); x++) keep[y * w + x] = 1;
+        }
+        return drop ? LiveLayers.times(a, keep) : a;
+    }
+    /**
+     * The cells of a sheet: the drawn rows found from the gaps between them (the sheet need not be an even grid), then in each
+     * row the drawn columns the same way. More bands than cells: the closest are joined (a mouth whose lips are drawn apart is
+     * one); fewer: the missing cell is named by where the bands are on the even grid.
+     */
+    public static Sheet sheet(LiveAvatarPlan.Step step, float[] a, int w, int h) {
+        int cols = LiveAvatarPlan.cols(step), rows = LiveAvatarPlan.rows(step);
+        Box[] cells = new Box[cols * rows];
+        float[] rowSum = new float[h];
+        for (int i = 0; i < a.length; i++) if (a[i] > 0.5f) rowSum[i / w]++;
+        List<int[]> rb = bands(rowSum, 1);
+        if (rb.size() < rows) return new Sheet(cells, "표정이 " + rows + "줄로 그려지지 않았어요 (" + rb.size() + "줄)");
+        join(rb, rows);
+        for (int r = 0; r < rows; r++) {
+            int y0 = rb.get(r)[0], y1 = rb.get(r)[1];
+            float[] colSum = new float[w];
+            for (int y = y0; y < y1; y++) for (int x = 0; x < w; x++) if (a[y * w + x] > 0.5f) colSum[x]++;
+            List<int[]> cb = bands(colSum, 1);
+            if (cb.size() < cols) {
+                boolean[] seen = new boolean[cols];
+                for (int[] b : cb) seen[Math.min(cols - 1, (b[0] + b[1]) / 2 * cols / w)] = true;
+                for (int c = 0; c < cols; c++) if (!seen[c]) return new Sheet(cells, LiveAvatarPlan.cellName(step, r * cols + c) + "이 그려지지 않았어요");
+                return new Sheet(cells, (r + 1) + "번째 줄의 표정이 " + cols + "개로 나뉘지 않았어요");
+            }
+            join(cb, cols);
+            for (int c = 0; c < cols; c++) {
+                int x0 = cb.get(c)[0], x1 = cb.get(c)[1], top = y1, bottom = y0;
+                for (int y = y0; y < y1; y++) for (int x = x0; x < x1; x++) if (a[y * w + x] > 0.5f) { top = Math.min(top, y); bottom = Math.max(bottom, y + 1); }
+                if (bottom <= top) return new Sheet(cells, LiveAvatarPlan.cellName(step, r * cols + c) + "이 그려지지 않았어요");
+                cells[r * cols + c] = new Box(x0, top, x1, bottom);
+            }
+        }
+        // a whole face in a cell, not the feature alone: the cell is nearly square-filled and far bigger than the others
+        String[] what = LiveAvatarPlan.cells(step);
+        if ("eye_sheet".equals(step.key())) {
+            Box l = cells[0], rr = cells[1];
+            float ratio = Math.max(l.width(), rr.width()) / (float) Math.max(1, Math.min(l.width(), rr.width()));
+            if (ratio > 1.8f) return new Sheet(cells, "두 뜬 눈의 크기가 달라요");
+            for (int i = 2; i < cells.length; i++) {
+                float k = cells[i].width() / (float) Math.max(1, cells[i % 2].width());
+                // a shut or smiling eye is a lid line: never much taller than the open eye
+                if (k < 0.45f || k > 2.2f || cells[i].height() > cells[i % 2].height() * 1.5f + 4) return new Sheet(cells, LiveAvatarPlan.cellName(step, i) + "의 크기가 뜬 눈과 맞지 않아요");
+            }
+            for (Box b : cells) if (b.height() > b.width() * 2.5f) return new Sheet(cells, "눈 말고 다른 것까지 그려졌어요");
+        } else {
+            Box closed = cells[0];
+            for (int i = 1; i < cells.length; i++) {
+                float k = cells[i].width() / (float) Math.max(1, closed.width());
+                if (k < 0.5f || k > 6f) return new Sheet(cells, LiveAvatarPlan.cellName(step, i) + "의 크기가 다문 입과 맞지 않아요");
+            }
+            for (int i = 0; i < cells.length; i++) if (cells[i].height() > cells[i].width() * 2.2f) return new Sheet(cells, LiveAvatarPlan.cellName(step, i) + " 말고 다른 것까지 그려졌어요");
+        }
+        if (what.length != cells.length) return new Sheet(cells, "표정 칸 수가 맞지 않아요");
+        return new Sheet(cells, "");
+    }
+    /** Runs where sum is over least, as [from, to). */
+    private static List<int[]> bands(float[] sum, float least) {
+        List<int[]> out = new ArrayList<>(); int start = -1;
+        for (int i = 0; i <= sum.length; i++) {
+            boolean on = i < sum.length && sum[i] > least;
+            if (on && start < 0) start = i;
+            if (!on && start >= 0) { out.add(new int[]{start, i}); start = -1; }
+        }
+        return out;
+    }
+    /** The two bands with the narrowest gap joined, until there are n. */
+    private static void join(List<int[]> b, int n) {
+        while (b.size() > n) {
+            int best = 0, gap = Integer.MAX_VALUE;
+            for (int i = 0; i + 1 < b.size(); i++) { int g = b.get(i + 1)[0] - b.get(i)[1]; if (g < gap) { gap = g; best = i; } }
+            b.set(best, new int[]{b.get(best)[0], b.get(best + 1)[1]}); b.remove(best + 1);
+        }
+    }
+
     // ── the rig's parts ─────────────────────────────────────────────────────────────
     /**
      * master: the chosen character; character: how much of each pixel is it; layers: the best try of every step, by key, on
@@ -342,38 +455,41 @@ public final class LiveParts {
         }
         r.pieces.addAll(trio);
 
-        // ── the eyes shut and smiling, set on each eye ──
-        for (String key : new String[]{"eyes_closed", "eyes_smile"}) {
-            Layer s = layers.get(key); String role = "eyes_closed".equals(key) ? "eye_closed" : "eye_smile";
-            List<Box> found = boxes(s.alpha(), w, h, 6);
-            for (int e = 0; e < 2; e++) {
-                Box eye = eyes[e], best = null; float bd = Float.MAX_VALUE;
-                for (Box b : found) {
-                    float d = Math.abs(b.cx() - eye.cx()) + Math.abs(b.cy() - eye.cy()) * 0.5f;
-                    if (d < eye.width() * 1.4f && d < bd && (best == null || LiveCut.area(b) * 3 > LiveCut.area(best))) { bd = d; best = b; }
-                }
-                if (best == null) throw new Missing(key, "눈 자리에서 " + (e == 0 ? "왼쪽" : "오른쪽") + " 눈을 찾지 못했어요");
-                float ratio = best.width() / (float) Math.max(1, eye.width());
-                float scale = ratio < 0.75f || ratio > 1.33f ? eye.width() * 0.95f / Math.max(1, best.width()) : 1;
-                float ty = Math.abs(best.cy() - eye.cy()) > eye.height() * 0.6f ? eye.cy() + eye.height() * 0.1f : best.cy();
-                r.pieces.add(moved(role, e, "", s, best.grow(2, w, h), scale, eye.cx(), ty, w, h));
+        // ── the eyes shut and smiling, from the eye sheet: each scaled by the sheet's own open eye on that side to the eye
+        // measured on the picture, and set on it (a shut lid a little below the eye's middle, where a blink closes; where it sat in
+        // its cell says nothing: the model centers each piece in its cell) ──
+        {
+            LiveAvatarPlan.Step step = LiveAvatarPlan.step("eye_sheet");
+            Layer s = layers.get("eye_sheet"); int sw = s.img().w(), shh = s.img().h();
+            Sheet sh = sheet(step, s.alpha(), sw, shh);
+            if (!sh.why().isEmpty()) throw new Missing("eye_sheet", sh.why());
+            String[] what = LiveAvatarPlan.cells(step); int cols = LiveAvatarPlan.cols(step);
+            for (int i = 0; i < what.length; i++) {
+                if ("open".equals(what[i])) continue;
+                int e = i % cols; Box eye = eyes[e], ref = sh.cells()[e], piece = sh.cells()[i];
+                float scale = Math.max(0.2f, Math.min(5f, eye.width() / (float) Math.max(1, ref.width())));
+                float x = eye.cx(), y = eye.cy() + eye.height() * ("closed".equals(what[i]) ? 0.15f : 0.05f);
+                r.pieces.add(moved("closed".equals(what[i]) ? "eye_closed" : "eye_smile", e, "", s, piece.grow(2, sw, shh), scale, x, y, w, h));
             }
         }
-        // ── each mouth shape, set on the mouth ──
-        for (String m : new String[]{"a", "i", "u", "e", "o", "smile", "frown"}) {
-            String key = "mouth_" + m; Layer s = layers.get(key);
-            Box best = null;
-            for (Box b : boxes(s.alpha(), w, h, 6))
-                if (Math.abs(b.cx() - mouth.cx()) < Math.max(mouth.width(), eyeDist * 0.4f) * 1.5f && Math.abs(b.cy() - mouth.cy()) < eyeDist * 0.6f
-                    && (best == null || LiveCut.area(b) > LiveCut.area(best))) best = b;
-            if (best == null) throw new Missing(key, "입 자리에서 입을 찾지 못했어요");
-            float ratio = best.width() / (float) Math.max(1, mouth.width());
-            float scale = ratio < 0.6f || ratio > 2.2f ? mouth.width() * 1.3f / Math.max(1, best.width()) : 1;
-            float hh = best.height() * scale, want = mouth.cy() + 0.25f * (hh - mouth.height());
-            float ty = Math.abs(best.cy() - want) > mouth.height() + hh * 0.3f ? want : best.cy();
-            Piece p = moved("mouth", -1, m, s, best.grow(2, w, h), scale, mouth.cx(), ty, w, h);
-            r.pieces.add(p);
-            LiveCut.splitMouth(r, p);
+        // ── each mouth shape, from the mouth sheet: scaled by the sheet's own closed mouth to the mouth measured on the picture,
+        // set on it with its top kept near the closed mouth's (a mouth opens downward) ──
+        {
+            LiveAvatarPlan.Step step = LiveAvatarPlan.step("mouth_sheet");
+            Layer s = layers.get("mouth_sheet"); int sw = s.img().w(), shh = s.img().h();
+            Sheet sh = sheet(step, s.alpha(), sw, shh);
+            if (!sh.why().isEmpty()) throw new Missing("mouth_sheet", sh.why());
+            String[] what = LiveAvatarPlan.cells(step);
+            Box ref = sh.cells()[0];
+            float scale = Math.max(0.2f, Math.min(5f, mouth.width() / (float) Math.max(1, ref.width())));
+            for (int i = 1; i < what.length; i++) {
+                Box piece = sh.cells()[i];
+                float hh = piece.height() * scale;
+                float x = mouth.cx(), y = mouth.cy() + 0.25f * (hh - mouth.height());
+                Piece p = moved("mouth", -1, what[i], s, piece.grow(2, sw, shh), scale, x, y, w, h);
+                r.pieces.add(p);
+                LiveCut.splitMouth(r, p);
+            }
         }
         return r;
     }
@@ -401,7 +517,7 @@ public final class LiveParts {
         for (int y = 0; y < bh; y++) for (int x = 0; x < bw; x++) {
             float sx = from.left() + (x + 0.5f) / scale - 0.5f, sy = from.top() + (y + 0.5f) / scale - 0.5f;
             if (sx < from.left() - 0.5f || sy < from.top() - 0.5f || sx > from.right() - 0.5f || sy > from.bottom() - 0.5f) continue;
-            float a = Math.min(1, LiveLayers.sample(src.alpha(), w, h, sx, sy));
+            float a = Math.min(1, LiveLayers.sample(src.alpha(), src.img().w(), src.img().h(), sx, sy));
             if (a <= 0.004f) continue;
             px[y * bw + x] = Math.round(a * 255) << 24 | (LiveLayers.sample(src.img(), sx, sy) & 0xFFFFFF);
         }
