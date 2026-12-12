@@ -243,9 +243,22 @@ final class MediaRegression {
         JSONObject parameters = declaration.optJSONObject("parameters");
         check(parameters != null && !parameters.optBoolean("additionalProperties", true), "선언 외 인수 금지");
         JSONObject properties = parameters.optJSONObject("properties");
-        check(properties != null && properties.length() == 7, "지원하는 촬영 인수만 공개");
-        for (String field : List.of("scene", "view", "seconds", "offset", "move_start", "move_end", "still_at"))
+        List<String> shotFields = List.of("scene", "view", "seconds", "offset", "move_start", "move_end", "still_at",
+                "resolution", "captions", "renderer");
+        check(properties != null && properties.length() == shotFields.size(), "지원하는 촬영 인수만 공개");
+        for (String field : shotFields)
             check(properties.has(field), "촬영 인수 " + field);
+        JSONObject rendererSpec = properties.optJSONObject("renderer");
+        JSONObject resolutionSpec = properties.optJSONObject("resolution");
+        JSONObject captionsSpec = properties.optJSONObject("captions");
+        check(rendererSpec != null && "string".equals(rendererSpec.optString("type"))
+                && Jsons.arr("phone", "colab_notebook").toString().equals(rendererSpec.optString("enum")),
+                "촬영 방식은 휴대폰과 Colab 노트북 준비만 허용");
+        check(resolutionSpec != null && "string".equals(resolutionSpec.optString("type"))
+                && Jsons.arr("720p", "1080p").toString().equals(resolutionSpec.optString("enum")),
+                "촬영 해상도는 720p와 1080p만 허용");
+        check(captionsSpec != null && "boolean".equals(captionsSpec.optString("type")),
+                "자막 표시는 불리언으로만 선언");
         for (String field : List.of("url", "script", "html", "repo", "branch", "revision", "token", "path", "code"))
             check(!properties.has(field), "실행 코드나 주소를 모델이 지정할 수 없음: " + field);
 
