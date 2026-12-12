@@ -1,5 +1,6 @@
 package dev.jun.gyeot;
 
+import dev.jun.gyeot.core.Engine3dShot;
 import dev.jun.gyeot.core.GitHubFunctions;
 import dev.jun.gyeot.core.GitHubTools;
 import dev.jun.gyeot.core.MergeTask;
@@ -432,6 +433,31 @@ final class GitHubRunner extends WorkTools {
                 catch (InterruptedException stop) { Thread.currentThread().interrupt(); throw new java.util.concurrent.CancellationException(); }
             }
         }
+    }
+
+    /**
+     * 전용 3D 촬영은 이 작업창에서 engine 저장소를 선택했을 때만 제공한다.
+     * 기존 GitHub 읽기 연결을 사용하므로 토큰을 WebView나 모델에 넘길 필요가 없다.
+     * 저장소·커밋·모듈 경로를 임의로 지정하는 새 도구는 공개하지 않는다.
+     */
+    boolean offersEngine3d() {
+        return chosen && Engine3dShot.REPO.equalsIgnoreCase(github.repo)
+                && github.token != null && !github.token.isBlank() && !stopped.getAsBoolean();
+    }
+
+    /** 고정된 장면 묶음을 준비하는 작업 스레드에서만 호출한다. */
+    byte[] engine3dSource(String path) throws Exception {
+        if (stopped.getAsBoolean() || Thread.currentThread().isInterrupted())
+            throw new java.util.concurrent.CancellationException("3D 촬영 준비를 멈췄어요.");
+        if (!offersEngine3d()) throw new IllegalStateException("이 작업창에서 engine 저장소를 선택하고 GitHub 읽기 연결을 확인해 주세요.");
+        if (!Engine3dPage.allowedPath(path)) throw new IllegalArgumentException("촬영용으로 허용하지 않은 3D 모듈이에요.");
+        String source = raw(Engine3dShot.REPO, path, Engine3dShot.REVISION);
+        if (stopped.getAsBoolean() || Thread.currentThread().isInterrupted())
+            throw new java.util.concurrent.CancellationException("3D 촬영 준비를 멈췄어요.");
+        if (source == null || source.isBlank()) throw new IllegalStateException("3D 촬영에 필요한 모듈이 비어 있어요: " + path);
+        byte[] bytes = source.getBytes(StandardCharsets.UTF_8);
+        if (bytes.length > 4 * 1024 * 1024) throw new IllegalStateException("촬영 모듈 크기 제한을 넘었어요: " + path);
+        return bytes;
     }
 
     /** A file's text at a ref, any size up to 10 MB (the raw media type). */
