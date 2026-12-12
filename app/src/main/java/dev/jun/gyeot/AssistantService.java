@@ -1811,6 +1811,7 @@ public final class AssistantService extends Service {
                 return withFileData(added);
             }
         };
+        WorkRepoSessions coordination = null;
         try {
             recoveryConnection.run();
             if (WorkBook.GROK.equals(engine)) store.grok.check(grokAccount);
@@ -1950,7 +1951,14 @@ public final class AssistantService extends Service {
                         if (destroying || workRuns.get(id) != control || !store.workCode())
                             throw new java.util.concurrent.CancellationException("3D 촬영을 멈췄어요.");
                     }, onStage, madeMedia::add);
-                WorkTools tools = WorkTools.combine(repos, team[0]);
+                // 같은 저장소의 일반 작업창만 협업한다. 자동 복구·예약·위임에는 새 협업 권한을 주지 않는다.
+                // 모델 교체와 팀 후속 응답에서도 실행별로 같은 예약·협업 채널을 유지한다.
+                if (!recovering && !scheduled && !mainDelegated && !voiceDelegated
+                        && thread.optString("mainOrigin").isBlank() && !run.isBlank()) {
+                    coordination = WorkRepoSessions.join(repos, github,
+                        () -> control.stopped || destroying || workRuns.get(id) != control);
+                }
+                WorkTools tools = WorkTools.combine(coordination == null ? repos : coordination, team[0]);
                 tools = WorkTools.combine(tools, browser[0]);
                 tools = WorkTools.combine(tools, media.offers() ? media : null);
                 tools = WorkTools.combine(tools, engine3d);
@@ -2062,6 +2070,8 @@ public final class AssistantService extends Service {
             }
         } catch (Exception e) { failure = e; }
         finally {
+            // 정상 종료·사용자 중단·모델 오류 모두 다른 작업창에 예약을 돌려준다.
+            if (coordination != null) coordination.close();
             interrupt.close(); main.post(() -> store.workInterrupts.remove(id, interrupt));
             // The room's members go on with what they read when its next turn sends them work again (same tags).
             if (team[0] != null) { try { store.teamMembers.put(id, team[0].export()); } catch (RuntimeException ignored) {} team[0].close(); }
