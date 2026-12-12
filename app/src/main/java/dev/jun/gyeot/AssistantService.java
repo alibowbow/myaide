@@ -1788,6 +1788,35 @@ public final class AssistantService extends Service {
                 boolean supported = WorkBook.CLAUDE.equals(engine) || WorkBook.CHATGPT.equals(engine) || WorkBook.OPENAI.equals(engine);
                 return !recovering && supported && engine.equals(servedEngine[0]) && model.equals(servedModel[0]) ? interrupt : null;
             }
+            private boolean persistentConfirmed;
+            private void refreshPersistentStatus() {
+                main.post(() -> {
+                    if (!destroying && workRuns.get(id) == control && !control.stopped) store.changed();
+                });
+            }
+            @Override public void beginPersistentResponse() {
+                control.check(); recoveryConnection.run();
+                if (destroying || workRuns.get(id) != control) throw new java.util.concurrent.CancellationException();
+                persistentConfirmed = false;
+                store.workProgress.beginPersistentResponse(id, control, SystemClock.elapsedRealtime());
+                refreshPersistentStatus();
+            }
+            @Override public void persistentSignal(boolean advanced, boolean reported) {
+                control.check();
+                if (destroying || workRuns.get(id) != control) throw new java.util.concurrent.CancellationException();
+                store.workProgress.persistentSignal(id, control, advanced, reported, SystemClock.elapsedRealtime());
+                // 토큰마다 화면 전체를 다시 그리지 않고 최초 서버 확인만 즉시 알린다.
+                if (reported && !persistentConfirmed) {
+                    persistentConfirmed = true;
+                    refreshPersistentStatus();
+                }
+            }
+            @Override public void endPersistentResponse() {
+                // 취소·연결 오류 때도 정리한다. 이전 실행의 콜백은 실행 토큰으로 차단된다.
+                store.workProgress.endPersistentResponse(id, control, SystemClock.elapsedRealtime());
+                persistentConfirmed = false;
+                refreshPersistentStatus();
+            }
             public void interrupted(String retainedText) {
                 control.check(); recoveryConnection.run();
                 if (destroying || workRuns.get(id) != control) throw new java.util.concurrent.CancellationException();
