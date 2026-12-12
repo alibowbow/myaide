@@ -1548,7 +1548,11 @@ public final class AssistantService extends Service {
         store.workLive.begin(id, control, WorkBook.author(engine), model);
         store.workStages.put(id, directPicture == null ? "차례를 기다리는 중" : "이미지 생성 대기 중");
         store.workProgress.stage(id, control, store.workStages.get(id), SystemClock.elapsedRealtime());
-        try { executeRoom(id, engine, model, control, directPicture != null, () -> runWork(id, engine, model, effort, clock, search, code, draw, directPicture, control, grokAccount, nimGeneration)); }
+        // 허용 시점보다 먼저 접수된 작업에는 새 권한을 소급하지 않는다. 복구용 체크포인트에도 저장하지 않는다.
+        WorkMergePermission submittedMerge = directPicture == null && !queued && schedule == null
+                && mainOrigin.isBlank() && voiceStart == null && spokenHeard == null
+                ? captureWorkMergePermission(thread) : null;
+        try { executeRoom(id, engine, model, control, directPicture != null, () -> runWork(id, engine, model, effort, clock, search, code, draw, directPicture, control, grokAccount, nimGeneration, submittedMerge)); }
         catch (java.util.concurrent.RejectedExecutionException e) { finishWork(id, control, engine, model, null, new JSONArray(), new IllegalStateException("생성 요청이 가득 찼어요. 잠시 뒤 다시 요청해 주세요."), false, ""); }
         return id;
     }
@@ -1695,7 +1699,31 @@ public final class AssistantService extends Service {
         if (picture) generations.execute(task);
         else if (!works.execute(control, task)) throw new java.util.concurrent.RejectedExecutionException("작업창 대기열이 가득 찼어요.");
     }
+    // 일반 작업창에서 사용자가 직접 보낸 실행에만 주는 메모리 한정 허용이다.
+    // 모델 입력, 외부 자료, 세션 협업 알림, 이전 대화의 PR 링크로는 만들 수 없다.
+    private record WorkMergePermission(String epoch, String repo, String base, String run, String authority) {}
+
+    private WorkMergePermission captureWorkMergePermission(JSONObject room) {
+        try {
+            if (room == null || !room.optString("mainOrigin").isBlank() || !store.githubWrite()
+                    || !store.settings.getBoolean("githubCoding", true)) return null;
+            String epoch = store.settings.getString("githubAutoMergeGrant", "");
+            if (epoch == null || epoch.isBlank()) return null;
+            String repo = dev.jun.gyeot.core.GitHubTools.repo(store.settings.getString("githubAutoMergeRepo", ""));
+            String base = store.settings.getString("githubAutoMergeBase", "");
+            JSONObject checkpoint = dev.jun.gyeot.core.WorkCheckpoint.get(room);
+            if (repo.isBlank() || base == null || base.isBlank() || checkpoint == null || checkpoint.optBoolean("readOnly")) return null;
+            String run = checkpoint.optString("run"), words = WorkBook.authority(room);
+            if (run.isBlank() || !GitHubRunner.workChangeAllowsAutoMerge(words)) return null;
+            return new WorkMergePermission(epoch, repo, base, run, words);
+        } catch (RuntimeException unavailable) { return null; }
+    }
+
+    // 자동 재개·답변 복구 등 기존 호출은 새 자동 병합 권한을 받지 않는다.
     private void runWork(String id, String engine, String model, String effort, String clock, boolean search, boolean code, boolean draw, JSONObject directPicture, Control control, String grokAccount, long nimGeneration) {
+        runWork(id, engine, model, effort, clock, search, code, draw, directPicture, control, grokAccount, nimGeneration, null);
+    }
+    private void runWork(String id, String engine, String model, String effort, String clock, boolean search, boolean code, boolean draw, JSONObject directPicture, Control control, String grokAccount, long nimGeneration, WorkMergePermission submittedMerge) {
         // The room's own repository when it chose one with the composer's picker, else 기본 저장소.
         dev.jun.gyeot.core.GitHubTools github = store.githubTools(id);
         JSONObject thread = WorkBook.find(store.works(), id);
@@ -1957,6 +1985,37 @@ public final class AssistantService extends Service {
                         && thread.optString("mainOrigin").isBlank() && !run.isBlank()) {
                     coordination = WorkRepoSessions.join(repos, github,
                         () -> control.stopped || destroying || workRuns.get(id) != control);
+                    if (coordination != null && submittedMerge != null && submittedMerge.run().equals(run)
+                            && submittedMerge.repo().equalsIgnoreCase(github.repo)) {
+                        final dev.jun.gyeot.core.GitHubTools initialGitHub = github;
+                        final java.util.concurrent.atomic.AtomicBoolean revoked = new java.util.concurrent.atomic.AtomicBoolean();
+                        repos.enableWorkAutoMerge(submittedMerge.base(), () -> {
+                            if (revoked.get()) return false;
+                            boolean valid = false;
+                            try {
+                                if (control.stopped || destroying || workRuns.get(id) != control
+                                        || store.hasWorkSteering(id, engine) || !store.githubWrite()
+                                        || !store.settings.getBoolean("githubCoding", true)
+                                        || !submittedMerge.epoch().equals(store.settings.getString("githubAutoMergeGrant", ""))
+                                        || !submittedMerge.repo().equalsIgnoreCase(store.settings.getString("githubAutoMergeRepo", ""))
+                                        || !submittedMerge.base().equals(store.settings.getString("githubAutoMergeBase", ""))) return false;
+                                JSONObject owner = WorkBook.find(store.works(), id);
+                                if (owner == null || !WorkBook.RUNNING.equals(owner.optString("state"))
+                                        || !dev.jun.gyeot.core.WorkCheckpoint.matches(owner, run)
+                                        || dev.jun.gyeot.core.WorkQueue.size(owner) != 0
+                                        || !submittedMerge.authority().equals(WorkBook.authority(owner))) return false;
+                                dev.jun.gyeot.core.GitHubTools live = store.githubTools(id);
+                                valid = live != null && live.write && submittedMerge.repo().equalsIgnoreCase(live.repo)
+                                    && initialGitHub.token.equals(live.token) && !control.stopped && !destroying
+                                    && workRuns.get(id) == control
+                                    && submittedMerge.epoch().equals(store.settings.getString("githubAutoMergeGrant", ""));
+                                return valid;
+                            } finally {
+                                // 한 번 철회된 실행은 설정을 다시 켜도 되살리지 않는다.
+                                if (!valid) revoked.set(true);
+                            }
+                        });
+                    }
                 }
                 WorkTools tools = WorkTools.combine(coordination == null ? repos : coordination, team[0]);
                 tools = WorkTools.combine(tools, browser[0]);
