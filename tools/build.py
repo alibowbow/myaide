@@ -550,6 +550,22 @@ def compile_app():
     browser_build.compile_sources(ROOT, CACHE)
 
 
+def test_work_repo_sessions(jars):
+    """컴파일한 앱의 실제 협업·병합 클래스를 사용한다. GitHub에 연결하거나 APK를 설치하지 않는다."""
+    compiled = ROOT / 'app' / 'build' / 'intermediates' / 'javac' / 'debug'
+    found = [p.parents[3] for p in compiled.glob('**/dev/jun/gyeot/WorkRepoSessions.class')
+             if (p.parent / 'GitHubRunner.class').is_file() and (p.parent / 'WorkTools.class').is_file()]
+    if len(found) != 1:
+        raise SystemExit('작업창 협업 검사용 앱 컴파일 결과를 하나로 확인하지 못했습니다: ' + str(found))
+    output = BUILD / 'work-repo-session-checks'
+    output.mkdir(parents=True, exist_ok=True)
+    classpath = os.pathsep.join(map(str, (found[0], *jars)))
+    javac(['-encoding', 'UTF-8', '-d', output, '-cp', classpath,
+           ROOT / 'tools' / 'WorkRepoSessionsRegression.java'])
+    run(['java', '-ea', '-Dstdout.encoding=UTF-8', '-cp', str(output) + os.pathsep + classpath,
+         'dev.jun.gyeot.WorkRepoSessionsRegression'])
+
+
 def build(android, tools, jars):
     config = gradle_config()
     import importlib.util
@@ -1075,6 +1091,7 @@ if __name__ == '__main__':
     if (ROOT / 'tests/CoreTests.java').is_file(): test(jars)
     if args.test_only and (args.compile_app or os.environ.get('GITHUB_EVENT_NAME') == 'pull_request'):
         compile_app()
+        test_work_repo_sessions(jars)
     if not args.test_only:
         android, tools = sdk(); build(android, tools, jars)
 
