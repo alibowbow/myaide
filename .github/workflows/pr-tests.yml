@@ -1,11 +1,10 @@
 name: PR verification
 
-# Not on every push to a draft (GitHub minutes: 준, "한 달 2000분에 맞춰야지"): when a pull request is opened ready or marked
-# ready for review, and by hand.
+# 초안은 검토 준비 후 검사하고, 같은 PR의 이전 실행은 취소한다.
 on:
   pull_request:
-    branches: [main, master]
-    types: [opened, ready_for_review]
+    branches: [main, master, 'claude/busy-galileo-8wfv9w']
+    types: [opened, reopened, synchronize, ready_for_review]
   workflow_dispatch:
 
 permissions:
@@ -17,6 +16,7 @@ concurrency:
 
 jobs:
   tests:
+    if: github.event_name == 'workflow_dispatch' || github.event.pull_request.draft == false
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
