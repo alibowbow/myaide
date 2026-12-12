@@ -411,6 +411,50 @@ public final class OpenAiProtocol {
         /** What the response used, from response.completed (Usage.responses); unknown until then. */
         private Usage usage = Usage.UNKNOWN;
         private int events, added, argumentEvents, done;
+        // 연결 유지 신호와 실제 응답 진척을 구분한다. 이벤트 내용은 별도로 기록하지 않는다.
+        private long workProgressVersion;
+        private boolean persistentReported;
+        public long workProgressVersion() { return workProgressVersion; }
+        /** 요청 설정이 아니라 서버 응답에서 지속 추론 설정 또는 기한 항목을 관측했는지 여부. */
+        public boolean persistentReported() { return persistentReported; }
+        private void observeWorkEvent(JSONObject event) {
+            String type = event.optString("type");
+            JSONObject response = event.optJSONObject("response");
+            if (response != null && ("response.created".equals(type) || "response.in_progress".equals(type)
+                    || "response.completed".equals(type) || "response.incomplete".equals(type))) {
+                if (OpenAiProtocol.persistent(response)) persistentReported = true;
+                JSONArray returned = response.optJSONArray("output");
+                for (int i = 0; !persistentReported && returned != null && i < returned.length(); i++) {
+                    JSONObject item = returned.optJSONObject(i);
+                    if (item != null && "reasoning_deadline".equals(item.optString("type"))) persistentReported = true;
+                }
+            }
+            switch (type) {
+                case "response.output_text.delta", "response.refusal.delta", "response.reasoning_summary_text.delta",
+                        "response.function_call_arguments.delta", "response.code_interpreter_call_code.delta",
+                        "response.mcp_call_arguments.delta" -> {
+                    if (event.opt("delta") instanceof String delta && !delta.isEmpty()) workProgressVersion++;
+                }
+                case "response.output_text.done", "response.reasoning_summary_text.done" -> {
+                    if (event.opt("text") instanceof String value && !value.isEmpty()) workProgressVersion++;
+                }
+                case "response.output_item.added", "response.output_item.done" -> {
+                    JSONObject item = event.optJSONObject("item");
+                    if (item == null) return;
+                    switch (item.optString("type")) {
+                        case "reasoning_deadline" -> persistentReported = true;
+                        case "message", "reasoning", "function_call", "web_search_call", "code_interpreter_call",
+                                "image_generation_call", "mcp_call" -> workProgressVersion++;
+                        default -> { }
+                    }
+                }
+                case "response.completed", "response.incomplete", "response.web_search_call.completed",
+                        "response.code_interpreter_call.completed", "response.image_generation_call.completed",
+                        "response.mcp_call.completed" -> workProgressVersion++;
+                // ping, 빈 줄, 시계 조회 및 반복되는 연결 상태는 작업 진척으로 계산하지 않는다.
+                default -> { }
+            }
+        }
         /** The readable summary of the model's reasoning (reasoning.summary), per summary part; never part of text(). */
         private final Map<String, String> thoughtParts = new LinkedHashMap<>();
         private final StringBuilder thinking = new StringBuilder();
@@ -447,6 +491,7 @@ public final class OpenAiProtocol {
         public String event(JSONObject event) {
             if (completed || failure != null) return null;
             events++;
+            observeWorkEvent(event);
             switch (event.optString("type")) {
                 case "response.code_interpreter_call.in_progress", "response.code_interpreter_call.interpreting", "response.code_interpreter_call_code.delta" -> stage = "코드 실행 중";
                 case "response.web_search_call.in_progress", "response.web_search_call.searching" -> stage = "웹 검색 중";
