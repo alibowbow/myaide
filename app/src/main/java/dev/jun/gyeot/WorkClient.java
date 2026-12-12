@@ -205,8 +205,12 @@ final class WorkClient {
                     String detail = OpenAiAccount.Http.read(response.body, 64 * 1024);
                     JSONObject json; try { json = new JSONObject(detail); } catch (Exception e) { json = new JSONObject(); }
                     String message = OpenAiProtocol.failure(json, detail), lower = message.toLowerCase(Locale.ROOT);
-                    // 요약 옵션만 거절된 HTTP 요청은 같은 라운드에서 한 번만 요약 없이 보낸다.
-                    // 이미 실행한 도구나 이전 라운드는 되풀이하지 않는다.
+                    // 상세 요약의 값만 거절되면 같은 추론 설정에서 자동 요약으로 한 번만 전환한다.
+                    // 요약 자체가 거절되면 제외한다. 완료된 도구와 이전 라운드는 재실행하지 않는다.
+                    if (requestedSummary && summaryPreview.fallbackToAuto(response.status, json)) {
+                        onStage.accept("상세 요약을 지원하지 않아 자동 요약으로 전환하는 중");
+                        continue;
+                    }
                     if (requestedSummary && OpenAiProtocol.summaryRefused(response.status, json)) {
                         summaryPreview.disable();
                         onStage.accept("추론 요약을 지원하지 않아 일반 답변으로 진행하는 중");
@@ -453,13 +457,29 @@ final class WorkClient {
         static final int LIMIT = 12000;
         private final Consumer<String> display;
         private boolean enabled, started;
+        private boolean preferDetailed = true;
         private String visible = "", before = "";
         SummaryPreview(Consumer<String> display) { this.display = display; enabled = display != null; }
         boolean prepare(JSONObject request, String level) throws Exception {
             before = visible; started = false;
             JSONObject reasoning = request.optJSONObject("reasoning");
             if (!enabled || reasoning == null || level == null || level.isBlank() || "none".equals(level)) return false;
-            reasoning.put("summary", "auto");
+            reasoning.put("summary", preferDetailed ? "detailed" : "auto");
+            return true;
+        }
+        // 공개 요약의 상세도만 조정한다. 추론 강도, 지속 추론, 도구 설정은 바꾸지 않는다.
+        boolean fallbackToAuto(int status, JSONObject body) {
+            if (!enabled || !preferDetailed || !OpenAiProtocol.summaryRefused(status, body)) return false;
+            JSONObject error = body == null ? null : body.optJSONObject("error");
+            String code = error == null ? "" : error.optString("code");
+            String message = OpenAiProtocol.message(body, "").toLowerCase(Locale.ROOT);
+            if (message.contains("verif") || message.contains("permission") || message.contains("organization")) return false;
+            boolean rejectedValue = "unsupported_value".equals(code) || "invalid_value".equals(code)
+                    || message.contains("unsupported value") || message.contains("invalid value")
+                    || message.contains("supported values") || message.contains("not supported")
+                    || message.contains("does not support") || message.contains("must be one of");
+            if (!rejectedValue || (!message.contains("detailed") && !message.contains("auto"))) return false;
+            preferDetailed = false;
             return true;
         }
         @Override public void accept(OpenAiProtocol.Stream stream) {
