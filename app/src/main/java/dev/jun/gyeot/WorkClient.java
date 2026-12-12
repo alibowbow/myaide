@@ -120,6 +120,7 @@ final class WorkClient {
         StringBuilder shown = new StringBuilder();
         Consumer<String> onText = delta -> { if (delta != null) shown.append(delta); textOut.accept(delta); };
         int drops = 0;
+        SummaryPreview summaryPreview = new SummaryPreview(steering.reasoningSummary());
         // Tools this connection already said it does not support are not offered (a ChatGPT plan takes only web search and functions).
         boolean search = webSearch, refreshed = false, files = WorkBook.hasFiles(turns), images = draw && !account.usesPlan()
             && !(painter != null && painter.codex()) && !account.refused("image_generation");
@@ -155,6 +156,7 @@ final class WorkClient {
                     WorkSteering.append(turns, added); WorkSteering.append(input, OpenAiProtocol.conversation(added));
                     inspectMerge = github != null && github.inspectMerge(turns); progressOnly = 0; written.setLength(0); cuts.clear();
                     continuationRequests = 0; continuingPlan = false;
+                    summaryPreview.clear();
                     onStage.accept("추가 지시를 반영해 이어가는 중");
                 }
             }
@@ -182,6 +184,8 @@ final class WorkClient {
                 : OpenAiProtocol.workRequest(model, instructions, input, search && !inspectMerge, inspectMerge ? null : codeMode, images && !inspectMerge, functions.length() > 0 ? functions : null, level);
             if (!plans && required != null) request.put("tool_choice", WorkPlans.ANY_TOOL.equals(required) ? "required" : new JSONObject().put("type", "function").put("name", required));
             GptSpeed.apply(request, account.describe().optString("mode"), model, account.models(), speed);
+            // 일반 함수 호출과 JSON 명령 호환 모드 모두 공개 요약만 선택적으로 요청한다.
+            boolean requestedSummary = summaryPreview.prepare(request, level);
             budget.beforeRequest(request.toString().length(), onActivity);
             byte[] body = request.toString().getBytes(StandardCharsets.UTF_8);
             Map<String, String> headers = new LinkedHashMap<>();
@@ -201,6 +205,13 @@ final class WorkClient {
                     String detail = OpenAiAccount.Http.read(response.body, 64 * 1024);
                     JSONObject json; try { json = new JSONObject(detail); } catch (Exception e) { json = new JSONObject(); }
                     String message = OpenAiProtocol.failure(json, detail), lower = message.toLowerCase(Locale.ROOT);
+                    // 요약 옵션만 거절된 HTTP 요청은 같은 라운드에서 한 번만 요약 없이 보낸다.
+                    // 이미 실행한 도구나 이전 라운드는 되풀이하지 않는다.
+                    if (requestedSummary && OpenAiProtocol.summaryRefused(response.status, json)) {
+                        summaryPreview.disable();
+                        onStage.accept("추론 요약을 지원하지 않아 일반 답변으로 진행하는 중");
+                        continue;
+                    }
                     // Fast refused before any work: once more at standard speed, said in the note (the saved choice stays).
                     if (!"standard".equals(speed) && GptSpeed.rejected(response.status, json)) { speed = "standard"; notes.add(GptSpeed.STANDARD); continue; }
                     // The error may point at the tool it refuses ("param": "tools[2]"); that names it even when the wording does not.
@@ -246,7 +257,10 @@ final class WorkClient {
                     throw new IllegalStateException(OpenAiProtocol.explain(response.status, message));
                 }
                 // Commands and the first-read capability probe are not displayed as ordinary assistant prose.
-                stream = read(response, plans || inspectMerge || !mergeReceipt.isBlank() ? text -> {} : onText, staged, heard);
+                stream = read(response, plans || inspectMerge || !mergeReceipt.isBlank() ? text -> {} : onText, staged, heard,
+                    "ChatGPT", requestedSummary ? summaryPreview : null);
+                // 마지막 빈 줄 없이 끝난 이벤트에서 추가된 공개 요약도 전달한다.
+                if (requestedSummary) { onActivity.run(); summaryPreview.accept(stream); }
             } catch (java.util.concurrent.CancellationException stopped) { throw stopped; }
             catch (Exception failed) {
                 if (!mergeReceipt.isBlank()) {
@@ -261,6 +275,7 @@ final class WorkClient {
                 if (!dev.jun.gyeot.core.StreamDrop.again(failed, drops, hosted[0], stoppedNow))
                     throw new IllegalStateException(dev.jun.gyeot.core.StreamDrop.failed("ChatGPT", why, drops, hosted[0]), failed);
                 drops++;
+                if (requestedSummary) summaryPreview.rollback();
                 if (shown.length() > shownBefore) { shown.setLength(shownBefore); steering.interrupted(shown.toString()); }
                 String note = dev.jun.gyeot.core.StreamDrop.note("ChatGPT", why); if (!notes.contains(note)) notes.add(note);
                 onStage.accept(dev.jun.gyeot.core.StreamDrop.stage(drops));
@@ -429,6 +444,49 @@ final class WorkClient {
             onStage.accept("생각하는 중");
         }
     }
+    /**
+     * 작업창 화면 전용 공개 추론 요약. OpenAiProtocol이 검증한 summary_text만 받는다.
+     * 답변, 명령 JSON, 암호화된 추론 항목, 도구 인자와는 독립적으로 처리한다.
+     * 긴 작업에서는 최근 내용만 유지하고 끊긴 라운드의 임시 요약은 되돌린다.
+     */
+    static final class SummaryPreview implements Consumer<OpenAiProtocol.Stream> {
+        static final int LIMIT = 12000;
+        private final Consumer<String> display;
+        private boolean enabled, started;
+        private String visible = "", before = "";
+        SummaryPreview(Consumer<String> display) { this.display = display; enabled = display != null; }
+        boolean prepare(JSONObject request, String level) throws Exception {
+            before = visible; started = false;
+            JSONObject reasoning = request.optJSONObject("reasoning");
+            if (!enabled || reasoning == null || level == null || level.isBlank() || "none".equals(level)) return false;
+            reasoning.put("summary", "auto");
+            return true;
+        }
+        @Override public void accept(OpenAiProtocol.Stream stream) {
+            if (!enabled) return;
+            String delta = stream.takeThinking();
+            if (delta.isEmpty()) return;
+            String next = visible + (!started && !visible.isEmpty() ? "\n\n" : "") + delta;
+            started = true;
+            if (next.length() > LIMIT) {
+                int from = next.length() - LIMIT + 2;
+                if (Character.isLowSurrogate(next.charAt(from))) from++;
+                next = "…\n" + next.substring(from);
+            }
+            visible = next;
+            display.accept(visible);
+        }
+        void disable() { enabled = false; }
+        void rollback() {
+            if (!visible.equals(before)) { visible = before; if (display != null) display.accept(visible); }
+            started = false;
+        }
+        void clear() {
+            if (!visible.isEmpty() && display != null) display.accept("");
+            visible = before = ""; started = false;
+        }
+    }
+
     /** 실행 예고만 있는 답변을 좁게 식별한다. 짧은 정상 답변이나 설명을 길이만으로 재요청하지 않는다. */
     static boolean promisedAction(JSONArray turns, String reply) {
         if (turns == null || turns.length() == 0 || reply == null || reply.isBlank() || reply.length() > 600) return false;
