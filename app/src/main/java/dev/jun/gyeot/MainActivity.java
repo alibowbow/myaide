@@ -130,6 +130,7 @@ public final class MainActivity extends Activity {
     private String workId = "";
     private ComposerDictation composerDictation;
     private TextView workStageView, workTimelineView;
+    private TextView workSummaryHead, workSummaryBody;
     private LinearLayout workTeamView, workLeadView;
     private String teamDrawn = "", leadDrawn = "";
     /** 작업창's composer, docked over the page; it lives across redraws, so typed text survives a streaming answer. */
@@ -589,7 +590,8 @@ public final class MainActivity extends Activity {
         LinearLayout.LayoutParams headerParams = new LinearLayout.LayoutParams(-1, -2); headerParams.bottomMargin = ui.dp(20); body.addView(header, headerParams);
         paintTabs();
         if(navigation!=null)navigation.selected(tab==0?"voice":tab==3||tab==1?"work":tab==4?"gallery":"settings");
-        workStageView = null; workTimelineView = null; workLog = null; workTeamView = null; workLeadView = null; teamDrawn = ""; leadDrawn = "";
+        workStageView = null; workTimelineView = null; workSummaryHead = null; workSummaryBody = null;
+        workLog = null; workTeamView = null; workLeadView = null; teamDrawn = ""; leadDrawn = "";
         if (tab != 3 && composerInput != null && composerInput.hasFocus()) composerInput.clearFocus();
         boolean inThread = tab == 3 && !workId.isEmpty() && WorkBook.find(store.works(), workId) != null;
         // 갤러리: its name sits beside ☰ in the bar, not as a large title (준: "갤러리에는 햄버거 옆에 갤러리라고 적어줘").
@@ -2906,6 +2908,27 @@ public final class MainActivity extends Activity {
             stop.setCompoundDrawablesRelative(square, null, null, null); stop.setCompoundDrawablePadding(ui.dp(4)); stop.setContentDescription(STOP_WORK); stop.setTooltipText(STOP_WORK); stop.setFocusable(true);
             line.addView(stop, new LinearLayout.LayoutParams(-2, -2));
             live.addView(line);
+            // 모델이 실제로 제공한 공개 추론 요약만 표시한다. 실행 단계나 답변과는 별도 영역이다.
+            workSummaryHead = ui.text("", 13.5f, 500, MUTED);
+            workSummaryHead.setMinimumHeight(ui.dp(48));
+            workSummaryHead.setPadding(ui.dp(12), ui.dp(10), ui.dp(12), ui.dp(10));
+            workSummaryHead.setLineSpacing(ui.dp(3), 1);
+            workSummaryHead.setBackground(ui.shape(FILL, 14));
+            workSummaryHead.setFocusable(true);
+            workSummaryHead.setVisibility(View.GONE);
+            workSummaryBody = ui.text("", 13.5f, 400, TEXT);
+            workSummaryBody.setPadding(ui.dp(12), ui.dp(10), ui.dp(12), ui.dp(14));
+            workSummaryBody.setLineSpacing(ui.dp(5), 1);
+            workSummaryBody.setTextIsSelectable(true);
+            workSummaryBody.setVisibility(View.GONE);
+            workSummaryHead.setOnClickListener(v -> {
+                if (v != workSummaryHead || !id.equals(workId)) return;
+                v.setActivated(!v.isActivated());
+                refreshWorkSummary(store.workLive.get(id).summary);
+            });
+            live.addView(workSummaryHead, new LinearLayout.LayoutParams(-1, -2));
+            live.addView(workSummaryBody, new LinearLayout.LayoutParams(-1, -2));
+            refreshWorkSummary(roomLive.summary);
             workLog = ui.column();
             android.graphics.drawable.GradientDrawable logBg = ui.shape(CARD, 16);
             logBg.setStroke(ui.dp(1), Ui.SEPARATOR);
@@ -3876,8 +3899,40 @@ public final class MainActivity extends Activity {
         if (working && !stops && wait > 0 && composerInput.getText().toString().isBlank()) { composerSend.removeCallbacks(composerRecheck); composerSend.postDelayed(composerRecheck, wait + 20); }
     }
     private final Runnable composerRecheck = this::updateComposer;
+    /** 공개 요약이 도착하면 최근 내용을 자동으로 보여 주고, 누르면 전체 요약을 펼친다. */
+    private void refreshWorkSummary(String summary) {
+        if (workSummaryHead == null || workSummaryBody == null) return;
+        if (summary == null || summary.isBlank()) {
+            workSummaryHead.setVisibility(View.GONE);
+            workSummaryBody.setVisibility(View.GONE);
+            workSummaryHead.setActivated(false);
+            if (workSummaryHead.length() != 0) workSummaryHead.setText("");
+            if (workSummaryBody.length() != 0) workSummaryBody.setText("");
+            return;
+        }
+        boolean open = workSummaryHead.isActivated();
+        String label;
+        if (open) {
+            label = "추론 요약 · 접기";
+        } else {
+            String recent = summary.stripTrailing();
+            int start = Math.max(0, recent.length() - 90);
+            if (start > 0 && Character.isLowSurrogate(recent.charAt(start))) start++;
+            String preview = recent.substring(start).replaceAll("\\s+", " ").strip();
+            label = "추론 요약 · 펼치기\n" + (start > 0 ? "… " : "") + preview;
+        }
+        if (!TextUtils.equals(workSummaryHead.getText(), label)) {
+            workSummaryHead.setText(label);
+            ui.foldArrow(workSummaryHead, open);
+        }
+        workSummaryHead.setVisibility(View.VISIBLE);
+        workSummaryHead.setStateDescription(open ? "펼쳐짐" : "접힘");
+        if (open && !TextUtils.equals(workSummaryBody.getText(), summary)) workSummaryBody.setText(summary);
+        workSummaryBody.setVisibility(open ? View.VISIBLE : View.GONE);
+    }
     private void refreshWorkProgress() {
         if (workStageView == null || workId.isEmpty()) return;
+        refreshWorkSummary(store.workLive.get(workId).summary);
         dev.jun.gyeot.core.WorkRunState.Snapshot progress = store.workProgress.snapshot(workId, android.os.SystemClock.elapsedRealtime());
         if (progress == null) return;
         workStageView.setText(progress.summary);
@@ -3919,7 +3974,7 @@ public final class MainActivity extends Activity {
             }
             if (lines.length() > 0) lines.append("\n\n");
             int footStart = lines.length();
-            lines.append("실행 단계 요약만 표시해요 (비공개 추론 제외)");
+            lines.append("실행 단계 기록이에요. 모델이 제공하는 추론 요약은 별도로 표시해요.");
             lines.setSpan(new android.text.style.ForegroundColorSpan(MUTED),
                     footStart, lines.length(), android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
             lines.setSpan(new android.text.style.RelativeSizeSpan(0.86f),

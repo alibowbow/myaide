@@ -1782,6 +1782,20 @@ public final class AssistantService extends Service {
             if (!recovering && !destroying && workRuns.get(id) == control && !control.stopped) store.workInterrupts.put(id, interrupt);
         });
         dev.jun.gyeot.core.WorkSteering steering = new dev.jun.gyeot.core.WorkSteering() {
+            // 공개 요약은 화면에만 전달한다. 답변 초안, 복구 기록, 도구 입력에는 섞지 않는다.
+            private final Runnable refreshSummary = () -> {
+                if (!destroying && !control.stopped && workRuns.get(id) == control) store.changed();
+            };
+            @Override public java.util.function.Consumer<String> reasoningSummary() {
+                if (recovering) return null;
+                return summary -> {
+                    control.check(); recoveryConnection.run();
+                    if (destroying || control.stopped || workRuns.get(id) != control) return;
+                    if (!store.workLive.updateSummary(id, control, summary)) return;
+                    // 연속으로 들어오는 요약 조각은 모아서 갱신하되 마지막 조각도 놓치지 않는다.
+                    if (!main.hasCallbacks(refreshSummary)) main.postDelayed(refreshSummary, 150L);
+                };
+            }
             public dev.jun.gyeot.core.WorkInterrupt interrupt() {
                 return !recovering && WorkBook.CLAUDE.equals(engine) && engine.equals(servedEngine[0]) && model.equals(servedModel[0]) ? interrupt : null;
             }
@@ -2051,7 +2065,10 @@ public final class AssistantService extends Service {
                 dev.jun.gyeot.core.ModelRouting.Attempt<WorkClient.Result> answer = (profile, handoff) -> {
                     String actual = profile.optString("engine"), selected = profile.optString("model");
                     servedEngine[0] = actual; servedModel[0] = selected;
-                    if (handoff) { draft.setLength(0); shown[0] = 0; }
+                    if (handoff) {
+                        draft.setLength(0); shown[0] = 0;
+                        store.workLive.updateSummary(id, control, "");
+                    }
                     store.workLive.update(id, control, handoff ? "" : null, null, WorkBook.author(actual), selected);
                     main.post(() -> { if (workRuns.get(id) == control && !control.stopped) store.changed(); });
                     recoveryConnection.run();

@@ -17,7 +17,7 @@ import java.util.regex.Pattern;
  * irises, the accessories), MAKE draws a part the picture hides (the back hair whole, the bare head, the body without arms, the
  * eyes without irises), SHEET draws the expression pieces on one sheet each (the eyes open, shut and smiling; the mouth
  * closed and in each shape), which LiveParts cuts cell by cell, scales by the sheet's own open eye or closed mouth and sets on
- * the eyes and mouth it measured. (SHAPE, one expression piece per picture in its place, is no step any more since 0.4.906:
+ * the eyes and mouth it measured. (SHAPE, one expression piece per picture in its place, is no step any more since 0.4.912:
  * 19 pictures came down to 12.) Each step may be drawn again until it is good (tries); a step that never
  * is stops the avatar, and the making sheet says which part and offers to draw it again. Pure Java: tools/LiveAvatarRegression
  * checks the plan.
