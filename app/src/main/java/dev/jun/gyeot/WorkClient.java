@@ -197,7 +197,8 @@ final class WorkClient {
             long sentAt = System.nanoTime(); long[] heardAt = {0}; int shownBefore = shown.length(); boolean[] hosted = {false};
             Runnable heard = () -> { heardAt[0] = System.nanoTime(); onActivity.run(); };
             Consumer<String> staged = stage -> { if ("코드 실행 중".equals(stage) || "그림 그리는 중".equals(stage) || "GitHub 작업 중".equals(stage)) hosted[0] = true; onStage.accept(stage); };
-            try (OpenAiAccount.Http.Exchange response = opener.open("POST", OpenAiProtocol.RESPONSES, headers, body, OpenAiProtocol.readMs(request, 300_000), cancel)) {
+            try (PersistentProgress progress = persistentRound ? new PersistentProgress(steering) : null;
+                    OpenAiAccount.Http.Exchange response = opener.open("POST", OpenAiProtocol.RESPONSES, headers, body, OpenAiProtocol.readMs(request, 300_000), cancel)) {
                 Limits seen = Limits.headers(response.headers, System.currentTimeMillis()); if (!seen.empty()) limits = seen;
                 if (response.status == 401 && !refreshed && account.usesPlan()) { refreshed = true; account.expire(); continue; }
                 if (response.status >= 300) {
@@ -264,7 +265,7 @@ final class WorkClient {
                     throw new java.util.concurrent.CancellationException("작업을 멈췄어요.");
                 WorkInterrupt interrupt = canSteerResponse(request) ? steering.interrupt() : null;
                 stream = readSteerable(response, plans || inspectMerge || !mergeReceipt.isBlank() ? text -> {} : onText,
-                    staged, heard, interrupt, abort);
+                    staged, heard, interrupt, abort, progress);
             } catch (java.util.concurrent.CancellationException stopped) { throw stopped; }
             catch (Exception failed) {
                 if (!mergeReceipt.isBlank()) {
@@ -531,12 +532,13 @@ final class WorkClient {
     }
     /** null은 사용자가 현재 요청에 명시적으로 중간 지시를 보낸 경우뿐이다. 다음 연결의 취소 핸들을 다시 읽지 않는다. */
     private static OpenAiProtocol.Stream readSteerable(OpenAiAccount.Http.Exchange response, Consumer<String> onText,
-            Consumer<String> onStage, Runnable onActivity, WorkInterrupt interrupt, Runnable abort) throws Exception {
-        if (interrupt == null || abort == null) return read(response, onText, onStage, onActivity);
+            Consumer<String> onStage, Runnable onActivity, WorkInterrupt interrupt, Runnable abort,
+            Consumer<OpenAiProtocol.Stream> watch) throws Exception {
+        if (interrupt == null || abort == null) return read(response, onText, onStage, onActivity, "ChatGPT", watch);
         WorkInterrupt.Ticket ticket = interrupt.open(abort);
         OpenAiProtocol.Stream result;
         try {
-            result = read(response, onText, onStage, onActivity);
+            result = read(response, onText, onStage, onActivity, "ChatGPT", watch);
         } catch (Exception failure) {
             if (failure instanceof java.util.concurrent.CancellationException || ticket == null || !ticket.requested()
                     || !(failure instanceof java.io.IOException || dev.jun.gyeot.core.StreamDrop.dropped(failure))) throw failure;
@@ -547,8 +549,30 @@ final class WorkClient {
         // 마지막 이벤트와 지시가 경합해도 중단된 응답에서 도구를 실행하지 않는다.
         return ticket != null && ticket.requested() ? null : result;
     }
-    private static OpenAiProtocol.Stream read(OpenAiAccount.Http.Exchange response, Consumer<String> onText, Consumer<String> onStage, Runnable onActivity) throws Exception {
-        return read(response, onText, onStage, onActivity, "ChatGPT");
+    /** 요청 하나의 상태만 추적한다. 이전 요청의 서버 확인이나 진척을 다음 요청에 넘기지 않는다. */
+    static final class PersistentProgress implements Consumer<OpenAiProtocol.Stream>, AutoCloseable {
+        private final WorkSteering steering;
+        private long version;
+        private boolean reported, closed;
+        PersistentProgress(WorkSteering steering) {
+            this.steering = steering;
+            steering.beginPersistentResponse();
+        }
+        @Override public void accept(OpenAiProtocol.Stream stream) {
+            if (closed || stream == null) return;
+            long next = stream.workProgressVersion();
+            boolean advanced = next > version;
+            boolean confirmed = stream.persistentReported();
+            if (!advanced && (!confirmed || reported)) return;
+            version = Math.max(version, next);
+            reported |= confirmed;
+            steering.persistentSignal(advanced, reported);
+        }
+        @Override public void close() {
+            if (closed) return;
+            closed = true;
+            steering.endPersistentResponse();
+        }
     }
     static OpenAiProtocol.Stream read(OpenAiAccount.Http.Exchange response, Consumer<String> onText, Consumer<String> onStage, Runnable onActivity, String provider) throws Exception {
         return read(response, onText, onStage, onActivity, provider, null);
@@ -570,6 +594,8 @@ final class WorkClient {
         }
         // The last event may come without the blank line that ends it: it passes the guard like every line before it.
         String tail = stream.finish(); if (tail != null && !tail.isEmpty()) { onActivity.run(); onText.accept(tail); }
+        // 마지막 빈 줄 없이 끝난 이벤트도 실제 진척 및 서버 확인에 반영한다.
+        if (watch != null && stream.events() != seen) watch.accept(stream);
         if (stream.failure() != null) throw new IllegalStateException(stream.failure().replace("ChatGPT", provider).replace("GPT 도구", provider + " 도구"));
         if (!stream.completed()) throw new dev.jun.gyeot.core.StreamDrop.Ended(provider + " 응답이 끝나기 전에 연결이 끊겼어요. 다시 보내 주세요.");
         return stream;
