@@ -4536,42 +4536,67 @@ public final class MainActivity extends Activity {
     private void pageGrok() {
         grokBox = ui.column(); add(grokBox, 0); lastGrok = ""; refreshGrok();
         add(ui.footer("메인 대화·작업창의 Grok 4.7 대화와 + 메뉴·갤러리·음성의 영상 만들기에 써요. GPT로 만든 그림도 영상의 첫 장면이 될 수 있어요."), 0);
-        add(ui.footer("되는 기능과 한도는 연결한 Grok 계정에 따라 달라요. 로그인 정보는 이 기기에만 암호화해 둬요."), 16);
+        add(ui.footer("Grok 구독 계정을 두 개까지 등록할 수 있어요. 로그인 정보는 이 기기에 각각 암호화해 보관해요. 계정은 직접 선택할 때만 전환되며, 사용 한도에 도달해도 다른 계정을 자동으로 사용하지 않아요."), 16);
     }
     private void refreshGrok() {
         if (grokBox == null) return;
-        String fingerprint = store.grok.connected() + "\u0000" + store.grok.signingIn + "\u0000" + store.grok.notice + "\u0000" + store.grok.userCode;
+        String fingerprint = store.grok.activeSlot() + "|" + store.grok.connected(1) + "|" + store.grok.connected(2)
+            + "|" + store.grok.signingSlot + "|" + store.grok.signingIn + "\u0000" + store.grok.notice + "\u0000" + store.grok.userCode;
         if (fingerprint.equals(lastGrok)) return; lastGrok = fingerprint; grokBox.removeAllViews();
         boolean connected = store.grok.connected(), signingIn = store.grok.signingIn;
-        // A sign-in under way says so, also when it replaces a connected account; the connected rows come back once it ends.
-        grokBox.addView(ui.statusCard(R.drawable.ic_sparkle, Ui.GRAY, signingIn ? "로그인하는 중…" : connected ? "연결됨" : "연결 안 됨",
-            signingIn ? "아래 코드로 연결을 승인해 주세요" : connected ? "구독 계정 · Grok 4.7" : "Grok 구독 계정으로 로그인해요", null));
-        if ((signingIn || !connected) && !store.grok.notice.isBlank()) { TextView notice = ui.label(store.grok.notice, 13, TEXT); notice.setPadding(ui.dp(16), ui.dp(10), ui.dp(16), 0); grokBox.addView(notice); }
+        int selected = store.grok.activeSlot();
+        int count = (store.grok.connected(1) ? 1 : 0) + (store.grok.connected(2) ? 1 : 0);
+        grokBox.addView(ui.statusCard(R.drawable.ic_sparkle, Ui.GRAY,
+            signingIn ? "Grok 계정 " + store.grok.signingSlot + " 로그인 중…"
+                : connected ? "Grok 계정 " + selected + " 사용 중" : "사용할 Grok 계정을 선택해 주세요",
+            signingIn ? "브라우저에서 등록할 구독 계정을 확인하고 승인해 주세요."
+                : "구독 계정 " + count + "/2개 등록" + (connected ? " · 대화·영상에 적용" : count > 0 ? " · 아래에서 계정 선택" : " · 로그인 필요"), null));
+        if (!store.grok.notice.isBlank()) {
+            TextView notice = ui.label(store.grok.notice, 13, TEXT);
+            notice.setPadding(ui.dp(16), ui.dp(10), ui.dp(16), 0); grokBox.addView(notice);
+        }
         if (signingIn) {
             if (!store.grok.userCode.isBlank()) {
                 TextView code = ui.text(store.grok.userCode, 26, 700, ACCENT); code.setTextIsSelectable(true); code.setGravity(android.view.Gravity.CENTER); code.setPadding(0, ui.dp(18), 0, ui.dp(18)); grokBox.addView(code);
                 grokBox.addView(ui.actions(ui.chip("코드 복사", () -> copy(store.grok.userCode)), ui.chip("로그인 페이지 열기", store.grok::openVerification)));
             }
             grokBox.addView(ui.actions(ui.chip("로그인 취소", store.grok::cancelSignIn)));
-        } else if (!connected) {
-            LinearLayout.LayoutParams first = new LinearLayout.LayoutParams(-1, -2); first.topMargin = ui.dp(16);
-            grokBox.addView(ui.button("Grok 구독 계정으로 로그인", true, store.grok::signIn), first);
-            TextView how = ui.label("누르면 코드가 나와요. 브라우저에서 로그인하고 그 코드로 연결을 승인해 주세요.", 12, MUTED); how.setPadding(ui.dp(16), ui.dp(8), ui.dp(16), 0); grokBox.addView(how);
         } else {
+            grokSubscriptionRow(1);
+            grokSubscriptionRow(2);
+            TextView how = ui.label("두 번째 계정을 등록할 때는 브라우저에서 기존 계정이 아닌 다른 Grok 구독 계정으로 로그인해 주세요. 새 계정을 등록해도 현재 선택한 계정은 바뀌지 않아요.", 12, MUTED);
+            how.setPadding(ui.dp(16), ui.dp(10), ui.dp(16), 0); grokBox.addView(how);
+            if (!connected) return;
             grokBox.addView(ui.sectionHeader("바로 가기"));
             LinearLayout go = ui.group();
             ui.addRow(go, ui.listRow(0, 0, "Grok 4.7로 작업창 열기", null, ui.chevron(), () -> { chooseEngine(WorkBook.GROK); showTab(3); }), false);
             ui.addRow(go, ui.listRow(0, 0, "갤러리에서 영상 만들기", "그림을 영상의 첫 장면으로 써요", ui.chevron(), () -> showTab(4)), false);
             ui.addRow(go, ui.listRow(0, 0, "남은 한도 보기", "주간 사용량", ui.chevron(), () -> openSettings("usage")), false);
             grokBox.addView(go);
-            grokBox.addView(ui.sectionHeader("연결 관리"));
-            LinearLayout manage = ui.group();
-            ui.addRow(manage, ui.listRow(0, 0, "Grok 다시 로그인", "계정을 바꾸거나 다시 승인해요", null, store.grok::signIn), false);
-            grokBox.addView(manage);
-            LinearLayout off = ui.group();
-            ui.addRow(off, ui.dangerRow("연결 해제", "이 기기의 Grok 로그인을 지워요", () -> confirm("이 기기의 Grok 연결을 해제할까요?", "해제", store.grok::disconnect)), false);
-            LinearLayout.LayoutParams gap = new LinearLayout.LayoutParams(-1, -2); gap.topMargin = ui.dp(16); grokBox.addView(off, gap);
         }
+    }
+    /** 두 구독 로그인의 연결 상태를 따로 표시한다. 모든 동작은 누른 슬롯에만 적용한다. */
+    private void grokSubscriptionRow(int slot) {
+        boolean connected = store.grok.connected(slot);
+        boolean active = connected && store.grok.activeSlot() == slot;
+        String name = "Grok 계정 " + slot;
+        String state = active ? "✓ 사용 중" : connected ? "등록됨" : "미등록";
+        grokBox.addView(ui.sectionHeader(name + " · " + state));
+        LinearLayout group = ui.group();
+        if (!connected) {
+            ui.addRow(group, ui.listRow(0, 0, slot == 1 ? "Grok 구독 계정으로 로그인" : "두 번째 구독 계정 등록",
+                "브라우저에서 로그인하고 연결을 승인해요", ui.chevron(), () -> store.grok.signIn(slot)), false);
+        } else {
+            if (!active) {
+                ui.addRow(group, ui.listRow(0, 0, "이 계정 사용", "다음 요청부터 계정 " + slot + "을 사용해요",
+                    ui.chevron(), () -> store.grok.selectSlot(slot)), false);
+            }
+            ui.addRow(group, ui.listRow(0, 0, "다시 로그인", "이 계정의 로그인만 다시 등록해요", null,
+                () -> store.grok.signIn(slot)), !active);
+            ui.addRow(group, ui.dangerRow("계정 " + slot + " 연결 해제", "다른 구독 계정은 그대로 유지해요",
+                () -> confirm(name + "의 로그인만 이 기기에서 지울까요?", "해제", () -> store.grok.disconnect(slot))), true);
+        }
+        grokBox.addView(group);
     }
     /**
      * 설정's home: the search on top, a 「확인이 필요해요」 group only while something blocks the voice

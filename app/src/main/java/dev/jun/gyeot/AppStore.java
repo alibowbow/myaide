@@ -1213,7 +1213,7 @@ final class AppStore {
             : WorkBook.NIM.equals(engine) ? secrets.get(SecretStore.NIM)
             : WorkBook.ANTIGRAVITY.equals(engine) ? (antigravity.connected() ? "antigravity-cli-signed-in" : "")
             : WorkBook.GROQ.equals(engine) ? secrets.get(SecretStore.GROQ)
-            : WorkBook.GROK.equals(engine) ? secrets.get(SecretStore.GROK) : WorkBook.OPENAI.equals(engine) ? secrets.get(SecretStore.OPENAI_API) : secrets.get(SecretStore.OPENAI);
+            : WorkBook.GROK.equals(engine) ? secrets.get(grok.activeSecretKey()) : WorkBook.OPENAI.equals(engine) ? secrets.get(SecretStore.OPENAI_API) : secrets.get(SecretStore.OPENAI);
     }
     /**
      * The connection behind engine for the usage ledger: 16 hex characters of a SHA-256 over the account or key without its
@@ -1222,10 +1222,13 @@ final class AppStore {
      * is stored for its credential changes (SecretStore.stamp), so a redraw decrypts nothing.
      */
     String usageIdentity(String engine) {
+        // Grok 계정 전환 중 다른 구독의 사용량 식별자가 이전 계정의 캐시에 들어가지 않도록 한다.
+        String grokEpoch = WorkBook.GROK.equals(engine) ? grok.connectionEpoch() : null;
         String stamp = credentialStamp(engine); String[] known = usageIdentities.get(engine);
         if (known != null && known[0].equals(stamp)) return known[1];
         try {
             String credential = connectionCredential(engine), identity = "";
+            if (grokEpoch != null && !grokEpoch.equals(grok.connectionEpoch())) return "";
             if (credential != null && !credential.isBlank()) {
                 byte[] digest = java.security.MessageDigest.getInstance("SHA-256").digest(("gyeot-usage\n" + engine + "\n" + dev.jun.gyeot.core.ConnectionIdentity.stable(credential)).getBytes(StandardCharsets.UTF_8));
                 StringBuilder hex = new StringBuilder(); for (int i = 0; i < 8; i++) hex.append(String.format(java.util.Locale.ROOT, "%02x", digest[i] & 255));
@@ -1244,7 +1247,7 @@ final class AppStore {
             : WorkBook.NIM.equals(engine) ? secrets.stamp(SecretStore.NIM)
             : WorkBook.ANTIGRAVITY.equals(engine) ? "agy:" + antigravity.connected()
             : WorkBook.GROQ.equals(engine) ? secrets.stamp(SecretStore.GROQ)
-            : WorkBook.GROK.equals(engine) ? secrets.stamp(SecretStore.GROK) : WorkBook.OPENAI.equals(engine) ? secrets.stamp(SecretStore.OPENAI_API) : secrets.stamp(SecretStore.OPENAI);
+            : WorkBook.GROK.equals(engine) ? secrets.stamp(grok.activeSecretKey()) : WorkBook.OPENAI.equals(engine) ? secrets.stamp(SecretStore.OPENAI_API) : secrets.stamp(SecretStore.OPENAI);
     }
     /** How engine's requests are paid: a subscription sign-in (ChatGPT plan, Grok) or an API key. */
     String usageRoute(String engine) {
