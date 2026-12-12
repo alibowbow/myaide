@@ -84,6 +84,8 @@ final class RealtimeSession implements LiveVoiceSession {
     private volatile String lastError = "";
     /** The session.update, built once (the instructions and declarations are long). */
     private volatile String update;
+    /** The server refused the tuned turn-taking fields: the plain session is sent instead (once). */
+    private volatile boolean plainTurns;
     /** A sign-in's token the server just turned down, refreshed once; whether the token is a sign-in's. SETUP and socket threads. */
     private volatile String rejected; private volatile boolean signedIn; private volatile int attempts;
     private volatile VoiceStartupAudio startupAudio = new VoiceStartupAudio();
@@ -141,12 +143,12 @@ final class RealtimeSession implements LiveVoiceSession {
         VoiceCredentials.Credential credential; String setup;
         try {
             credential = VoiceCredentials.get(store, kind, rejected);
-            if (credential == null) { fail(VoiceCredentials.assistantMissing(kind), false); return; }
+            if (credential == null) { fail(VoiceCredentials.assistantMissing(store, kind), false); return; }
             setup = setupText();
         } catch (Exception error) { fail(kind.label + " 실시간 음성을 시작하지 못했어요: " + brief(error.getMessage(), error.getClass().getSimpleName()), false); return; }
         signedIn = credential.signIn();
         String token = credential.token();
-        WebSocketClient client = new WebSocketClient(URI.create(kind.url()), new Draft_6455(), Map.of("Authorization", "Bearer " + token), (int) CONNECT_TIMEOUT_MS) {
+        WebSocketClient client = new WebSocketClient(URI.create(store.realtimeUrl(kind)), new Draft_6455(), Map.of("Authorization", "Bearer " + token), (int) CONNECT_TIMEOUT_MS) {
             @Override public void onOpen(ServerHandshake handshake) { opened(this, setup); }
             @Override public void onMessage(String text) { receive(this, text); }
             @Override public void onMessage(ByteBuffer bytes) {}
@@ -165,7 +167,7 @@ final class RealtimeSession implements LiveVoiceSession {
         if (built != null) return built;
         JSONArray tools = RealtimeVoice.tools(GeminiProtocol.functionDeclarations(GeminiProtocol.ASSISTANT, options));
         built = hands ? RealtimeVoice.handsSession(GeminiProtocol.instructions(GeminiProtocol.ASSISTANT, options), tools).toString()
-            : RealtimeVoice.session(kind, GeminiProtocol.instructions(GeminiProtocol.ASSISTANT, options) + engineNote(kind), voice, tools).toString();
+            : RealtimeVoice.session(kind, GeminiProtocol.instructions(GeminiProtocol.ASSISTANT, options) + engineNote(kind), voice, tools, !plainTurns).toString();
         update = built;
         return built;
     }
@@ -199,8 +201,8 @@ final class RealtimeSession implements LiveVoiceSession {
     /** What the voice assistant says when the server turned the connection down. */
     static String refusal(RealtimeVoice.Kind kind, int status, boolean signedIn) {
         if (status == 401 || status == 403) {
-            if (kind == RealtimeVoice.Kind.GROK && signedIn) return "Grok 구독 로그인으로는 실시간 음성이 허용되지 않았어요. 설정 → 목소리와 대화에서 xAI API 키를 넣으면 쓸 수 있어요.";
-            if (signedIn) return "Codex 로그인으로 GPT 실시간 음성에 연결하지 못했어요. 설정 → 목소리와 대화에서 다시 로그인하거나 OpenAI API 키를 넣어 주세요.";
+            if (kind == RealtimeVoice.Kind.GROK && signedIn) return "Grok 구독 로그인으로는 실시간 음성이 허용되지 않았어요. 설정 → 음성 대화 · 조작에서 xAI API 키를 넣으면 쓸 수 있어요.";
+            if (signedIn) return "Codex 로그인으로 GPT 실시간 음성에 연결하지 못했어요. 설정 → 음성 대화 · 조작에서 다시 로그인하거나 OpenAI API 키를 넣어 주세요.";
             return kind.label + " API 키가 실시간 음성을 허용하지 않았어요. 키와 결제 상태를 확인해 주세요.";
         }
         if (status == 429) return kind.label + " 실시간 음성 사용 한도에 닿았어요. 잠시 뒤에 다시 해 주세요.";
@@ -600,6 +602,11 @@ final class RealtimeSession implements LiveVoiceSession {
         synchronized (this) { requestedAt = 0; }
         if (RealtimeVoice.harmless(e)) return;
         String detail = brief((e.status() + " " + e.text()).strip(), "error");
+        // A server that does not take the tuned turn-taking: the plain session once, before giving up.
+        if (!ready && !plainTurns && !hands && detail.toLowerCase(java.util.Locale.ROOT).matches("(?s).*(turn_detection|silence_duration|prefix_padding|threshold|eagerness|transcri|noise|unknown|unrecognized|invalid).*")) {
+            plainTurns = true; update = null; store.phoneLog("  · " + kind.label + " 실시간 음성: 세밀한 말 끊김 설정을 받지 않아 기본 설정으로 다시 보내요");
+            WebSocketClient now = socket; if (now != null) try { now.send(setupText()); return; } catch (Exception lost) { /* falls through */ }
+        }
         if (!ready) { fail(kind.label + " 실시간 음성을 시작하지 못했어요: " + detail, false); return; }
         if (quota(detail)) { fail(refusal(kind, 429, signedIn), false); return; }
         store.phoneLog("  · " + kind.label + " 실시간 음성 오류 · " + detail);

@@ -16,6 +16,7 @@ import android.view.View;
 import android.view.ViewGroup;
 import android.app.Dialog;
 import android.view.Window;
+import android.view.WindowManager;
 import android.view.WindowInsets;
 import android.widget.Button;
 import android.widget.EditText;
@@ -172,13 +173,20 @@ final class Ui {
 
     /** A full-width action: filled with the accent when primary, a soft accent wash otherwise (Toss-style rounded rectangle). */
     Button button(String value, boolean primary, Runnable action) {
-        Button button = new Button(context); button.setText(value); button.setAllCaps(false); button.setTextSize(BODY); button.setTypeface(weight(680));
-        button.setTextColor(primary ? ON_ACCENT : ACCENT); button.setBackground(shape(primary ? ACCENT : ACCENT_SOFT, R_BUTTON));
-        button.setStateListAnimator(null); button.setElevation(0); button.setMinHeight(dp(54)); button.setMinimumHeight(dp(54)); button.setPadding(dp(16), dp(12), dp(16), dp(12));
+        // Compact: 44dp tall in the callout size, so a sheet's button and a page's actions do not shout.
+        Button button = new Button(context); button.setText(value); button.setAllCaps(false); button.setTextSize(CALLOUT); button.setTypeface(weight(650));
+        button.setTextColor(primary ? ON_ACCENT : ACCENT); button.setBackground(shape(primary ? ACCENT : ACCENT_SOFT, R_CONTROL));
+        button.setStateListAnimator(null); button.setElevation(0); button.setMinHeight(dp(44)); button.setMinimumHeight(dp(44)); button.setPadding(dp(16), dp(8), dp(16), dp(8));
         button.setOnClickListener(v -> action.run()); pressable(button, false); return button;
     }
     /** A capsule drawn 40dp tall inside a 48dp touch target, so rows of them stay light without shrinking the target. */
-    android.graphics.drawable.Drawable capsule(int color) { return new android.graphics.drawable.InsetDrawable(shape(color, PILL), 0, dp(4), 0, dp(4)); }
+    android.graphics.drawable.Drawable capsule(int color) {
+        // No padding of its own: a background swapped on a tap (a pill chosen) must not reset the view's padding, which
+        // squeezed the words against the capsule's ends.
+        return new android.graphics.drawable.InsetDrawable(shape(color, PILL), 0, dp(4), 0, dp(4)) {
+            @Override public boolean getPadding(android.graphics.Rect padding) { padding.set(0, 0, 0, 0); return false; }
+        };
+    }
     /** A compact capsule for secondary actions on cards. */
     /**
      * A capsule at most `tallest` high, centred in its view whatever the view's height (a 48dp touch target or a 36dp row),
@@ -287,6 +295,11 @@ final class Ui {
         return flow;
     }
     /** iOS segmented control: equal segments on a gray track, the chosen one raised. */
+    /**
+     * The full-width, 48dp switch. The user asked again and again for compact controls: a screen's tabs and a setting's few
+     * choices use switcher() (as wide as its words, 34dp), at the end of a line that is already there. This one only where a
+     * sheet's whole body is that one choice.
+     */
     LinearLayout segmented(String[] labels, int selected, IntConsumer action) { return segmented(labels, selected, action, false); }
     /**
      * A small switch between two or three views of the same thing (a page's 미리보기 and 소스): as wide as its words, to sit at
@@ -313,7 +326,8 @@ final class Ui {
         selectSegment(track, labels, selected);
         return track;
     }
-    private void selectSegment(LinearLayout track, String[] labels, int selected) {
+    /** Shows selected as the chosen segment of a switcher made here, without running its action (the screen changed it itself). */
+    void selectSegment(LinearLayout track, String[] labels, int selected) {
         for (int i = 0; i < track.getChildCount(); i++) {
             TextView segment = (TextView) track.getChildAt(i); boolean on = i == selected;
             segment.setSelected(on); segment.setTextColor(on ? TEXT : MUTED); segment.setTypeface(weight(on ? 650 : 500));
@@ -334,14 +348,15 @@ final class Ui {
             TextView pill = text(labels[i], small ? FOOTNOTE : SUBHEAD, i == selected ? 680 : 560, i == selected ? BG : TEXT); pill.setGravity(Gravity.CENTER);
             pill.setBackground(capsule(i == selected ? TEXT : FILL));
             if (small) { pill.setPadding(dp(14), dp(6), dp(14), dp(6)); pill.setMinimumHeight(dp(34)); }
-            else { pill.setPadding(dp(17), dp(10), dp(17), dp(10)); pill.setMinimumHeight(dp(48)); }
+            else { pill.setPadding(dp(14), dp(7), dp(14), dp(7)); pill.setMinimumHeight(dp(42)); }
             pill.setSelected(i == selected); pill.setFocusable(true); pill.setAccessibilityDelegate(new View.AccessibilityDelegate() { @Override public void onInitializeAccessibilityNodeInfo(View host, android.view.accessibility.AccessibilityNodeInfo info) { super.onInitializeAccessibilityNodeInfo(host, info); info.setClassName("android.widget.RadioButton"); info.setCheckable(true); info.setChecked(host.isSelected()); } });
             pill.setContentDescription(labels[i] + (i == selected ? ", 선택됨" : ""));
             pill.setOnClickListener(v -> {
                 if (!v.isSelected()) tick(v);
                 for (int j = 0; j < row.getChildCount(); j++) {
                     TextView option = (TextView) row.getChildAt(j); boolean on = j == index;
-                    option.setSelected(on); option.setTextColor(on ? BG : TEXT); option.setBackground(capsule(on ? TEXT : FILL)); option.setTypeface(weight(on ? 680 : 560));
+                    int l = option.getPaddingLeft(), t = option.getPaddingTop(), r = option.getPaddingRight(), b = option.getPaddingBottom();
+                    option.setSelected(on); option.setTextColor(on ? BG : TEXT); option.setBackground(capsule(on ? TEXT : FILL)); option.setPadding(l, t, r, b); option.setTypeface(weight(on ? 680 : 560));
                     option.setContentDescription(labels[j] + (on ? ", 선택됨" : ""));
                 }
                 action.accept(index);
@@ -369,11 +384,16 @@ final class Ui {
         if (profile.efforts.isEmpty()) list.addView(footer("이 모델 연결은 생각 깊이 조절을 제공하지 않아 모델 기본값으로 실행해요."));
         return list;
     }
-    /** A filled, borderless text field. */
+    /**
+     * A filled, borderless text field for what the user asks an AI: no length filter, so a long paste goes whole (a filter
+     * cut it without a word). The request fits it to the model where it must.
+     */
+    EditText input(String hint, int minLines) { return input(hint, minLines, 0); }
+    /** A filled, borderless text field; maxLength 0 or less sets no length filter. */
     EditText input(String hint, int minLines, int maxLength) {
         EditText input = new EditText(context); input.setTextColor(TEXT); input.setHintTextColor(MUTED); input.setTextSize(BODY); input.setHint(hint);
         input.setBackground(field()); input.setPadding(dp(16), dp(13), dp(16), dp(13)); input.setTypeface(weight(420));
-        input.setFilters(new InputFilter[]{new InputFilter.LengthFilter(maxLength)});
+        if (maxLength > 0) input.setFilters(new InputFilter[]{new InputFilter.LengthFilter(maxLength)});
         if (minLines > 1) { input.setMinLines(minLines); input.setGravity(Gravity.TOP); input.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_MULTI_LINE | InputType.TYPE_TEXT_FLAG_CAP_SENTENCES); }
         else input.setSingleLine(true);
         return input;
@@ -447,14 +467,14 @@ final class Ui {
         LinearLayout list = group();
         for (int i = 0; i < labels.length; i++) {
             int index = i; boolean on = i == selected; String[] parts = labels[i].split(" · ", 2);
-            LinearLayout option = row(); option.setMinimumHeight(dp(56)); option.setPadding(dp(16), dp(11), dp(14), dp(11));
+            LinearLayout option = row(); option.setMinimumHeight(dp(46)); option.setPadding(dp(16), dp(8), dp(14), dp(8));
             LinearLayout words = column();
-            words.addView(text(parts[0], BODY, on ? 680 : 500, on ? ACCENT : TEXT));
+            words.addView(text(parts[0], CALLOUT, on ? 650 : 480, on ? ACCENT : TEXT));
             if (parts.length > 1) { TextView note = text(parts[1], FOOTNOTE, 450, MUTED); note.setPadding(0, dp(2), 0, 0); words.addView(note); }
             option.addView(words, new LinearLayout.LayoutParams(0, -2, 1));
             ImageView check = new ImageView(context); check.setImageResource(R.drawable.ic_check); check.setImageTintList(ColorStateList.valueOf(ACCENT));
             check.setVisibility(on ? View.VISIBLE : View.INVISIBLE); check.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
-            LinearLayout.LayoutParams checkParams = new LinearLayout.LayoutParams(dp(22), dp(22)); checkParams.leftMargin = dp(10); option.addView(check, checkParams);
+            LinearLayout.LayoutParams checkParams = new LinearLayout.LayoutParams(dp(18), dp(18)); checkParams.leftMargin = dp(10); option.addView(check, checkParams);
             option.setContentDescription(labels[i] + (on ? ", 선택됨" : ""));
             option.setOnClickListener(o -> {
                 dialog.dismiss();
@@ -475,17 +495,31 @@ final class Ui {
         LinearLayout[] row = {null};
         row[0] = listRow(0, 0, title, labels.length == 0 ? "" : labels[chosen[0]], chevron(), () -> {
             if (labels.length == 0) return;
-            choices(sheetTitle, sheetSubtitle, labels, chosen[0], index -> {
+            IntConsumer picked = index -> {
                 chosen[0] = index;
                 RowParts parts = ((ListRow) row[0]).parts; if (parts.subtitle() != null) parts.subtitle().setText(labels[index]);
                 row[0].setContentDescription(title + ", " + labels[index] + ", 눌러서 바꾸기");
                 action.accept(index);
-            }).show();
+            };
+            // A few short options (no notes): a small menu at the row; longer lists or ones with notes a card at the row (popup),
+            // without 완료 as Menu.choices: a tap picks and closes, ✕ or a tap outside closes.
+            boolean plain = labels.length <= 8; for (String label : labels) if (label.contains(" · ") || label.length() > 24) plain = false;
+            // A row inside a sheet (마이튜브's 새 피드 → 기간) opens the app's one menu card at it (Menu on BrowserPopup, placed on
+            // the screen from the sheet's own window), not miniMenu: its PopupWindow counts from the sheet's window, a place
+            // never checked on the phone.
+            if (plain && inOwnWindow(row[0])) menu(title).choices(labels, chosen[0], index -> { if (index != chosen[0]) picked.accept(index); }).show(row[0]);
+            else if (plain) miniMenu(row[0], labels, chosen[0], index -> { if (index != chosen[0]) picked.accept(index); });
+            else { Sheet card = choices(sheetTitle, sheetSubtitle, labels, chosen[0], picked); card.primary.setVisibility(View.GONE); popup(card, row[0]); }
         });
         RowParts parts = ((ListRow) row[0]).parts;
         if (parts.subtitle() != null) { parts.subtitle().setSingleLine(false); parts.subtitle().setMaxLines(2); }
         row[0].setContentDescription(title + ", " + (labels.length == 0 ? "" : labels[chosen[0]]) + ", 눌러서 바꾸기");
         return row[0];
+    }
+    /** In a window of its own over the screen (a sheet, a card), not the activity's own window. */
+    static boolean inOwnWindow(View view) {
+        ViewGroup.LayoutParams p = view.getRootView().getLayoutParams();
+        return p instanceof WindowManager.LayoutParams w && w.type != WindowManager.LayoutParams.TYPE_BASE_APPLICATION;
     }
     /**
      * The only place a key, token or address is typed (settings): a sheet with one masked field kept out of autofill and
@@ -502,6 +536,11 @@ final class Ui {
         LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(-1, -2); p.bottomMargin = dp(10); sheet.body.addView(field, p);
         sheet.primary.setText(action);
         sheet.primary.setOnClickListener(v -> save.accept(sheet, field));
+        // Phone control never types or presses in a key's sheet while it is shown (SelfGuard).
+        field.addOnAttachStateChangeListener(new View.OnAttachStateChangeListener() {
+            @Override public void onViewAttachedToWindow(View v) { SelfGuard.hold(sheet); }
+            @Override public void onViewDetachedFromWindow(View v) { SelfGuard.release(sheet); }
+        });
         return sheet;
     }
     /** A choice as one row of a group: its name, the current value quiet at the end and a chevron; a tap opens the choices. */
@@ -573,23 +612,26 @@ final class Ui {
     }
 
     /** Image controls edit the next chat message's mode; the chat composer is the only prompt editor. */
-    Sheet imageOptions(String aspect, boolean edit, java.util.function.BiConsumer<String, Boolean> apply) {
-        Sheet sheet = selectionSheet("이미지 옵션", "그릴 내용은 대화 입력창에 적어 주세요");
-        TextView heading = text("화면 비율", 14, 650, TEXT); heading.setPadding(dp(2), dp(4), 0, dp(12)); sheet.body.addView(heading);
-        RatioPicker ratios = new RatioPicker(context, this, aspect); sheet.body.addView(ratios);
+    interface ImageChoice { void apply(String aspect, boolean edit, boolean antigravity); }
+    Sheet imageOptions(String aspect, boolean edit, boolean antigravity, ImageChoice apply) {
+        Sheet sheet = selectionSheet("이미지 옵션", "Antigravity는 계정에 제공되는 Nano Banana 모델을 사용해요");
+        boolean[] useAgy = {antigravity};
+        sheet.body.addView(switcher(new String[]{"GPT 이미지", "Antigravity"}, antigravity ? 1 : 0, i -> useAgy[0] = i == 1));
+        RatioPicker ratios = new RatioPicker(context, this, aspect, null); sheet.body.addView(ratios);
         boolean[] editing = {edit};
         View editingSwitch = toggle("기존 이미지로 편집하기", edit, value -> editing[0] = value); editingSwitch.setPadding(dp(2), dp(18), dp(2), dp(8)); sheet.body.addView(editingSwitch);
         TextView note = label("옵션을 적용한 뒤 대화창에서 내용을 적고 보내세요.", 12, MUTED); note.setPadding(dp(2), dp(8), dp(2), 0); sheet.body.addView(note);
         sheet.primary.setText("대화창에 적용");
-        sheet.primary.setOnClickListener(v -> { String selected = ratios.aspect(); sheet.dismiss(); apply.accept(selected, editing[0]); });
+        sheet.primary.setOnClickListener(v -> { String selected = ratios.aspect(); sheet.dismiss(); apply.apply(selected, editing[0], useAgy[0]); });
         return sheet;
     }
 
     /**
      * A conversation's bar, one thin row that MainNavigation shows in its title's place: back to the list, the title (a tap
-     * opens the menu), then the menu and a new conversation as bare icons. Ink and gray only; no shadow, no discs.
+     * opens the menu), then the menu and a new conversation as bare icons. Ink and gray only; no shadow, no discs. menu gets
+     * the ⋯ button, so the menu drops from it (Menu.show) whether the ⋯ or the title was tapped.
      */
-    LinearLayout conversationBar(String title, Runnable list, Runnable menu, Runnable fresh) {
+    LinearLayout conversationBar(String title, Runnable list, Consumer<View> menu, Runnable fresh) {
         LinearLayout bar = row(); bar.setMinimumHeight(dp(48));
         // The way back keeps its name where there is room for it; a phone shows the chevron alone.
         LinearLayout back = row(); back.setMinimumHeight(dp(48)); back.setMinimumWidth(dp(48)); back.setGravity(Gravity.CENTER);
@@ -600,8 +642,10 @@ final class Ui {
         }
         back.setContentDescription("대화 목록(으)로 돌아가기"); back.setTooltipText("대화 목록"); back.setFocusable(true); back.setOnClickListener(v -> list.run()); pressable(back, true); bar.addView(back);
         TextView name = text(title, CALLOUT, 650, TEXT); name.setSingleLine(true); name.setEllipsize(TextUtils.TruncateAt.END); name.setGravity(Gravity.CENTER_VERTICAL); name.setPadding(dp(4), 0, dp(4), 0);
-        name.setContentDescription(title + ", 대화 메뉴"); name.setOnClickListener(v -> menu.run()); pressable(name, true); bar.addView(name, new LinearLayout.LayoutParams(0, dp(48), 1));
-        bar.addView(bareIcon(R.drawable.ic_more, TEXT, "대화 메뉴", menu), new LinearLayout.LayoutParams(dp(48), dp(48)));
+        ImageView[] more = {null};
+        more[0] = bareIcon(R.drawable.ic_more, TEXT, "대화 메뉴", () -> menu.accept(more[0]));
+        name.setContentDescription(title + ", 대화 메뉴"); name.setOnClickListener(v -> menu.accept(more[0])); pressable(name, true); bar.addView(name, new LinearLayout.LayoutParams(0, dp(48), 1));
+        bar.addView(more[0], new LinearLayout.LayoutParams(dp(48), dp(48)));
         bar.addView(bareIcon(R.drawable.ic_add, TEXT, "새 대화", fresh), new LinearLayout.LayoutParams(dp(48), dp(48)));
         return bar;
     }
@@ -616,6 +660,12 @@ final class Ui {
         final ImageView closeButton;
         final View dragHandle;
         int viewportHeightLimit;
+        /** Its widest (dp) and the room it leaves at the sides (dp), and the share of the screen's height it may take: a sheet to read on a wide window (the agent's result) is set wider. */
+        int widest = 480, sides = 24; float tallest = 0.86f;
+        /** A menu (Menu, popup): show() puts it at anchor as BrowserPopup's small card (at the bottom with none), its title on one line. */
+        boolean menu;
+        View anchor;
+        private boolean placing;
         /** Opt-in only: browser model controls can scroll with their catalog under the fixed apply button. */
         void scrollControlsWithBody() {
             if (controls.getParent() != panel || body.getParent() != scroll) return;
@@ -628,7 +678,7 @@ final class Ui {
             LinearLayout frame = new LinearLayout(context) {
                 @Override protected void onMeasure(int width, int height) {
                     int available = View.MeasureSpec.getSize(height);
-                    int cap = viewportHeightLimit > 0 ? viewportHeightLimit : Math.round(context.getResources().getDisplayMetrics().heightPixels * 0.86f);
+                    int cap = viewportHeightLimit > 0 ? viewportHeightLimit : Math.round(context.getResources().getDisplayMetrics().heightPixels * tallest);
                     if (available > 0) cap = Math.min(cap, Math.max(0, available - (viewportHeightLimit > 0 ? 0 : dp(16))));
                     super.onMeasure(width, View.MeasureSpec.makeMeasureSpec(cap, View.MeasureSpec.AT_MOST));
                 }
@@ -638,13 +688,14 @@ final class Ui {
             frame.setFocusableInTouchMode(true);
             dragHandle = new View(context); dragHandle.setBackground(shape(MUTED, PILL)); dragHandle.setAlpha(0.28f);
             LinearLayout.LayoutParams hp = new LinearLayout.LayoutParams(dp(36), dp(5)); hp.gravity = Gravity.CENTER_HORIZONTAL; hp.topMargin = dp(8); frame.addView(dragHandle, hp);
-            header = row(); header.setPadding(dp(20), dp(10), dp(12), dp(12));
-            LinearLayout words = column(); heading = text(title, TITLE2, 740, TEXT); heading.setLetterSpacing(-0.025f); heading.setAccessibilityHeading(true); words.addView(heading);
+            header = row(); header.setGravity(Gravity.CENTER_VERTICAL); header.setPadding(dp(20), dp(4), dp(8), dp(8));
+            LinearLayout words = column(); heading = text(title, HEADLINE + 1, 700, TEXT); heading.setLetterSpacing(-0.025f); heading.setAccessibilityHeading(true); words.addView(heading);
             subheading = subtitle != null && !subtitle.isBlank() ? text(subtitle, FOOTNOTE, 450, MUTED) : null;
-            if (subheading != null) { subheading.setPadding(0, dp(5), 0, 0); words.addView(subheading); }
+            if (subheading != null) { subheading.setPadding(0, dp(2), 0, 0); words.addView(subheading); }
             header.addView(words, new LinearLayout.LayoutParams(0, -2, 1));
             closeButton = iconButton(R.drawable.ic_close, CARD, MUTED, "닫기", this::dismiss);
-            header.addView(closeButton, new LinearLayout.LayoutParams(dp(48), dp(48))); frame.addView(header);
+            closeButton.setPadding(dp(9), dp(9), dp(9), dp(9));
+            header.addView(closeButton, new LinearLayout.LayoutParams(dp(38), dp(38))); frame.addView(header);
             float[] down = {0, 0};
             header.setOnTouchListener((v, e) -> {
                 if (e.getActionMasked() == MotionEvent.ACTION_DOWN) { down[0] = e.getRawX(); down[1] = e.getRawY(); return true; }
@@ -655,7 +706,7 @@ final class Ui {
             body.setPadding(dp(16), dp(2), dp(16), dp(16));
             scroll.setFillViewport(false); scroll.setClipToPadding(false); scroll.setVerticalScrollBarEnabled(false); scroll.addView(body);
             frame.addView(scroll, new LinearLayout.LayoutParams(-1, 0, 1));
-            footer.setPadding(dp(16), dp(10), dp(16), dp(14)); footer.setBackgroundColor(Color.TRANSPARENT);
+            footer.setPadding(dp(16), dp(6), dp(16), dp(12)); footer.setBackgroundColor(Color.TRANSPARENT);
             primary = button("완료", true, this::dismiss); footer.addView(primary, new LinearLayout.LayoutParams(-1, -2)); frame.addView(footer);
             setContentView(frame);
             Window window = getWindow();
@@ -667,11 +718,18 @@ final class Ui {
             }
         }
         @Override public void show() {
+            if (menu && !placing) {
+                placing = true;
+                try { BrowserPopup.show(Ui.this, this, anchor != null && anchor.isAttachedToWindow() ? anchor : null, primary.getVisibility() == View.VISIBLE); }
+                finally { placing = false; }
+                return;
+            }
             super.show(); Window window = getWindow(); if (window == null) return;
             android.view.WindowMetrics metrics = window.getWindowManager().getCurrentWindowMetrics();
             android.graphics.Insets bars = metrics.getWindowInsets().getInsetsIgnoringVisibility(WindowInsets.Type.systemBars() | WindowInsets.Type.displayCutout());
             int width = metrics.getBounds().width() - bars.left - bars.right;
-            window.setLayout(Math.min(dp(600), Math.max(1, width - dp(24))), -2);
+            // At most 480dp wide (widest): on an unfolded Fold or a tablet it stays a sheet, not a wall.
+            window.setLayout(Math.min(dp(widest), Math.max(1, width - dp(sides))), -2);
             android.view.WindowManager.LayoutParams params = window.getAttributes(); params.gravity = Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL; params.y = bars.bottom + dp(8); window.setAttributes(params);
             // The sheet rises into place and settles on an ease-out-expo curve, instead of popping in.
             if (panel != null && android.animation.ValueAnimator.areAnimatorsEnabled()) {
@@ -775,17 +833,177 @@ final class Ui {
         }
         card.measure(View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED), View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED));
         android.util.DisplayMetrics screen = context.getResources().getDisplayMetrics();
-        int width = Math.max(dp(104), Math.max(anchor.getWidth(), card.getMeasuredWidth())), height = Math.min(card.getMeasuredHeight(), screen.heightPixels - dp(96));
+        // As wide as its words (a small button's width at least); a wide anchor (a settings row) gets it at its right end.
+        boolean wide = anchor.getWidth() > dp(240);
+        int width = Math.max(dp(120), wide ? card.getMeasuredWidth() : Math.max(anchor.getWidth(), card.getMeasuredWidth()));
+        // Inside the part of the window that shows (not the screen's size: a window on a fold or beside another app is smaller,
+        // and the keyboard or the system bars take some), on the side of the button with more room, scrolling when the list is
+        // taller than that room (준: "좌하단 메뉴가 잘려서 안 보여").
+        int[] at = new int[2]; anchor.getLocationInWindow(at); int[] onScreen = new int[2]; anchor.getLocationOnScreen(onScreen);
+        android.graphics.Rect shown = new android.graphics.Rect(); anchor.getWindowVisibleDisplayFrame(shown);
+        int top = shown.top - (onScreen[1] - at[1]) + dp(12), bottom = shown.bottom - (onScreen[1] - at[1]) - dp(12);
+        int left = shown.left - (onScreen[0] - at[0]) + dp(8), right = shown.right - (onScreen[0] - at[0]) - dp(8);
+        if (bottom - top < dp(120)) { top = dp(12); bottom = screen.heightPixels - dp(12); left = dp(8); right = screen.widthPixels - dp(8); }
+        int roomBelow = bottom - (at[1] + anchor.getHeight() + dp(6)), roomAbove = at[1] - dp(6) - top;
+        boolean below = roomBelow >= card.getMeasuredHeight() || roomBelow >= roomAbove;
+        int height = Math.max(dp(48), Math.min(card.getMeasuredHeight(), below ? roomBelow : roomAbove));
         window[0] = new android.widget.PopupWindow(scroll, width, height, true);
         window[0].setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(0)); window[0].setOutsideTouchable(true); window[0].setElevation(dp(12));
         window[0].setAnimationStyle(android.R.style.Animation_Dialog);
-        int[] at = new int[2]; anchor.getLocationInWindow(at);
-        boolean below = at[1] + anchor.getHeight() + dp(6) + height < screen.heightPixels - dp(24);
-        int x = Math.max(dp(8), Math.min(at[0], screen.widthPixels - width - dp(8)));
-        int y = below ? at[1] + anchor.getHeight() + dp(6) : Math.max(dp(12), at[1] - height - dp(6));
+        int x = Math.max(left, Math.min(wide ? at[0] + anchor.getWidth() - width - dp(12) : at[0], right - width));
+        int y = below ? at[1] + anchor.getHeight() + dp(6) : Math.max(top, at[1] - height - dp(6));
         window[0].showAtLocation(anchor.getRootView(), Gravity.NO_GRAVITY, x, y);
         return window[0];
     }
+    /**
+     * The app's menus, all of one kind (준: "오류나는 팝업메뉴", "컴팩트하지 않은 팝업메뉴 및 버튼 여전히 존재"): a small card that
+     * drops from the button or row that opened it (BrowserPopup: rows 42dp, about 300dp wide), its title and each item on
+     * one line, cut with … when long. Not AlertDialog lists (setItems, setSingleChoiceItems, setMultiChoiceItems) nor
+     * Android's PopupMenu: on an unfolded Fold the AlertDialog came out 100dp wide in the middle of the screen, far from its ⋯,
+     * every item over 2 to 4 lines (tools/build.py check_popups keeps them out). A pick closes the menu first, then acts;
+     * closed any other way (a tap outside, back, ✕) runs onCancel. show(null) (nothing to drop from) puts it at the bottom.
+     * The sheet itself shows the same way (sheet.show()), for screens that hand dialogs to a presenter.
+     */
+    final class Menu {
+        final Sheet sheet;
+        private final LinearLayout rows = column();
+        Menu(String title, String subtitle) {
+            sheet = selectionSheet(title == null ? "" : title, subtitle); sheet.menu = true; sheet.primary.setVisibility(View.GONE);
+            sheet.heading.setSingleLine(true); sheet.heading.setEllipsize(TextUtils.TruncateAt.END); sheet.heading.setContentDescription(title);
+            // ✕ cancels as a tap outside and back do (a pick only dismisses), so onCancel hears every way of closing without a pick.
+            sheet.closeButton.setOnClickListener(v -> sheet.cancel());
+            sheet.body.addView(rows);
+        }
+        /** One row; a pick closes the menu, then runs act. */
+        Menu item(String label, Runnable act) { add(0, label, act, false); return this; }
+        Menu item(int icon, String label, Runnable act) { add(icon, label, act, false); return this; }
+        /** A row that removes or stops something, in the error color (its act still asks first where it did). */
+        Menu danger(String label, Runnable act) { add(0, label, act, true); return this; }
+        Menu danger(int icon, String label, Runnable act) { add(icon, label, act, true); return this; }
+        /** One option of a choice; the one in use is marked (the accent and a check). */
+        Menu choice(String label, boolean on, Runnable act) { mark(add(0, label, act, false), on); return this; }
+        /** AlertDialog.setItems' list: pick gets the index. */
+        Menu items(CharSequence[] labels, IntConsumer pick) { for (int i = 0; i < labels.length; i++) { int index = i; item(String.valueOf(labels[i]), () -> pick.accept(index)); } return this; }
+        /** setSingleChoiceItems' list: the chosen one marked; pick gets the index. */
+        Menu choices(CharSequence[] labels, int chosen, IntConsumer pick) { for (int i = 0; i < labels.length; i++) { int index = i; choice(String.valueOf(labels[i]), i == chosen, () -> pick.accept(index)); } return this; }
+        /** A choice made in place before a primary button (setSingleChoiceItems with an OK): a tap marks its row, the menu stays open, pick hears the index. */
+        Menu radios(CharSequence[] labels, int chosen, IntConsumer pick) {
+            java.util.List<LinearLayout> all = new java.util.ArrayList<>();
+            for (int i = 0; i < labels.length; i++) {
+                int index = i; LinearLayout row = add(0, String.valueOf(labels[i]), null, false); all.add(row); mark(row, i == chosen);
+                row.setOnClickListener(v -> {
+                    for (int k = 0; k < all.size(); k++) { mark(all.get(k), k == index); all.get(k).setBackground(shape(k == index ? ACCENT_SOFT : Color.TRANSPARENT, 10)); }
+                    tick(v); pick.accept(index);
+                });
+                pressable(row, true);
+            }
+            return this;
+        }
+        /** setMultiChoiceItems' list: a tap turns a row on or off in place (on[i]) and the menu stays open; a locked row does not change. */
+        Menu toggles(CharSequence[] labels, boolean[] on, boolean[] locked) {
+            for (int i = 0; i < labels.length; i++) {
+                int index = i; LinearLayout[] row = {null};
+                row[0] = add(0, String.valueOf(labels[i]), null, false);
+                mark(row[0], on[i]);
+                row[0].setOnClickListener(v -> { if (locked != null && locked[index]) return; on[index] = !on[index]; mark(row[0], on[index]); row[0].setBackground(shape(on[index] ? ACCENT_SOFT : Color.TRANSPARENT, 10)); tick(v); });
+                pressable(row[0], true);
+                if (locked != null && locked[i]) row[0].setAlpha(0.38f);
+            }
+            return this;
+        }
+        /** The card's one button at its foot (as a dialog's positive button): closes the menu, then acts. */
+        Menu primary(String label, Runnable act) {
+            sheet.primary.setVisibility(View.VISIBLE); sheet.primary.setText(label);
+            sheet.primary.setOnClickListener(v -> { sheet.dismiss(); act.run(); }); return this;
+        }
+        /** Closed without a pick (outside, back, ✕): the sheet's OnCancelListener. */
+        Menu onCancel(Runnable act) { sheet.setOnCancelListener(d -> act.run()); return this; }
+        /** A small name over a group of rows (음성 모델's "API" and "구독"): not a row, nothing to press. */
+        Menu section(String name) {
+            TextView label = text(name, 12, 600, MUTED); label.setSingleLine(true); label.setPadding(dp(16), dp(8), dp(16), dp(2));
+            label.setAccessibilityHeading(true); rows.addView(label, new LinearLayout.LayoutParams(-1, -2)); return this;
+        }
+        /** A thin line between groups of rows (e.g. before 지우기). */
+        Menu line() {
+            View line = new View(context); line.setBackgroundColor(SEPARATOR);
+            LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(-1, Math.max(1, dp(0.5f))); p.setMargins(dp(12), dp(3), dp(12), dp(3)); rows.addView(line, p); return this;
+        }
+        /**
+         * A row that opens a further card at itself (다단: 마이튜브 + → 그림 설정 → 장수 · 비율 · 분량 · 스타일), its value, when
+         * given, at its end in the accent, then ›. This menu stays open under that card; open gets the row, to show the card
+         * there (Menu.show(row)) and to set the row's value again (value(row, …)) once something is picked.
+         */
+        Menu more(String label, String value, java.util.function.Consumer<LinearLayout> open) {
+            TextView end = text(value == null ? "" : value, 12, 500, ACCENT); end.setSingleLine(true); end.setEllipsize(TextUtils.TruncateAt.END);
+            end.setMaxWidth(dp(150)); end.setGravity(Gravity.CENTER_VERTICAL); end.setCompoundDrawablePadding(dp(2));
+            android.graphics.drawable.Drawable arrow = context.getDrawable(R.drawable.ic_chevron);
+            if (arrow != null) { arrow = arrow.mutate(); arrow.setTint(MUTED); arrow.setBounds(0, 0, dp(16), dp(16)); end.setCompoundDrawablesRelative(null, null, arrow, null); }
+            LinearLayout[] row = {null};
+            row[0] = add(0, label, end, () -> open.accept(row[0]), false, false);
+            row[0].setContentDescription(label + (value == null || value.isEmpty() ? "" : ", " + value) + ", 열기");
+            return this;
+        }
+        /** A row of more() shows value now (and its title, when title is not null). */
+        static void value(LinearLayout row, String title, String value) {
+            RowParts parts = ((ListRow) row).parts;
+            if (title != null) parts.title().setText(title);
+            if (parts.trailing() instanceof TextView end) end.setText(value == null ? "" : value);
+            row.setContentDescription(parts.title().getText() + (value == null || value.isEmpty() ? "" : ", " + value) + ", 열기");
+        }
+        /** Drops from anchor (the ⋯, the row held), or sits at the bottom with none. */
+        Sheet show(View anchor) { sheet.anchor = anchor; sheet.show(); return sheet; }
+        private LinearLayout add(int icon, String label, Runnable act, boolean danger) { return add(icon, label, null, act, danger, true); }
+        private LinearLayout add(int icon, String label, View trailing, Runnable act, boolean danger, boolean closes) {
+            LinearLayout row = listRow(icon, danger ? ERROR : MUTED, label, null, trailing, act == null ? null : closes ? () -> { sheet.dismiss(); act.run(); } : act);
+            TextView title = ((ListRow) row).parts.title(); title.setSingleLine(true); title.setEllipsize(TextUtils.TruncateAt.END);
+            if (danger) title.setTextColor(ERROR);
+            row.setContentDescription(label);
+            rows.addView(row, new LinearLayout.LayoutParams(-1, -2)); return row;
+        }
+        /** The mark of the option in use: the row selected (a soft accent behind it), its words in the accent, a check at its end. */
+        private void mark(LinearLayout row, boolean on) {
+            RowParts parts = ((ListRow) row).parts; row.setSelected(on); parts.title().setTextColor(on ? ACCENT : TEXT); parts.title().setTypeface(weight(on ? 600 : 450));
+            ImageView check = (ImageView) row.findViewWithTag("menu-check");
+            if (check == null) {
+                check = new ImageView(context); check.setTag("menu-check"); check.setImageResource(R.drawable.ic_check); check.setImageTintList(ColorStateList.valueOf(ACCENT));
+                check.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+                LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(dp(18), dp(18)); p.leftMargin = dp(8); row.addView(check, p);
+            }
+            check.setVisibility(on ? View.VISIBLE : View.INVISIBLE);
+            String label = parts.title().getText().toString(); row.setContentDescription(on ? label + ", 선택됨" : label);
+        }
+    }
+    /**
+     * Every AlertDialog of the app (a question to confirm, a short form): built here so its window is 320dp wide at every window
+     * width, as on a phone (styles.xml SoftDialog draws the card with 16dp around it). Left to Android, a dialog window is measured
+     * first at its preferred width, 580dp on a large screen such as an unfolded Fold, so no margins set by the window's width fit
+     * it: they left a card 100dp wide there (준: "오류나는 팝업메뉴"). Menus are not AlertDialogs (Menu); tools/build.py check_popups
+     * keeps new AlertDialog.Builder out of the screens.
+     */
+    static android.app.AlertDialog.Builder dialog(Context context) { return new DialogBuilder(context); }
+    static class DialogBuilder extends android.app.AlertDialog.Builder {
+        DialogBuilder(Context context) { super(context); }
+        @Override public android.app.AlertDialog create() { android.app.AlertDialog dialog = super.create(); fit(dialog); return dialog; }
+    }
+    /** A dialog's window 320dp wide (narrower only when the window is), its height its own. */
+    static void fit(Dialog dialog) {
+        Window window = dialog.getWindow(); if (window == null) return;
+        // Built now: building it (a floating window's first layout) sets the window to WRAP_CONTENT, which would undo the width.
+        dialog.create();
+        Configuration config = dialog.getContext().getResources().getConfiguration(); float density = dialog.getContext().getResources().getDisplayMetrics().density;
+        int width = config.screenWidthDp > 0 ? Math.min(320, config.screenWidthDp) : 320;
+        window.setLayout(Math.round(width * density), ViewGroup.LayoutParams.WRAP_CONTENT);
+    }
+    /**
+     * A sheet of rows opened from a button (a ⋯, a +, a chip, a message held, a row inside another sheet) shown as that
+     * button's menu: the compact card at it on the screen (BrowserPopup), not a sheet across the bottom. Its foot shows what the
+     * sheet put there: the primary button when it is visible, and the sheet's own actions (기억·제약's 보관·전송 안내) either way.
+     * With no anchor left on the screen it is the same small card at the bottom.
+     */
+    Sheet popup(Sheet sheet, View anchor) { sheet.menu = true; sheet.anchor = anchor; sheet.show(); return sheet; }
+    /** A menu titled title (see Menu); add its rows, then show(anchor). */
+    Menu menu(String title) { return new Menu(title, null); }
+    Menu menu(String title, String subtitle) { return new Menu(title, subtitle); }
     /** A round icon button, e.g. send. */
     ImageView iconButton(int icon, int background, int tint, String description, Runnable action) {
         ImageView view = new ImageView(context); view.setImageResource(icon); view.setImageTintList(ColorStateList.valueOf(tint));
@@ -834,7 +1052,7 @@ final class Ui {
     GradientDrawable shape(int color, int radius) { GradientDrawable shape = new GradientDrawable(); shape.setColor(color); shape.setCornerRadius(dp(radius)); return shape; }
 
     /** color (with its alpha) drawn over an opaque background, as the eye sees it. */
-    private static int over(int color, int background) {
+    static int over(int color, int background) {
         float a = Color.alpha(color) / 255f;
         return Color.rgb(Math.round(Color.red(color) * a + Color.red(background) * (1 - a)), Math.round(Color.green(color) * a + Color.green(background) * (1 - a)),
             Math.round(Color.blue(color) * a + Color.blue(background) * (1 - a)));

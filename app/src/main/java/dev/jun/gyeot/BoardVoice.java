@@ -39,7 +39,7 @@ final class BoardVoice {
         this.context = context.getApplicationContext(); this.store = store;
         this.voices = voices != null ? voices : kind -> LIVE.equals(kind) ? new LiveVoice(this.context, store, loadedModel, loadedVoice)
             : realtimeKind(kind) ? realtimeVoice(this.context, store, dev.jun.gyeot.core.RealtimeVoice.Kind.of(kind))
-            : new Speech.DeviceVoice(this.context);
+            : new Speech.DeviceVoice(this.context, Speech.LESSON);
     }
 
     /** 판서's own voice: the one chosen in its menu, the assistant's until one is. "" is the model's default voice. */
@@ -51,12 +51,12 @@ final class BoardVoice {
     boolean blocked() { return store.voiceActive || store.recording || ComposerDictation.listening() || store.talk != null && store.talk.listening(); }
     /** A GPT or Grok voice reading through LiveVoice's pacing, with the speaker as its Gemini voice has. */
     static LiveVoice realtimeVoice(Context context, AppStore store, dev.jun.gyeot.core.RealtimeVoice.Kind kind) {
-        return new LiveVoice(BoardRealtime.lines(context, store, kind), () -> { Speaker speaker = new Speaker(context); return new LiveVoice.Out() {
+        return new LiveVoice(BoardRealtime.lines(context, store, kind), () -> { Speaker speaker = Speaker.media(context); return new LiveVoice.Out() {
             @Override public boolean play(byte[] pcm, java.util.function.LongConsumer started) { return speaker.play(pcm, started); }
             @Override public void finish(Runnable after) { speaker.finish(after); }
             @Override public void flush() { speaker.flush(); }
             @Override public void close() { speaker.close(); }
-        }; }, kind.model, store.pickedVoice(kind));
+        }; }, store.realtimeModel(kind), store.pickedVoice(kind));
     }
     String selected() {
         if (store.settings.getBoolean("boardDeviceVoice", false)) return DEVICE;
@@ -118,7 +118,7 @@ final class BoardVoice {
     }
     private void use(String wanted) {
         dev.jun.gyeot.core.RealtimeVoice.Kind realtime = realtimeKind(wanted) ? dev.jun.gyeot.core.RealtimeVoice.Kind.of(wanted) : null;
-        String model = LIVE.equals(wanted) ? liveModel(store) : realtime != null ? realtime.model : "", name = LIVE.equals(wanted) ? voice(store) : realtime != null ? store.pickedVoice(realtime) : "";
+        String model = LIVE.equals(wanted) ? liveModel(store) : realtime != null ? store.realtimeModel(realtime) : "", name = LIVE.equals(wanted) ? voice(store) : realtime != null ? store.pickedVoice(realtime) : "";
         if (voice != null && wanted.equals(kind) && model.equals(loadedModel) && name.equals(loadedVoice)) return;
         if (voice != null) voice.close();
         loadedModel = model; loadedVoice = name;
@@ -145,7 +145,7 @@ final class BoardVoice {
         if (focused) return true;
         AudioManager audio = context.getSystemService(AudioManager.class);
         if (audio == null) return true;
-        if (focus == null) focus = new AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK).setAudioAttributes(Speech.ATTRIBUTES)
+        if (focus == null) focus = new AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK).setAudioAttributes(Speech.LESSON)
             .setOnAudioFocusChangeListener(change -> { if (change == AudioManager.AUDIOFOCUS_LOSS || change == AudioManager.AUDIOFOCUS_LOSS_TRANSIENT) lost(); }, main).build();
         focused = audio.requestAudioFocus(focus) == AudioManager.AUDIOFOCUS_REQUEST_GRANTED;
         return focused;
@@ -209,10 +209,19 @@ final class BoardVoice {
         };
 
         LiveVoice(Context context, AppStore store, String selectedModel, String selectedVoice) {
-            this((model, voice, events) -> {
+            this(geminiLines(store, ""), () -> { Speaker speaker = Speaker.media(context); return new Out() {
+                @Override public boolean play(byte[] pcm, LongConsumer started) { return speaker.play(pcm, started); }
+                @Override public void finish(Runnable after) { speaker.finish(after); }
+                @Override public void flush() { speaker.flush(); }
+                @Override public void close() { speaker.close(); }
+            }; }, selectedModel, selectedVoice);
+        }
+        /** Reading connections to Gemini Live with the user's Gemini key; narration: the narrator's instructions ("" 판서's). */
+        static Lines geminiLines(AppStore store, String narration) {
+            return (model, voice, events) -> {
                 String key = store.secrets.get(); if (key.isBlank()) throw new IllegalStateException("설정에서 Gemini 음성 API 키를 등록해 주세요.");
                 GeminiProtocol.Options options = new GeminiProtocol.Options();
-                options.model = model; options.voice = voice; options.thinkingLevel = store.liveThinkingLevel();
+                options.model = model; options.voice = voice; options.thinkingLevel = store.liveThinkingLevel(); options.narration = narration == null ? "" : narration;
                 boolean extended = GeminiProtocol.extended(model);
                 GeminiSession session = new GeminiSession(key, GeminiProtocol.NARRATOR, options, new GeminiSession.Listener() {
                     @Override public void ready() { events.ready(); }
@@ -230,12 +239,7 @@ final class BoardVoice {
                     }
                     @Override public void close() { session.close(); }
                 };
-            }, () -> { Speaker speaker = new Speaker(context); return new Out() {
-                @Override public boolean play(byte[] pcm, LongConsumer started) { return speaker.play(pcm, started); }
-                @Override public void finish(Runnable after) { speaker.finish(after); }
-                @Override public void flush() { speaker.flush(); }
-                @Override public void close() { speaker.close(); }
-            }; }, selectedModel, selectedVoice);
+            };
         }
         LiveVoice(Lines lines, java.util.function.Supplier<Out> outs, String model, String voice) { this.lines = lines; this.outs = outs; this.model = model; this.voice = voice; }
 

@@ -11,6 +11,7 @@ import android.media.MediaMetadataRetriever;
 import android.net.Uri;
 import android.provider.OpenableColumns;
 import android.webkit.MimeTypeMap;
+import dev.jun.gyeot.core.DocumentText;
 import dev.jun.gyeot.core.GeminiMedia;
 import dev.jun.gyeot.core.WorkBook;
 import java.io.ByteArrayOutputStream;
@@ -34,7 +35,11 @@ final class WorkFiles {
     static final int IMAGE_SIDE = 1600;
     private WorkFiles() {}
 
-    /** A file the user picked, as an attachment record ({id, name, mime, kind, size, text?, durationMs?}); refuses what cannot be sent. */
+    /**
+     * A file the user picked, as an attachment record ({id, name, mime, kind, size, text?, durationMs?, note?}). A document
+     * (Office, 한글, zip …) goes as the text the app takes out of it, a video past an hour as its first hour; note says what
+     * was left out. Only what cannot be sent at all (an installer, an unknown binary) is refused.
+     */
     static JSONObject add(Context context, AppStore store, Uri uri) throws Exception {
         final Uri source;
         try { source=rootInputUri(context,uri); }
@@ -72,11 +77,20 @@ final class WorkFiles {
             mime = guessed == null ? "application/octet-stream" : guessed;
         }
         String kind = WorkBook.kind(mime, name), clean = WorkBook.fileName(name);
-        if (kind.isEmpty() || clean == null) throw new IllegalArgumentException("‘" + name + "’은(는) 보낼 수 없는 형식이에요. 사진·PDF·글 파일·영상·음성을 보낼 수 있어요.");
+        if (kind.isEmpty() || clean == null) throw new IllegalArgumentException("‘" + name + "’은(는) 보낼 수 없는 형식이에요. 사진·PDF·글 파일·문서(워드·엑셀·한글·압축)·영상·음성을 보낼 수 있어요.");
         String id = "a" + UUID.randomUUID().toString().replace("-", "");
         File target = store.attachmentFile(id);
         switch (kind) {
             case WorkBook.TEXT -> {
+                if (DocumentText.handles(mime, name)) {
+                    DocumentText.Result read;
+                    try (InputStream input = guardedInput(resolver, uri, guard)) { read = DocumentText.read(input, name, mime, WorkBook.FILE_TEXT); }
+                    guard.run();
+                    String text = document(clean, read);
+                    JSONObject record = obj("id", id, "name", clean, "mime", "text/plain", "kind", kind, "size", Math.max(size, text.length()), "text", text);
+                    if (!read.note().isBlank()) put(record, "note", read.note());
+                    return record;
+                }
                 String text;
                 try (InputStream input = guardedInput(resolver, uri, guard)) { text = readText(input, WorkBook.FILE_TEXT); }
                 if (text.isBlank()) throw new IllegalArgumentException("‘" + name + "’에 읽을 글이 없어요.");
@@ -105,7 +119,16 @@ final class WorkFiles {
                     guard.run();
                     long duration = duration(target);
                     guard.run();
-                    if (kind.equals(WorkBook.VIDEO) && duration > GeminiMedia.LONGEST_MS) { target.delete(); throw new IllegalArgumentException("‘" + name + "’은(는) 1시간이 넘어 Gemini가 다 볼 수 없어요. 잘라서 첨부해 주세요."); }
+                    if (kind.equals(WorkBook.VIDEO) && duration > GeminiMedia.LONGEST_MS) {
+                        // Past an hour (it used to be refused): the first hour goes, cut without re-encoding; a video the
+                        // phone cannot cut goes whole and Gemini watches what it can.
+                        File first = store.attachmentFile("a" + UUID.randomUUID().toString().replace("-", ""));
+                        guard.run();
+                        if (firstPart(target, first, GeminiMedia.LONGEST_MS) && first.renameTo(target)) {
+                            record.put("size", target.length()); record.put("note", "영상이 " + minutes(duration) + "이라 앞 1시간만 첨부했어요."); duration = Math.min(duration, GeminiMedia.LONGEST_MS);
+                        } else { first.delete(); record.put("note", "영상이 " + minutes(duration) + "이라 Gemini가 볼 수 있는 만큼만 볼 수 있어요."); }
+                        guard.run();
+                    }
                     if (duration > 0) record.put("durationMs", duration);
                 }
                 guard.run();
@@ -148,7 +171,12 @@ final class WorkFiles {
         JSONObject record = obj("id", id, "name", name, "mime", mime, "kind", kind, "size", file.length());
         switch (kind) {
             case WorkBook.TEXT -> {
-                try (InputStream input = new java.io.FileInputStream(file)) { put(record, "text", readText(input, WorkBook.FILE_TEXT)); }
+                if (DocumentText.handles(mime, name)) {
+                    DocumentText.Result read;
+                    try (InputStream input = new java.io.FileInputStream(file)) { read = DocumentText.read(input, name, mime, WorkBook.FILE_TEXT); }
+                    put(record, "text", document(name, read));
+                    if (!read.note().isBlank()) put(record, "note", read.note());
+                } else try (InputStream input = new java.io.FileInputStream(file)) { put(record, "text", readText(input, WorkBook.FILE_TEXT)); }
             }
             case WorkBook.IMAGE -> {
                 byte[] bytes;
@@ -162,7 +190,16 @@ final class WorkFiles {
             case WorkBook.VIDEO, WorkBook.AUDIO -> {
                 long duration = duration(file);
                 if (duration <= 0) throw new IllegalArgumentException("미디어 내용을 확인하지 못해 모델 첨부는 보류했어요.");
-                if (duration > GeminiMedia.LONGEST_MS) throw new IllegalArgumentException("미디어가 1시간을 넘어 모델 첨부는 보류했어요.");
+                if (kind.equals(WorkBook.VIDEO) && duration > GeminiMedia.LONGEST_MS) {
+                    // The download stays whole by its id; the model gets a copy of its first hour (it used to be held back).
+                    String copy = "a" + UUID.randomUUID().toString().replace("-", "");
+                    File first = store.attachmentFile(copy);
+                    if (firstPart(file, first, GeminiMedia.LONGEST_MS)) {
+                        put(record, "id", copy); put(record, "source", id); put(record, "size", first.length());
+                        put(record, "note", "영상이 " + minutes(duration) + "이라 앞 1시간만 Gemini에게 보여 줘요(받은 파일은 그대로예요).");
+                        duration = GeminiMedia.LONGEST_MS;
+                    } else { first.delete(); put(record, "note", "영상이 " + minutes(duration) + "이라 Gemini가 볼 수 있는 만큼만 볼 수 있어요."); }
+                }
                 put(record, "durationMs", duration);
             }
             case WorkBook.PDF -> { }
@@ -182,6 +219,14 @@ final class WorkFiles {
         byte[] small = image(picture, true, ExifInterface.ORIENTATION_NORMAL);
         write(store.attachmentFile(id), small);
         return obj("id", id, "mime", "image/png", "size", small.length, "w", Math.max(0, bounds.outWidth), "h", Math.max(0, bounds.outHeight));
+    }
+    /** A JPEG the app took itself (the phone's screen for a spoken hand-over), kept as a main-chat photo attachment as it is. */
+    static JSONObject attachJpeg(AppStore store, byte[] jpeg, String name) throws Exception {
+        if (jpeg == null || jpeg.length == 0) throw new IllegalArgumentException("사진이 비었어요.");
+        String id = "a" + UUID.randomUUID().toString().replace("-", "");
+        write(store.attachmentFile(id), jpeg);
+        String clean = WorkBook.fileName(name);
+        return obj("id", id, "name", clean == null ? "화면.jpg" : clean, "mime", "image/jpeg", "kind", WorkBook.IMAGE, "size", jpeg.length);
     }
     /** A new attachment made from a private picture (a drawing from the gallery), so taking it off the message leaves the original. */
     static JSONObject attachCopy(AppStore store, String id, String name) throws Exception {
@@ -272,6 +317,55 @@ final class WorkFiles {
         try { retriever.setDataSource(media.getPath()); String value = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION); return value == null ? 0 : Long.parseLong(value); }
         catch (Exception e) { return 0; }
         finally { try { retriever.release(); } catch (Exception ignored) {} }
+    }
+    /** A document's text as it goes to the AI: a line naming the file and what was left out, then the text itself. */
+    static String document(String name, DocumentText.Result read) {
+        if (read.text().isBlank()) return "[‘" + name + "’ · " + read.note() + "]";
+        return "[앱이 ‘" + name + "’에서 꺼낸 글" + (read.note().isBlank() ? "" : " · " + read.note()) + "]\n" + read.text();
+    }
+    private static String minutes(long ms) { long m = ms / 60_000; return m >= 60 ? m / 60 + "시간" + (m % 60 == 0 ? "" : " " + m % 60 + "분") : m + "분"; }
+    /**
+     * The first limitMs of a video copied into target as it is, without re-encoding (MediaExtractor → MediaMuxer). false when
+     * the phone cannot cut this one (a container or codec MediaMuxer does not write); target is then removed.
+     */
+    static boolean firstPart(File source, File target, long limitMs) {
+        android.media.MediaExtractor extractor = new android.media.MediaExtractor(); android.media.MediaMuxer muxer = null; boolean done = false;
+        try {
+            extractor.setDataSource(source.getPath());
+            int tracks = extractor.getTrackCount(); if (tracks <= 0) return false;
+            boolean webm = false;
+            for (int i = 0; i < tracks; i++) {
+                String mime = extractor.getTrackFormat(i).getString(android.media.MediaFormat.KEY_MIME);
+                if (mime != null && mime.matches("(?i).*(vp8|vp9|opus|vorbis).*")) webm = true;
+            }
+            muxer = new android.media.MediaMuxer(target.getPath(), webm ? android.media.MediaMuxer.OutputFormat.MUXER_OUTPUT_WEBM : android.media.MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4);
+            int[] map = new int[tracks]; java.util.Arrays.fill(map, -1); int size = 1 << 20, open = 0;
+            for (int i = 0; i < tracks; i++) {
+                android.media.MediaFormat format = extractor.getTrackFormat(i); String mime = format.getString(android.media.MediaFormat.KEY_MIME);
+                if (mime == null || !(mime.startsWith("video/") || mime.startsWith("audio/"))) continue;
+                map[i] = muxer.addTrack(format); extractor.selectTrack(i); open++;
+                if (format.containsKey(android.media.MediaFormat.KEY_MAX_INPUT_SIZE)) size = Math.max(size, format.getInteger(android.media.MediaFormat.KEY_MAX_INPUT_SIZE));
+                if (mime.startsWith("video/") && format.containsKey(android.media.MediaFormat.KEY_ROTATION)) muxer.setOrientationHint(format.getInteger(android.media.MediaFormat.KEY_ROTATION));
+            }
+            if (open == 0) return false;
+            muxer.start();
+            java.nio.ByteBuffer buffer = java.nio.ByteBuffer.allocate(size); android.media.MediaCodec.BufferInfo info = new android.media.MediaCodec.BufferInfo(); long limitUs = limitMs * 1000;
+            while (open > 0) {
+                int track = extractor.getSampleTrackIndex(); if (track < 0) break;
+                long time = extractor.getSampleTime();
+                if (time > limitUs || map[track] < 0) { extractor.unselectTrack(track); open--; continue; }
+                int read = extractor.readSampleData(buffer, 0); if (read < 0) break;
+                info.set(0, read, time, (extractor.getSampleFlags() & android.media.MediaExtractor.SAMPLE_FLAG_SYNC) != 0 ? android.media.MediaCodec.BUFFER_FLAG_KEY_FRAME : 0);
+                muxer.writeSampleData(map[track], buffer, info);
+                extractor.advance();
+            }
+            muxer.stop(); done = target.length() > 0; return done;
+        } catch (Exception | Error unsupported) { return false; }
+        finally {
+            try { if (muxer != null) muxer.release(); } catch (Exception ignored) {}
+            try { extractor.release(); } catch (Exception ignored) {}
+            if (!done) target.delete();
+        }
     }
     /** UTF-8 text, at most limit characters (a cut file says so). */
     private static String readText(InputStream input, int limit) throws Exception {

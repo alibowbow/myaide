@@ -30,7 +30,11 @@ public final class WorkSchedules {
     public static final String ONCE = "once", DAILY = "daily", WEEKDAYS = "weekdays", WEEKLY = "weekly", MONTHLY = "monthly", INTERVAL = "interval";
     public static final String RUNNING = "running", DONE = "done", ERROR = "error", CANCELLED = "cancelled", SKIPPED = "skipped", INTERRUPTED = "interrupted";
     public static final String HOUR = "hour", DAY = "day";
-    public static final int MAX_SCHEDULES = 20, GOAL_LIMIT = 4000, ANSWER_LIMIT = 3000, FILES_LIMIT = 12;
+    /**
+     * How many schedules and how long one goal may be: far past everyday use (준: "쓸데 없는 제한이 너무 많아"; they were 20
+     * and 4,000 characters), so making one is never refused in practice.
+     */
+    public static final int MAX_SCHEDULES = 1_000, GOAL_LIMIT = 100_000, ANSWER_LIMIT = 3000, FILES_LIMIT = 12;
     /** Repeating schedules turn themselves off after this many failed runs in a row. */
     public static final int MAX_FAILS = 3;
     /** Every N hours or days: at least an hour apart (each run uses the AI's quota), at most 30 days. */
@@ -67,6 +71,13 @@ public final class WorkSchedules {
             String url = browser.optString("url").strip();
             if (url.length() > 2000) throw new IllegalArgumentException("시작 페이지 주소가 너무 길어요.");
             put(result, "browser", obj("url", url.isEmpty() ? "" : BrowserTools.url(url)));
+        }
+        // A macro (core/Macros): its recorded steps are done again at the time, with no AI and no 작업창 room.
+        JSONObject macro = input.optJSONObject("macro");
+        if (macro != null) {
+            String name = macro.optString("name").strip();
+            if (name.isEmpty()) throw new IllegalArgumentException("실행할 매크로를 골라 주세요.");
+            put(result, "macro", obj("name", name));
         }
         switch (repeat) {
             case ONCE -> {
@@ -226,6 +237,8 @@ public final class WorkSchedules {
     /** A browser task (the AI browser does it in a background tab), and the page it starts from ("" for none). */
     public static boolean browser(JSONObject s) { return s != null && s.optJSONObject("browser") != null; }
     public static String startPage(JSONObject s) { return browser(s) ? s.optJSONObject("browser").optString("url") : ""; }
+    /** The macro a schedule runs (its name), or "" for an AI request. */
+    public static String macro(JSONObject s) { return s == null || s.optJSONObject("macro") == null ? "" : s.optJSONObject("macro").optString("name"); }
     /**
      * The message a run sends to its new Work room: the saved request, and for a browser task a first line that says so and
      * names the start page, so the room reads clearly and the model reaches for the browser.

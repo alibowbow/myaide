@@ -17,6 +17,8 @@ import android.net.Uri;
 import android.provider.CalendarContract;
 import dev.jun.gyeot.core.Brand;
 import dev.jun.gyeot.core.CalendarQuery;
+import dev.jun.gyeot.core.EventEdit;
+import dev.jun.gyeot.core.KoreanHolidays;
 import java.time.ZonedDateTime;
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -30,7 +32,8 @@ import static dev.jun.gyeot.core.Jsons.obj;
  * 캘린더: the phone's own calendar provider (CalendarContract), which already holds the user's Google
  * Calendar, synced by the phone's Google account. No OAuth, and reads work offline. Every visible calendar is read, each event
  * labelled with its calendar's own name; a new event goes to the main writable calendar (the primary Google one first) or to
- * the one named. The only deletion is the undo of an event the app itself just added, checked against what it added.
+ * the one named. Deletions: the undo of an event the app itself just added, checked against what it added, and the home month
+ * card's 삭제, which the user confirms in the card (MonthCard, apply).
  * Nothing about an event is ever logged.
  */
 final class PhoneCalendar {
@@ -56,16 +59,30 @@ final class PhoneCalendar {
     private static boolean granted(Context context, String permission) {
         try { return context.checkSelfPermission(permission) == PackageManager.PERMISSION_GRANTED; } catch (RuntimeException e) { return false; }
     }
+    /**
+     * The calendar app's own new-event screen, filled in (the user saves it; nothing is written here): the calendar_add tool
+     * (BuddyActs) and 알림을 행동으로's 일정에 넣기 (NoticeActActivity) both open it this way. place and note may be empty.
+     */
+    static Intent insert(String title, long begin, long end, boolean allDay, String place, String note) {
+        Intent add = new Intent(Intent.ACTION_INSERT).setDataAndType(CalendarContract.Events.CONTENT_URI, "vnd.android.cursor.dir/event")
+            .putExtra(CalendarContract.Events.TITLE, title).putExtra(CalendarContract.EXTRA_EVENT_BEGIN_TIME, begin)
+            .putExtra(CalendarContract.EXTRA_EVENT_END_TIME, end).putExtra(CalendarContract.EXTRA_EVENT_ALL_DAY, allDay);
+        if (place != null && !place.isBlank()) add.putExtra(CalendarContract.Events.EVENT_LOCATION, place.strip());
+        if (note != null && !note.isBlank()) add.putExtra(CalendarContract.Events.DESCRIPTION, note.strip());
+        return add.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+    }
 
     /**
      * One visible calendar: its name as the calendar app shows it, its account, whether events can be added, whether the
      * provider marks it primary (IS_PRIMARY), and whether its owner is its account (a Google account's own calendar; a shared
      * or secondary one is owned by …@group.calendar.google.com).
      */
-    record Calendar(long id, String name, String account, String type, boolean writable, boolean primary, boolean own) {}
+    record Calendar(long id, String name, String account, String type, boolean writable, boolean primary, boolean own, int color) {
+        Calendar(long id, String name, String account, String type, boolean writable, boolean primary, boolean own) { this(id, name, account, type, writable, primary, own, 0xff039be5); }
+    }
     private static final String[] CALENDARS = {CalendarContract.Calendars._ID, CalendarContract.Calendars.CALENDAR_DISPLAY_NAME, CalendarContract.Calendars.ACCOUNT_NAME,
         CalendarContract.Calendars.ACCOUNT_TYPE, CalendarContract.Calendars.CALENDAR_ACCESS_LEVEL, CalendarContract.Calendars.IS_PRIMARY, CalendarContract.Calendars.VISIBLE,
-        CalendarContract.Calendars.OWNER_ACCOUNT};
+        CalendarContract.Calendars.OWNER_ACCOUNT, CalendarContract.Calendars.CALENDAR_COLOR};
     /** The same without IS_PRIMARY, for a provider that does not have that column. */
     private static final String[] WITHOUT_PRIMARY = java.util.Arrays.stream(CALENDARS).filter(c -> !CalendarContract.Calendars.IS_PRIMARY.equals(c)).toArray(String[]::new);
     /** Every visible calendar, in the provider's order. */
@@ -80,9 +97,9 @@ final class PhoneCalendar {
             while (c != null && c.moveToNext()) {
                 if (integer(c, CalendarContract.Calendars.VISIBLE, 1) != 1) continue;
                 String name = string(c, CalendarContract.Calendars.CALENDAR_DISPLAY_NAME), account = string(c, CalendarContract.Calendars.ACCOUNT_NAME), owner = string(c, CalendarContract.Calendars.OWNER_ACCOUNT);
-                boolean write = integer(c, CalendarContract.Calendars.CALENDAR_ACCESS_LEVEL, 0) >= CalendarContract.Calendars.CAL_ACCESS_CONTRIBUTOR;
+                boolean write = EventEdit.writable(integer(c, CalendarContract.Calendars.CALENDAR_ACCESS_LEVEL, 0));
                 out.add(new Calendar(c.getLong(c.getColumnIndexOrThrow(CalendarContract.Calendars._ID)), name.isBlank() ? account : name, account, string(c, CalendarContract.Calendars.ACCOUNT_TYPE), write,
-                    integer(c, CalendarContract.Calendars.IS_PRIMARY, 0) == 1, !account.isEmpty() && account.equalsIgnoreCase(owner)));
+                    integer(c, CalendarContract.Calendars.IS_PRIMARY, 0) == 1, !account.isEmpty() && account.equalsIgnoreCase(owner), integer(c, CalendarContract.Calendars.CALENDAR_COLOR, 0xff039be5) | 0xff000000));
             }
         }
         return out;
@@ -203,6 +220,136 @@ final class PhoneCalendar {
         return resolver.delete(event, null, null) > 0 ? "deleted" : "failed";
     }
 
+    /**
+     * An event opened in the month card (MonthCard's editor): the facts its rules need (EventEdit.Stored), the instance as a
+     * draft (begin and end are the instance's), its calendar's name and color, and the writable calendars it could go to.
+     * Null when the provider no longer has it. Off the main thread.
+     */
+    record Opened(EventEdit.Stored stored, EventEdit.Draft draft, String calendar, int color, List<Calendar> calendars) {}
+    private static final String[] EVENT = {CalendarContract.Events._ID, CalendarContract.Events.CALENDAR_ID, CalendarContract.Events.TITLE, CalendarContract.Events.DTSTART,
+        CalendarContract.Events.ALL_DAY, CalendarContract.Events.EVENT_LOCATION, CalendarContract.Events.DESCRIPTION, CalendarContract.Events.RRULE, CalendarContract.Events.RDATE,
+        CalendarContract.Events.ORIGINAL_ID, CalendarContract.Events.ORGANIZER, CalendarContract.Events.GUESTS_CAN_MODIFY, CalendarContract.Events.DELETED};
+    static Opened open(Context context, long id, long begin, long end, java.time.ZoneId zone) {
+        ContentResolver resolver = context.getContentResolver();
+        long calendarId, original, seriesStart, start; String title, place, note, rrule, rdate, organizer; boolean allDay, guests, seriesAllDay;
+        try (Cursor c = resolver.query(ContentUris.withAppendedId(CalendarContract.Events.CONTENT_URI, id), EVENT, null, null, null)) {
+            if (c == null || !c.moveToFirst() || integer(c, CalendarContract.Events.DELETED, 0) == 1) return null;
+            calendarId = longValue(c, CalendarContract.Events.CALENDAR_ID); title = string(c, CalendarContract.Events.TITLE); start = longValue(c, CalendarContract.Events.DTSTART);
+            allDay = integer(c, CalendarContract.Events.ALL_DAY, 0) == 1; place = string(c, CalendarContract.Events.EVENT_LOCATION); note = string(c, CalendarContract.Events.DESCRIPTION);
+            rrule = string(c, CalendarContract.Events.RRULE); rdate = string(c, CalendarContract.Events.RDATE); original = longValue(c, CalendarContract.Events.ORIGINAL_ID);
+            organizer = string(c, CalendarContract.Events.ORGANIZER); guests = integer(c, CalendarContract.Events.GUESTS_CAN_MODIFY, 0) == 1;
+        }
+        seriesStart = start; seriesAllDay = allDay;
+        if (original > 0 && rrule.isBlank() && rdate.isBlank()) {
+            try (Cursor c = resolver.query(ContentUris.withAppendedId(CalendarContract.Events.CONTENT_URI, original), new String[]{CalendarContract.Events.DTSTART, CalendarContract.Events.ALL_DAY}, null, null, null)) {
+                if (c != null && c.moveToFirst()) { seriesStart = longValue(c, CalendarContract.Events.DTSTART); seriesAllDay = integer(c, CalendarContract.Events.ALL_DAY, 0) == 1; }
+            }
+        }
+        String name = ""; String owner = ""; int access = 0, color = 0xff039be5;
+        try (Cursor c = resolver.query(ContentUris.withAppendedId(CalendarContract.Calendars.CONTENT_URI, calendarId), new String[]{CalendarContract.Calendars.CALENDAR_DISPLAY_NAME,
+                CalendarContract.Calendars.CALENDAR_ACCESS_LEVEL, CalendarContract.Calendars.OWNER_ACCOUNT, CalendarContract.Calendars.CALENDAR_COLOR}, null, null, null)) {
+            if (c != null && c.moveToFirst()) {
+                name = string(c, CalendarContract.Calendars.CALENDAR_DISPLAY_NAME); access = integer(c, CalendarContract.Calendars.CALENDAR_ACCESS_LEVEL, 0);
+                owner = string(c, CalendarContract.Calendars.OWNER_ACCOUNT); color = integer(c, CalendarContract.Calendars.CALENDAR_COLOR, color) | 0xff000000;
+            }
+        } catch (RuntimeException unreadable) { /* read only, below */ }
+        int attendees = 0;
+        try (Cursor c = CalendarContract.Attendees.query(resolver, id, new String[]{CalendarContract.Attendees._ID})) { attendees = c == null ? 0 : c.getCount(); }
+        catch (RuntimeException unreadable) { attendees = 0; }
+        // A series' changed or cancelled instances (rows with it as their original): "모든 반복 일정" may not retime around them.
+        int exceptions = 0;
+        boolean series = !rrule.isBlank() || !rdate.isBlank();
+        if (series || original > 0) {
+            long seriesId = series ? id : original;
+            try (Cursor c = resolver.query(CalendarContract.Events.CONTENT_URI, new String[]{CalendarContract.Events._ID},
+                    CalendarContract.Events.ORIGINAL_ID + "=? AND " + CalendarContract.Events.DELETED + "!=1", new String[]{String.valueOf(seriesId)}, null)) {
+                exceptions = c == null ? 1 : c.getCount();
+            } catch (RuntimeException unreadable) { exceptions = 1; /* unknown: counted as some, so a retime of all is refused */ }
+        }
+        EventEdit.Stored stored = new EventEdit.Stored(id, calendarId, name, access, owner, organizer, guests, rrule, rdate, original, seriesStart, seriesAllDay, attendees, KoreanHolidays.holidayCalendar(name), exceptions);
+        List<Calendar> writable = new ArrayList<>();
+        try { for (Calendar c : calendars(context)) if (c.writable()) writable.add(c); } catch (RuntimeException unreadable) { /* only its own */ }
+        return new Opened(stored, EventEdit.Draft.of(title, begin, end, allDay, place, note, calendarId, zone), name, color, writable);
+    }
+    /** The writable calendars and where a new event goes when none is chosen (null when none is writable). Off the main thread. */
+    record Targets(List<Calendar> calendars, Calendar main) {}
+    static Targets targets(Context context) {
+        List<Calendar> writable = new ArrayList<>();
+        for (Calendar c : calendars(context)) if (c.writable()) writable.add(c);
+        return new Targets(writable, main(writable, picked(context.getSharedPreferences("settings", Context.MODE_PRIVATE))));
+    }
+
+    /**
+     * Carries a plan out (MonthCard's 저장·삭제), each write checked: an update or delete must touch its row, an insert must come
+     * back with one. A move inserts the copy, copies its reminders, then deletes the first; when a reminder or that delete fails
+     * the copy is taken back, so an event is never there twice, lost or without its reminders. Several updates (a series and
+     * the instance opened) go as one batch, each expecting its one row, so none lands without the others. The id of the row
+     * written last (the new one for an insert or move).
+     */
+    static long apply(Context context, EventEdit.Plan plan) {
+        if (!plan.ok()) throw new IllegalStateException(plan.refused());
+        ContentResolver resolver = context.getContentResolver(); long last = -1;
+        if (plan.writes().size() > 1 && plan.writes().stream().allMatch(w -> w.kind() == EventEdit.Kind.UPDATE)) {
+            ArrayList<android.content.ContentProviderOperation> ops = new ArrayList<>();
+            for (EventEdit.Write w : plan.writes())
+                ops.add(android.content.ContentProviderOperation.newUpdate(ContentUris.withAppendedId(CalendarContract.Events.CONTENT_URI, w.id())).withValues(values(w.values())).withExpectedCount(1).build());
+            try { resolver.applyBatch(CalendarContract.AUTHORITY, ops); }
+            catch (android.content.OperationApplicationException | android.os.RemoteException failed) { throw new IllegalStateException("그 일정이 캘린더에 더는 없어요. 다시 열어 주세요."); }
+            return plan.writes().get(plan.writes().size() - 1).id();
+        }
+        for (EventEdit.Write w : plan.writes()) {
+            ContentValues values = values(w.values());
+            Uri row = ContentUris.withAppendedId(CalendarContract.Events.CONTENT_URI, w.id());
+            switch (w.kind()) {
+                case INSERT -> last = inserted(resolver.insert(CalendarContract.Events.CONTENT_URI, values));
+                case UPDATE -> { if (resolver.update(row, values, null, null) != 1) throw new IllegalStateException("그 일정이 캘린더에 더는 없어요. 다시 열어 주세요."); last = w.id(); }
+                case DELETE -> { if (resolver.delete(row, null, null) < 1) throw new IllegalStateException("캘린더가 일정을 지우지 않았어요."); last = w.id(); }
+                case EXCEPTION -> last = inserted(resolver.insert(ContentUris.withAppendedId(CalendarContract.Events.CONTENT_EXCEPTION_URI, w.id()), values));
+                case MOVE -> {
+                    long made = inserted(resolver.insert(CalendarContract.Events.CONTENT_URI, values));
+                    Uri copy = ContentUris.withAppendedId(CalendarContract.Events.CONTENT_URI, made);
+                    boolean reminded;
+                    try (Cursor c = resolver.query(CalendarContract.Reminders.CONTENT_URI, new String[]{CalendarContract.Reminders.MINUTES, CalendarContract.Reminders.METHOD},
+                            CalendarContract.Reminders.EVENT_ID + "=?", new String[]{String.valueOf(w.id())}, null)) {
+                        reminded = c != null;
+                        while (reminded && c.moveToNext()) {
+                            ContentValues r = new ContentValues(); r.put(CalendarContract.Reminders.EVENT_ID, made);
+                            r.put(CalendarContract.Reminders.MINUTES, c.getInt(0)); r.put(CalendarContract.Reminders.METHOD, c.getInt(1));
+                            if (resolver.insert(CalendarContract.Reminders.CONTENT_URI, r) == null) reminded = false;
+                        }
+                    } catch (RuntimeException failed) { reminded = false; }
+                    if (!reminded) {
+                        // Its reminders did not come along: the copy taken back (its reminders with it), the event left where it was.
+                        resolver.delete(copy, null, null);
+                        throw new IllegalStateException("옮기지 못했어요: 알림을 함께 옮기지 못해 원래 캘린더에 두었어요.");
+                    }
+                    if (resolver.delete(row, null, null) < 1) {
+                        resolver.delete(copy, null, null);
+                        throw new IllegalStateException("옮기지 못했어요: 원래 캘린더가 일정을 놓아주지 않았어요.");
+                    }
+                    last = made;
+                }
+            }
+        }
+        return last;
+    }
+    private static long inserted(Uri made) {
+        long id = made == null ? -1 : parse(made.getLastPathSegment());
+        if (id <= 0) throw new IllegalStateException("캘린더가 일정을 받지 않았어요. 휴대폰 캘린더 앱을 확인해 주세요.");
+        return id;
+    }
+    private static ContentValues values(Map<String, Object> from) {
+        ContentValues v = new ContentValues();
+        for (Map.Entry<String, Object> e : from.entrySet()) {
+            Object o = e.getValue();
+            if (o == null) v.putNull(e.getKey());
+            else if (o instanceof Long l) v.put(e.getKey(), l);
+            else if (o instanceof Integer i) v.put(e.getKey(), i);
+            else v.put(e.getKey(), String.valueOf(o));
+        }
+        return v;
+    }
+
     /** A tool's read: {ok, range, count, events}, or why it could not read. */
     static JSONObject read(Context context, String words, boolean details, ZonedDateTime now) {
         CalendarQuery.Range range = CalendarQuery.range(words, now);
@@ -227,5 +374,6 @@ final class PhoneCalendar {
     }
 
     private static String string(Cursor c, String column) { int i = c.getColumnIndex(column); return i < 0 || c.isNull(i) ? "" : String.valueOf(c.getString(i)); }
+    private static long longValue(Cursor c, String column) { int i = c.getColumnIndex(column); return i < 0 || c.isNull(i) ? 0 : c.getLong(i); }
     private static int integer(Cursor c, String column, int otherwise) { int i = c.getColumnIndex(column); return i < 0 || c.isNull(i) ? otherwise : c.getInt(i); }
 }

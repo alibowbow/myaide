@@ -24,8 +24,8 @@ import org.json.JSONObject;
  * 작업창 answers drawn as the main chat draws them (RichAnswer): prose, tables, code cards, sandboxed visuals and the next
  * requests an answer suggests. The room is drawn again whole whenever it changes, and a room holds many long answers, so
  * each drawn answer is kept by room, place, text and mode and put back as it is (a page is loaded once, not on every
- * redraw); answers a drawing did not show are freed after it, pages included. Only the newest answers' visuals run
- * inline, MainChatPage.LIVE_VISUALS in all; pages pause while their screen is hidden. The answer being written is drawn
+ * redraw); answers a drawing did not show are freed after it, pages included. HTML remains a tap-to-open card even
+ * in the newest answers; other inline pages pause while their screen is hidden. The answer being written is drawn
  * by RichAnswer.Live and kept across redraws of its room the same way.
  */
 final class WorkAnswers {
@@ -37,7 +37,7 @@ final class WorkAnswers {
         /** A suggested request the user tapped: into the message box, never sent from here. */
         void suggest(String text);
         /** A long press on a table or a card: the answer's own actions (read aloud, keep, share). Prose is selectable instead. */
-        void menu(JSONObject thread, JSONObject message);
+        void menu(android.view.View at, JSONObject thread, JSONObject message);
         void error(String message);
     }
     private final Activity activity; private final Ui ui; private final Screen screen;
@@ -107,8 +107,8 @@ final class WorkAnswers {
     }
 
     /**
-     * The answer being written in this room, drawn as it arrives: only what is still open is drawn again, visuals run once
-     * their fence has closed. A redraw of the same room gets the same views back.
+     * The answer being written in this room, drawn as it arrives: only what is still open is drawn again. Completed HTML
+     * blocks stay dormant until opened explicitly. A redraw of the same room gets the same views back.
      */
     View draft(String room, String text) {
         if (writing == null || !writingRoom.equals(room)) {
@@ -156,9 +156,11 @@ final class WorkAnswers {
                 try { Dialog viewer = RichAnswer.viewer(activity, ui, block, this); viewers.removeIf(d -> !d.isShowing()); viewers.add(viewer); viewer.show(); }
                 catch (RuntimeException unavailable) { screen.error("이 기기에서 시각화를 열지 못했어요. 코드 복사로 내용을 확인할 수 있어요."); }
             }
-            @Override public void menu() { if (holder.thread != null && holder.message != null) screen.menu(holder.thread, holder.message); }
+            @Override public void menu(android.view.View at) { if (holder.thread != null && holder.message != null) screen.menu(at, holder.thread, holder.message); }
             @Override public void suggest(String text) { screen.suggest(text); }
             @Override public boolean selectable() { return true; }
+            // 작업챗에서는 답변 작성 중이나 이전 대화를 다시 열 때도 HTML과 WebGL을 자동 실행하지 않는다.
+            @Override public boolean inlineHtml() { return false; }
         };
     }
 }

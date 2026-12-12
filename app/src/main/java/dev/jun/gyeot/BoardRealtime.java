@@ -21,7 +21,7 @@ final class BoardRealtime implements BoardVoice.LiveVoice.Line {
     static BoardVoice.LiveVoice.Lines lines(android.content.Context context, AppStore store, RealtimeVoice.Kind kind) {
         return (model, voice, events) -> {
             String picked = store.pickedVoice(kind);
-            if (kind == RealtimeVoice.Kind.GPT && RealtimeVoice.live(picked) && store.codexImages.connected()) return new LiveLine(context, store, picked, events);
+            if (kind == RealtimeVoice.Kind.GPT && RealtimeVoice.live(picked) && store.gptLiveOpens()) return new LiveLine(context, store, picked, events);
             BoardRealtime line = new BoardRealtime(store, kind, voice, events); line.connect(); return line;
         };
     }
@@ -87,7 +87,7 @@ final class BoardRealtime implements BoardVoice.LiveVoice.Line {
                 VoiceCredentials.Credential credential = VoiceCredentials.get(store, kind, null);
                 if (credential == null) { fail(kind.label + " 음성으로 읽으려면 " + (kind == RealtimeVoice.Kind.GPT ? "Codex 로그인이나 OpenAI API 키" : "Grok 로그인이나 xAI API 키") + "가 필요해요.", false); return; }
                 if (closed) return;
-                WebSocketClient client = new WebSocketClient(URI.create(kind.url()), new Draft_6455(), Map.of("Authorization", "Bearer " + credential.token()), 15_000) {
+                WebSocketClient client = new WebSocketClient(URI.create(store.realtimeUrl(kind)), new Draft_6455(), Map.of("Authorization", "Bearer " + credential.token()), 15_000) {
                     @Override public void onOpen(ServerHandshake handshake) {
                         send(RealtimeVoice.narrator(kind, GeminiProtocol.NARRATION, voice).toString());
                         // A server that takes the session without saying so is ready anyway.

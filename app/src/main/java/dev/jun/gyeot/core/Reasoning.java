@@ -12,6 +12,33 @@ public final class Reasoning {
         "default_reasoning_level", "default_reasoning_effort", "defaultReasoningEffort", "supports_reasoning"};
     private static final List<String> ORDER = List.of("none", "minimal", "low", "medium", "high", "xhigh", "max", "ultra");
     private Reasoning() {}
+    /**
+     * GPT-6.3 Astra's persistent reasoning (2026-12-11, 준: "6.3은 persistant모드가 추가됐어"): not a depth but up to 24 hours
+     * for a turn, tools' waiting included. Offered as one more choice beside the levels of the models that have it; sent as
+     * reasoning.experimental.persistent.deadline "24h" with no effort and the hosted clock tool (openai-python's Reasoning
+     * type: "set deadline to "24h", enable the clock tool, and omit reasoning.effort"; OpenAiProtocol.request).
+     */
+    public static final String PERSISTENT = "persistent";
+    /** The models that take it: GPT-6.3 Astra and its dated snapshots. */
+    public static boolean persistentModel(String id) {
+        String family = id == null ? "" : id.toLowerCase(Locale.ROOT).replaceFirst("-\\d{4}-\\d{2}-\\d{2}$", "");
+        return family.equals("gpt-6.3-astra");
+    }
+    /** How deep a level thinks: none 0 … ultra 7 (unknown and the model default -1), for listing them shallow to deep. */
+    public static int rank(String effort) { return ORDER.indexOf(effort == null ? "" : effort); }
+    /**
+     * The level a voice turn asks for (퍼레's voice talk; 준's log 2026-12-11 14:21, "딜레이가 ㄷㄷ": GPT-6-Luna took 2.2 s for two
+     * short sentences): the one chosen for the model; when none was (기본), Low where the model offers it and its own default
+     * thinks more or is not told (a provider's unsaid default is Medium or more). 준 had 퍼레 on 낮음 before ("…하이드로젠 낮음으로").
+     */
+    public static String forVoice(Profile p, String chosen) {
+        if (p == null) return chosen == null ? "" : chosen;
+        String c = p.normalize(chosen == null ? "" : chosen);
+        // A spoken turn never thinks for hours: persistent (GPT-6.3 Astra's 24-hour mode) is taken as no choice here.
+        if (!c.isEmpty() && !PERSISTENT.equals(c)) return c;
+        int d = rank(p.defaultEffort);
+        return p.efforts.contains("low") && (d < 0 || d > rank("low")) ? "low" : "";
+    }
 
     public static final class Profile {
         public final List<String> efforts;
@@ -57,6 +84,7 @@ public final class Reasoning {
             case "xhigh" -> "Extra High";
             case "max" -> "Max";
             case "ultra" -> "Ultra";
+            case PERSISTENT -> "Persistent";
             default -> "기본";
         };
     }
@@ -77,6 +105,7 @@ public final class Reasoning {
             case "xhigh" -> "Extra high · 매우 높음";
             case "max" -> "Max · 최대";
             case "ultra" -> "Ultra · 최고";
+            case PERSISTENT -> "Persistent · 지속 추론";
             default -> "모델 기본값";
         };
     }
@@ -88,6 +117,13 @@ public final class Reasoning {
         return profile(id, (JSONObject) null);
     }
     public static Profile profile(String id, JSONObject model) {
+        Profile p = levels(id, model);
+        // Persistent beside the levels where the model has it (an advertised list rarely names it: it is no level).
+        if (!persistentModel(id) || p.efforts.isEmpty() || p.efforts.contains(PERSISTENT)) return p;
+        List<String> with = new ArrayList<>(p.efforts); with.add(PERSISTENT);
+        return new Profile(with, p.defaultEffort, p.advertised, p.known);
+    }
+    private static Profile levels(String id, JSONObject model) {
         if (model != null) {
             if (model.has("supports_reasoning") && !model.optBoolean("supports_reasoning", true)) return new Profile(List.of(), "", true, true);
             for (String key : new String[]{"supported_reasoning_levels", "supported_reasoning_efforts", "supportedReasoningEfforts", "reasoningEfforts"}) {
@@ -108,7 +144,8 @@ public final class Reasoning {
         String family = id == null ? "" : id.toLowerCase(Locale.ROOT).replaceFirst("-\\d{4}-\\d{2}-\\d{2}$", "");
         Profile fallback = switch (family) {
             // GPT-6.2 Astra and Sol: their model pages say only that none is rejected, so each keeps the levels of the model it follows.
-            case "gpt-6-astra", "gpt-6.2-astra" -> fallback("", "low", "medium", "high", "xhigh", "max");
+            // GPT-6.3 Astra (2026-12-11) follows 6.2 Astra; advertised levels still win.
+            case "gpt-6-astra", "gpt-6.2-astra", "gpt-6.3-astra" -> fallback("", "low", "medium", "high", "xhigh", "max");
             case "gpt-6.1-sol", "gpt-6.2-sol" -> fallback("medium", "low", "medium", "high", "xhigh", "max");
             case "gpt-6.1-terra" -> fallback("medium", "none", "low", "medium", "high", "xhigh", "max"); // API model page, 2026-10-27; advertised levels still win.
             case "gpt-6-sol", "gpt-6-luna", "gpt-5.6", "gpt-5.6-sol", "gpt-5.6-terra", "gpt-5.6-luna" -> fallback("medium", "none", "low", "medium", "high", "xhigh", "max");
@@ -142,7 +179,7 @@ public final class Reasoning {
         }
         public String get(String model, Profile profile) { return profile.normalize(values.optString(model)); }
         public void set(String model, String effort, Profile profile) {
-            if (model == null || model.isBlank() || effort == null || (!effort.isEmpty() && !profile.efforts.contains(effort))) throw new IllegalArgumentException("이 모델이 지원하는 추론 레벨을 골라 주세요.");
+            if (model == null || model.isBlank() || effort == null || (!effort.isEmpty() && !profile.efforts.contains(effort))) throw new IllegalArgumentException("이 모델이 지원하는 생각 깊이를 골라 주세요.");
             try { values.put(model, effort); } catch (Exception e) { throw new IllegalStateException(e); }
         }
         public void migrate(String model, String legacy, Profile profile) {
@@ -150,15 +187,25 @@ public final class Reasoning {
         }
         public String serialize() { return values.toString(); }
     }
-    /** Reject an unsupported selected effort explicitly, rather than silently retrying at a different level. */
+    /** What an answer says when the model refused the level chosen and answered at its own. */
+    public static final String DEFAULT = "이 모델이 고른 생각 깊이를 받지 않아 모델 기본값으로 답했어요.";
+    /**
+     * The provider refused the selected effort (a level the model or connection does not take) before doing any work. The
+     * caller sends the request once more without the level, at the model's own default, and says so under the answer
+     * (DEFAULT), rather than failing the answer for an optional setting (준: "제약덩어리 앱"); the saved choice is not changed.
+     */
     public static boolean rejected(int status, JSONObject body) {
         if (status != 400 && status != 422) return false;
         JSONObject error = body.optJSONObject("error"); if (error == null) error = body;
         String param = error.optString("param"), message = OpenAiProtocol.message(body, "").toLowerCase(Locale.ROOT);
-        return param.equals("reasoning.effort") || param.equals("reasoning_effort") || param.equals("reasoning")
-            || message.contains("reasoning_effort") || message.contains("reasoning.effort") || (message.contains("reasoning") && message.contains("effort"));
+        return param.equals("reasoning.effort") || param.equals("reasoning_effort") || param.equals("reasoning") || param.startsWith("reasoning.experimental")
+            || message.contains("reasoning_effort") || message.contains("reasoning.effort") || (message.contains("reasoning") && message.contains("effort"))
+            // Persistent refused (a connection or plan without it, or its clock tool): the model's default, said under the answer.
+            || message.contains("persistent") || message.contains("reasoning.experimental") || message.matches("(?s).*\\bclock\\b.*");
     }
-    public static String rejection(String model, String effort) {
-        return "이 연결에서 " + model + "의 " + label(effort) + " 추론 설정을 거부했어요. 설정 → ChatGPT에서 모델 새로고침을 누르거나 추론 레벨을 모델 기본값으로 바꿔 주세요.";
+    /** A level at most 낮음 (low) when the model takes low; a lighter one (none, minimal, low) as it is. Plain Java. */
+    public static String atMostLow(String chosen, List<String> levels) {
+        if (chosen == null || chosen.isEmpty() || levels == null || !levels.contains("low")) return chosen;
+        return List.of("none", "minimal", "low").contains(chosen) ? chosen : "low";
     }
 }

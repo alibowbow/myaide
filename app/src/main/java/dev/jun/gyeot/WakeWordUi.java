@@ -43,7 +43,12 @@ final class WakeWordUi {
             && activity.checkSelfPermission(Manifest.permission.BLUETOOTH_CONNECT) == PackageManager.PERMISSION_GRANTED;
     }
     private void ask() { activity.requestPermissions(new String[]{Manifest.permission.RECORD_AUDIO, Manifest.permission.BLUETOOTH_CONNECT}, PERMISSION_REQUEST); }
-    void permissionResult() { if (permitted() && store.settings.getBoolean(WakeWordFiles.ENABLED, false)) WakeWordService.start(activity); refresh.run(); }
+    void permissionResult() {
+        if (permitted() && store.settings.getBoolean(WakeWordFiles.ENABLED, false)) WakeWordService.start(activity);
+        // 근처 기기 just given: 하루 기록 hears the car's link from now on (TriggerWatch.sync opens its door).
+        TriggerWatch.start(activity);
+        refresh.run();
+    }
 
     /**
      * The page, in the order it is set up: the switch first (it says what the standby is doing),
@@ -134,7 +139,7 @@ final class WakeWordUi {
         if (store.voiceActive) { store.error("음성 대화 중에는 녹음할 수 없어요. 대화를 끝낸 뒤 다시 눌러 주세요."); return; }
         TextView line = ui.label("‘" + WakeWordFiles.WORDS[word] + "’라고 한 번 말해 주세요 (" + (index + 1) + " / " + WakeWordFiles.COUNTS[word] + ")", 16, Ui.TEXT);
         line.setPadding(ui.dp(22), ui.dp(16), ui.dp(22), ui.dp(8));
-        AlertDialog dialog = new AlertDialog.Builder(activity).setTitle("듣는 중…").setView(line).setCancelable(false).show();
+        AlertDialog dialog = Ui.dialog(activity).setTitle("듣는 중…").setView(line).setCancelable(false).show();
         new Thread(() -> {
             short[] pcm = capture(RECORD_MS);
             String problem = null;
@@ -161,7 +166,7 @@ final class WakeWordUi {
         if (model == null) { store.error("먼저 “들퍼레”·“퍼레”를 녹음해 주세요."); return; }
         if (store.voiceActive) { store.error("음성 대화 중에는 시험할 수 없어요."); return; }
         TextView line = ui.label("“들퍼레” 또는 “퍼레”라고 말해 보세요.", 16, Ui.TEXT); line.setPadding(ui.dp(22), ui.dp(16), ui.dp(22), ui.dp(8));
-        AlertDialog dialog = new AlertDialog.Builder(activity).setTitle("시험 중 · 10초").setView(line).setNegativeButton("그만", null).show();
+        AlertDialog dialog = Ui.dialog(activity).setTitle("시험 중 · 10초").setView(line).setNegativeButton("그만", null).show();
         WakeWord.Listener listener = new WakeWord.Listener(model);
         boolean[] stop = {false}; dialog.setOnDismissListener(d -> stop[0] = true);
         new Thread(() -> {

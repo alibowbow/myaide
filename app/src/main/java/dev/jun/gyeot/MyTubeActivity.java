@@ -46,6 +46,17 @@ public final class MyTubeActivity extends Activity implements MyTubeChat.Actions
     /** A feed a voice request asked to play (its name, or news / music), taken when the screen shows. */
     static volatile String requested;
     static void ask(String feedOrKind) { requested = feedOrKind == null || feedOrKind.isBlank() ? null : feedOrKind.strip(); }
+    /** Words to search YouTube for, the first video then played (a 나의학교 teacher's mytube_play). */
+    static volatile String searchAndPlay;
+    /** 나의학교's teacher (TeacherTools): 마이튜브 brought up, YouTube searched for the words and the first video played. */
+    static void play(android.content.Context c, String words) {
+        if (words == null || words.isBlank()) return;
+        searchAndPlay = words.strip();
+        new android.os.Handler(android.os.Looper.getMainLooper()).post(() -> {
+            try { c.startActivity(new Intent(c, MyTubeActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_REORDER_TO_FRONT | Intent.FLAG_ACTIVITY_SINGLE_TOP)); }
+            catch (RuntimeException none) { searchAndPlay = null; }
+        });
+    }
     /** The 마이튜브 screen in front, for 음성 대화's functions (VoiceTargets.mytube); null when none. */
     private static java.lang.ref.WeakReference<MyTubeActivity> front = new java.lang.ref.WeakReference<>(null);
     static MyTubeActivity front() { MyTubeActivity a = front.get(); return a == null || a.isDestroyed() ? null : a; }
@@ -54,6 +65,18 @@ public final class MyTubeActivity extends Activity implements MyTubeChat.Actions
 
     private final Handler main = new Handler(Looper.getMainLooper());
     private final ExecutorService work = Executors.newFixedThreadPool(3);
+    /**
+     * The 저장 목록s' own line: their small file changes and look-ups (a list's menu, 목록 지우기's question, every change), one at a
+     * time in the order asked, never behind the network. They went through work, whose three threads the phone fills for seconds
+     * or minutes with the list's pictures (each render asks for them again), a feed being chosen by the AI, a 라이브만 보기 check
+     * and an MP3: a chip held showed nothing, 지우기 changed nothing on the screen, and leaving the screen meanwhile dropped the
+     * delete (work.shutdownNow), so the list stayed (준: "마이튜브 저장목록 지우는게 안돼"). Robolectric's network answered at once,
+     * so the tests passed (MyTubeListDeleteTests holds the network as the phone does). 저장 writes here too (its AI choice alone
+     * waits on work). Never closed: a change asked for is finished even when the screen closes right after, also one that only
+     * arrives then (a 저장 whose AI choice ends after the screen); its one thread ends by itself when idle.
+     */
+    private final ExecutorService edits = new java.util.concurrent.ThreadPoolExecutor(0, 1, 10, java.util.concurrent.TimeUnit.SECONDS,
+        new java.util.concurrent.LinkedBlockingQueue<>(), r -> new Thread(r, "mytube-lists"));
     private final List<Dialog> dialogs = new ArrayList<>();
     private static final LruCache<String, Bitmap> FRAMES = new LruCache<>(80);
     private Ui ui; private MyTubeBook book; private MyTubePlayer player; private AppStore store;
@@ -77,7 +100,7 @@ public final class MyTubeActivity extends Activity implements MyTubeChat.Actions
     private boolean keyboardUp; private int keyboardHeight; private boolean typing;
     /** Under the video, one capsule: 이전 · 10초 뒤로 · 5초 뒤로 · 재생 · 5초 앞으로 · 10초 앞으로 · 다음; 끝내기 beside it (on a YouTube page, ← 목록으로). */
     private ImageView previous, toggle, next; private View transport, backChip; private Ui.Dial endDial;
-    private Button heart, skipChip, speedChip, qualityChip, captureChip, summaryChip, saveChip; private int videoHeight;
+    private Button heart, skipChip, speedChip, qualityChip, captureChip, mp3Chip, summaryChip, saveChip; private int videoHeight;
     /** What a search or a channel lists (videos · shorts · live), and whether by views; the channel shown, when one is. */
     private String listKind = "videos"; private boolean byViews; private MyTube.Channel shownChannel; private LinearLayout listTools;
     /** 크기 조절: the video's height as a share of the screen's, chosen by dragging the bar under the controls (0: fitted). */
@@ -97,7 +120,19 @@ public final class MyTubeActivity extends Activity implements MyTubeChat.Actions
     /** 내용 정리 made in this run, by video. */
     /** 이 영상에 대해 물어보세요: the panel that takes the list's place while it is open. */
     private VideoAskPanel askPanel;
-    private String feedId; private boolean refreshing, destroyed;
+    private String feedId; private boolean destroyed;
+    /** The video whose 저장 목록 is known (savedWhere: the list it is in, null for none), looked up off the main thread as it starts. */
+    private String savedFor; private MyTube.Feed savedWhere;
+    /** Older shapes made today's once, as the screen opens (migrate). */
+    private boolean migrated;
+    /**
+     * Feeds being chosen or checked now, each with its own stop and its own status line: one feed's AI choosing no longer blocks
+     * another's 라이브 확인, and a 저장 목록 no longer shows another feed's "AI가 검색어를 고르는 중" (준: "이건 저장리스트인데 ai검색이 돌아가",
+     * "오션의 증시 라이브가 목록에 안 떠": its check never ran while 최신 AI 뉴스 was being chosen). Main thread.
+     */
+    private final java.util.Map<String, AtomicReference<Runnable>> feedJobs = new java.util.HashMap<>();
+    private final java.util.Map<String, String> feedStatus = new java.util.HashMap<>();
+    private boolean refreshing(MyTube.Feed f) { return f != null && feedJobs.containsKey(f.id()); }
     private final AtomicReference<Runnable> cancel = new AtomicReference<>();
     private final Runnable playerChanged = () -> main.post(this::showPlayer);
 
@@ -121,6 +156,7 @@ public final class MyTubeActivity extends Activity implements MyTubeChat.Actions
             @Override public MyTubePlayer player() { return player; }
             @Override public void closed() { arranged = ""; showPlayer(); }
             @Override public boolean gone() { return destroyed; }
+            @Override public void prepareAudio(Runnable then) { MyTubeActivity.this.prepareAudio("Groq Whisper로 받아 적기", then); }
         });
         body.addView(askPanel.view, new LinearLayout.LayoutParams(-1, 0, 1));
         // The room changed (the composer, the keyboard, turning the phone): a dragged size is kept within it again.
@@ -129,6 +165,9 @@ public final class MyTubeActivity extends Activity implements MyTubeChat.Actions
         root.post(() -> {
             // Under the page: 음성 대화's bar while it talks, else the composer.
             LinearLayout.LayoutParams barAt = new LinearLayout.LayoutParams(-1, -2); barAt.setMargins(ui.dp(12), ui.dp(4), ui.dp(12), ui.dp(6));
+            // The conversation sits right over the composer it belongs to (never up among the feeds).
+            LinearLayout.LayoutParams talkAt = new LinearLayout.LayoutParams(-1, -2); talkAt.setMargins(ui.dp(12), ui.dp(4), ui.dp(12), 0);
+            root.addView(chat.panel, talkAt);
             root.addView(chat.voice.bar(), barAt);
             chat.composer.setBackgroundColor(BG); root.addView(chat.composer, new LinearLayout.LayoutParams(-1, -2));
         });
@@ -170,7 +209,6 @@ public final class MyTubeActivity extends Activity implements MyTubeChat.Actions
         LinearLayout.LayoutParams liveGap = new LinearLayout.LayoutParams(-1, -2); liveGap.bottomMargin = ui.dp(8); content.addView(liveRow, liveGap);
         // 마이튜브 AI: say what to watch or do (typed below, or spoken with 음성 대화).
         chat = new MyTubeChat(this, ui, store, book, work, main, this);
-        LinearLayout.LayoutParams chatGap = new LinearLayout.LayoutParams(-1, -2); chatGap.bottomMargin = ui.dp(8); content.addView(chat.card, chatGap);
         buildPlayer(content);
         // Two rows: 추천, the feeds the AI fills; 저장, the lists of what the user saved (never replaced). One block, which
         // 나란히 보기 sets under the video (arrange).
@@ -193,7 +231,7 @@ public final class MyTubeActivity extends Activity implements MyTubeChat.Actions
         about = ui.label("", 13, MUTED); about.setPadding(0, ui.dp(2), 0, 0); content.addView(about);
         when = ui.label("", 12, MUTED); when.setPadding(0, ui.dp(2), 0, 0); content.addView(when);
         refreshChip = withIcon(ui.smallChip("새로 고르기", this::refresh), R.drawable.ic_refresh);
-        editChip = ui.smallChip("피드 편집", () -> { MyTube.Feed f = feed(); if (f != null) { if (f.saved()) editList(f); else editFeed(f); } });
+        editChip = ui.smallChip("피드 편집", () -> { MyTube.Feed f = feed(); if (f != null) { if (f.saved()) listMenu(f, editChip); else editFeed(f); } });
         feedActions = ui.actions(refreshChip, withIcon(ui.smallChip("모두 재생", () -> playFrom(0)), R.drawable.ic_play), editChip);
         content.addView(feedActions);
         searchPlayAll = withIcon(ui.smallChip("모두 재생", () -> playFound(0)), R.drawable.ic_play);
@@ -209,6 +247,9 @@ public final class MyTubeActivity extends Activity implements MyTubeChat.Actions
         render();
         takeRequest();
         confirmShown();
+        // Made again (the phone took the screen back while the user was away): the summary panel opens where it was.
+        String[] asked = state == null ? null : state.getStringArray("askVideo");
+        if (asked != null && asked.length == 3 && askPanel != null) summarize(new MyTube.Video(asked[0], asked[1], asked[2], "", "", "", ""));
     }
     @Override protected void onNewIntent(Intent intent) { super.onNewIntent(intent); setIntent(intent); takeRequest(); confirmShown(); }
     /** A voice request to open 마이튜브 (app_open_screen mytube) is answered once this screen is really in front. */
@@ -216,7 +257,11 @@ public final class MyTubeActivity extends Activity implements MyTubeChat.Actions
     @Override public void onWindowFocusChanged(boolean focus) { super.onWindowFocusChanged(focus); if (focus) AppNavigator.shown(getIntent(), dev.jun.gyeot.core.AppNavigation.MYTUBE); }
     /** Folding or unfolding keeps this screen (and the video playing); the video's box follows the new width. */
     @Override public void onConfigurationChanged(android.content.res.Configuration config) { super.onConfigurationChanged(config); videoPane.requestLayout(); showPlayer(); }
-    @Override protected void onSaveInstanceState(Bundle state) { super.onSaveInstanceState(state); state.putString("feed", feedId); }
+    @Override protected void onSaveInstanceState(Bundle state) {
+        super.onSaveInstanceState(state); state.putString("feed", feedId);
+        MyTube.Video asking = askPanel == null ? null : askPanel.shown();
+        if (asking != null) state.putStringArray("askVideo", new String[]{asking.id(), asking.title(), asking.channel()});
+    }
     @Override protected void onResume() {
         super.onResume(); AppNavigator.inFront("mytube"); front = new java.lang.ref.WeakReference<>(this); if (chat != null) chat.attach();
         player.listen(playerChanged); if (player.active()) player.attach(screen); player.checkAccount(); showPlayer();
@@ -229,9 +274,13 @@ public final class MyTubeActivity extends Activity implements MyTubeChat.Actions
     }
     @Override protected void onDestroy() {
         destroyed = true; Runnable abort = cancel.getAndSet(null); if (abort != null) abort.run();
-        for (Dialog d : new ArrayList<>(dialogs)) d.dismiss(); work.shutdownNow(); super.onDestroy();
+        for (AtomicReference<Runnable> job : feedJobs.values()) { Runnable stop = job.getAndSet(null); if (stop != null) stop.run(); }
+        for (Dialog d : new ArrayList<>(dialogs)) d.dismiss();
+        // A 저장 whose AI choice never started is kept all the same, in 저장 (it was dropped, the video in no list).
+        for (Runnable dropped : work.shutdownNow()) if (dropped instanceof SavePick pick) savePicked(pick.video, null, pick.done);
+        super.onDestroy();
     }
-    @Override public void onBackPressed() { if (navigation != null && navigation.close()) return; if (askPanel != null && askPanel.isOpen()) { askPanel.close(); return; } if ("full".equals(viewMode)) { setView(lastView); return; } super.onBackPressed(); }
+    @Override public void onBackPressed() { if (navigation != null && navigation.close()) return; if (askPanel != null && askPanel.isOpen()) { askPanel.close(); return; } if ("full".equals(viewMode)) { setView(lastView); return; } if (!HtmlWallpaper.backHome(this)) super.onBackPressed(); }
     /** 보기 바꾸기: 가로 꽉 · 나란히 are remembered; 전체화면 lasts until it is left (✕ on the video, or back). */
     private void setView(String mode) {
         viewMode = mode; if (!"full".equals(mode)) { lastView = mode; store.settings.edit().putString(VIEW, mode).apply(); }
@@ -287,7 +336,7 @@ public final class MyTubeActivity extends Activity implements MyTubeChat.Actions
             panelAt.setMargins(ui.dp(8), ui.dp(4), ui.dp(8), ui.dp(8)); askPanel.view.setLayoutParams(panelAt); askPanel.view.setVisibility(asking ? View.VISIBLE : View.GONE); }
         controlsRow.setVisibility(full || typing ? View.GONE : View.VISIBLE); gripView.setVisibility(fill || typing || shorts ? View.GONE : View.VISIBLE); exitFull.setVisibility(full ? View.VISIBLE : View.GONE);
         // The search box in use: 마이튜브에게 말하기 steps aside, so it never covers the box; it comes back when the search ends.
-        if (chat != null) chat.composer.setVisibility(full || searching || asking ? View.GONE : View.VISIBLE);
+        if (chat != null) { chat.composer.setVisibility(full || searching || asking ? View.GONE : View.VISIBLE); chat.away(full || searching || asking); }
         if (navigation != null) navigation.immersive(full);
         android.view.WindowInsetsController bars = getWindow().getInsetsController();
         if (bars != null) {
@@ -351,6 +400,10 @@ public final class MyTubeActivity extends Activity implements MyTubeChat.Actions
         sideToggle = roundIcon(R.drawable.ic_layers, "나란히 보기 · 왼쪽 영상, 오른쪽 목록", () -> setView("side".equals(viewMode) ? "wide" : "side"));
         views.addView(sideToggle, new LinearLayout.LayoutParams(ui.dp(34), ui.dp(34)));
         views.addView(roundIcon(R.drawable.ic_expand, "전체화면 · 영상만", () -> setView("full")), new LinearLayout.LayoutParams(ui.dp(34), ui.dp(34)));
+        // 공유 (준: "마이튜브 재생시 그 유튜브 주소를 복사할 수가 없어", "공유아이콘 추가하고 유튜브주소 복사할 수 있게 해줘").
+        ImageView share = roundIcon(R.drawable.ic_share, "공유 · 유튜브 주소 복사", null);
+        share.setOnClickListener(this::shareMenu); shareButton = share;
+        views.addView(share, new LinearLayout.LayoutParams(ui.dp(34), ui.dp(34)));
         LinearLayout.LayoutParams viewsAt = new LinearLayout.LayoutParams(-2, -2); viewsAt.leftMargin = ui.dp(6); controls.addView(views, viewsAt);
         // On a YouTube page (a channel, Shorts, the sign-in): YouTube's own controls play it; this goes back to the list.
         backChip = withIcon(ui.smallChip("목록으로", () -> player.stop()), R.drawable.ic_back); backChip.setContentDescription("유튜브 화면 닫고 마이튜브 목록으로");
@@ -408,10 +461,17 @@ public final class MyTubeActivity extends Activity implements MyTubeChat.Actions
         summaryChip = withAiMark(ui.smallChip("요약", () -> { MyTube.Video v = player.current(); if (v != null) summarize(v); }));
         LinearLayout.LayoutParams chipGapLeft = new LinearLayout.LayoutParams(-2, -2); chipGapLeft.leftMargin = ui.dp(6);
         qualityRow.addView(captureChip, chipGapLeft);
+        // MP3: the video's sound, made in the app's Linux, into 들퍼레/마이튜브 오디오 (YouTubeAudio).
+        mp3Chip = withIcon(ui.smallChip("MP3", this::saveMp3), R.drawable.ic_download); mp3Chip.setContentDescription("MP3로 받기 · 들퍼레/" + SharedMediaOutput.AUDIO);
+        LinearLayout.LayoutParams mp3At = new LinearLayout.LayoutParams(-2, -2); mp3At.leftMargin = ui.dp(6); qualityRow.addView(mp3Chip, mp3At);
         LinearLayout.LayoutParams chipGapLeft2 = new LinearLayout.LayoutParams(-2, -2); chipGapLeft2.leftMargin = ui.dp(6);
         qualityRow.addView(summaryChip, chipGapLeft2);
-        // 저장: into the 저장 feed, the first feed chip, to watch again whenever (the AI never replaces what is there).
-        saveChip = withIcon(ui.smallChip("저장", this::saveCurrent), R.drawable.ic_add); saveChip.setContentDescription("저장 · 저장 피드에 넣기");
+        // 저장: a tap saves where 마이튜브 AI picks (저장 without one); held, 준 picks the list. Saved, it reads 저장됨 · 운동 ⌄ and a
+        // tap changes the list (paintSave).
+        saveChip = withIcon(ui.smallChip("저장", this::saveTap), R.drawable.ic_add);
+        saveChip.setSingleLine(true); saveChip.setEllipsize(TextUtils.TruncateAt.END); saveChip.setMaxWidth(ui.dp(200));
+        saveChip.setOnLongClickListener(v -> { MyTube.Video now = player.current(); if (now != null) saveMenu(saveChip, now); return true; });
+        paintSave(null);
         LinearLayout.LayoutParams chipGapLeft3 = new LinearLayout.LayoutParams(-2, -2); chipGapLeft3.leftMargin = ui.dp(6);
         qualityRow.addView(saveChip, chipGapLeft3);
         LinearLayout.LayoutParams skipAt = new LinearLayout.LayoutParams(-2, -2); skipAt.leftMargin = ui.dp(6); qualityRow.addView(skipChip, skipAt);
@@ -422,6 +482,31 @@ public final class MyTubeActivity extends Activity implements MyTubeChat.Actions
         content.addView(playerCard, 0);
     }
     /** A round icon button for the controls capsule. */
+    /** The share icon by the player's view buttons (for the screen tests). */
+    ImageView shareButton;
+    /** The video playing on YouTube: its own address (a Short plays at it too). Null with none. */
+    static String link(MyTube.Video video) {
+        return video == null || video.id() == null || video.id().isBlank() ? null : "https://www.youtube.com/watch?v=" + video.id();
+    }
+    /** 공유: a small menu from the icon, the address copied or handed to another app. */
+    private void shareMenu(View anchor) {
+        MyTube.Video video = player == null ? null : player.current(); String url = link(video);
+        if (url == null) { toast("지금 재생 중인 영상이 없어요."); return; }
+        // The app's menu at the icon (Ui.Menu), as every menu is; Android's PopupMenu looked like no other menu in the app.
+        ui.menu(video.title() == null || video.title().isBlank() ? "공유" : video.title())
+            .item(R.drawable.ic_copy, "유튜브 주소 복사", () -> copyLink(this, url))
+            .item(R.drawable.ic_share, "다른 앱으로 공유", () -> {
+                android.content.Intent send = new android.content.Intent(android.content.Intent.ACTION_SEND).setType("text/plain").putExtra(android.content.Intent.EXTRA_TEXT, url);
+                if (video.title() != null && !video.title().isBlank()) send.putExtra(android.content.Intent.EXTRA_SUBJECT, video.title());
+                try { startActivity(android.content.Intent.createChooser(send, "유튜브 주소 공유")); } catch (RuntimeException none) { copyLink(this, url); }
+            })
+            .show(anchor);
+    }
+    /** The address on the clipboard (the phone says so itself). */
+    static void copyLink(android.content.Context c, String url) {
+        android.content.ClipboardManager clip = c.getSystemService(android.content.ClipboardManager.class);
+        if (clip != null) clip.setPrimaryClip(android.content.ClipData.newPlainText("유튜브 주소", url));
+    }
     private ImageView roundIcon(int icon, String name, Runnable action) {
         ImageView b = ui.quietIcon(icon, name, action); b.setPadding(ui.dp(8), ui.dp(8), ui.dp(8), ui.dp(8)); b.setImageTintList(android.content.res.ColorStateList.valueOf(TEXT)); return b;
     }
@@ -531,7 +616,7 @@ public final class MyTubeActivity extends Activity implements MyTubeChat.Actions
         qualityChip.setContentDescription("화질, " + chosen + (playingAt.isEmpty() ? "" : ", 지금 " + playingAt) + ", 눌러서 바꾸기");
         qualityChip.setVisibility(player.active() ? View.VISIBLE : View.GONE);
         captureChip.setVisibility(player.active() ? View.VISIBLE : View.GONE); summaryChip.setVisibility(player.active() ? View.VISIBLE : View.GONE);
-        saveChip.setVisibility(player.active() ? View.VISIBLE : View.GONE);
+        saveChip.setVisibility(player.active() ? View.VISIBLE : View.GONE); paintSave(now);
         markPlaying();
     }
 
@@ -543,20 +628,23 @@ public final class MyTubeActivity extends Activity implements MyTubeChat.Actions
     }
     private void render() {
         renderLiveChannels();
-        migrate();
+        if (!migrated) { migrated = true; migrate(); }
         List<MyTube.Feed> feeds = new ArrayList<>(book.feeds()); MyTube.Feed shown = searched != null ? null : feed();
         if (shown != null) { feedId = shown.id(); store.settings.edit().putString("mytubeFeed", feedId).apply(); }
-        // 추천: the feeds the AI fills. 저장: the lists of what the user saved, 저장 first (where 저장 goes when no AI chose).
+        // 추천: the feeds the AI fills. 저장: the lists of what the user saved, in the order 준 gives them (앞으로 · 뒤로).
         List<MyTube.Feed> lists = new ArrayList<>(); for (MyTube.Feed f : feeds) if (f.saved()) lists.add(f);
         feeds.removeAll(lists);
-        lists.sort(java.util.Comparator.comparing((MyTube.Feed f) -> !MyTube.SAVED_FEED_NAME.equals(f.name())));
         chips.removeAllViews(); savedChips.removeAllViews();
         rowLabel(chips, "추천");
         for (MyTube.Feed f : feeds) chips.addView(feedChip(f), chipAfter());
         Button add = ui.smallChip("＋ 피드", () -> editFeed(null)); chips.addView(add);
         rowLabel(savedChips, "저장");
         for (MyTube.Feed f : lists) savedChips.addView(feedChip(f), chipAfter());
-        if (lists.isEmpty()) savedChips.addView(ui.label("영상에서 ‘저장’을 누르면 주제별 목록이 생겨요", 12, MUTED));
+        if (lists.isEmpty()) { TextView hint = ui.label("영상의 ‘저장’으로 모여요", 12, MUTED); hint.setGravity(Gravity.CENTER_VERTICAL); savedChips.addView(hint, chipAfter()); }
+        // ＋ 새 목록: 준 makes a list himself (it was made only by the AI while saving).
+        Button make = ui.smallChip("＋ 새 목록", this::newList); make.setContentDescription("새 저장 목록 만들기");
+        savedChips.addView(make, chipAfter());
+        savedChips.addView(summarizedChip(), chipAfter());
         list.removeAllViews();
         searchActions.setVisibility(searched != null && !searching ? View.VISIBLE : View.GONE);
         searchPlayAll.setVisibility(found.isEmpty() ? View.GONE : View.VISIBLE);
@@ -584,34 +672,169 @@ public final class MyTubeActivity extends Activity implements MyTubeChat.Actions
             List<MyTube.Channel> kept = book.sources(shown.id());
             StringBuilder names = new StringBuilder(); for (MyTube.Channel c : kept) names.append(names.length() == 0 ? "" : " · ").append(c.title());
             header.setText(shown.name() + " · " + (liveList ? "라이브만" : "저장 목록"));
-            about.setText(liveList ? (kept.isEmpty() ? "채널이 아직 없어요 · ‘목록 편집’이나 채널의 ‘저장’으로 넣어 주세요" : "채널 · " + names + "\n지금 방송 중인 라이브만 보여요")
+            about.setText(liveList ? (kept.isEmpty() ? "채널이 아직 없어요 · ‘목록 편집’의 ‘영상·채널 정리’나 채널의 ‘저장’으로 넣어 주세요" : "채널 · " + names + "\n지금 방송 중인 라이브만 보여요")
                 : "직접 저장한 영상 · AI가 바꾸지 않아요" + (kept.isEmpty() ? "" : "\n채널 · " + names));
             long checked = book.refreshedAt(shown.id());
             when.setText(liveList && checked > 0 ? "확인한 때 · " + ago(checked) : "");
             List<MyTube.Video> saved = book.videos(shown.id());
-            if (saved.isEmpty() && !refreshing) { TextView empty = ui.label(liveList ? "지금 방송 중인 라이브가 없어요" : "영상을 보다가 ‘저장’을 누르면 여기에 모여요", 14, MUTED); empty.setPadding(0, ui.dp(12), 0, 0); list.addView(empty); }
-            for (int i = 0; i < saved.size(); i++) { int index = i; list.addView(videoRow(saved.get(i), () -> playFrom(index))); }
+            if (saved.isEmpty() && !refreshing(shown)) { TextView empty = ui.label(liveList ? "지금 방송 중인 라이브가 없어요" : "비어 있어요 · 영상의 ‘저장’을 길게 누르면 이 목록을 골라 넣어요", 14, MUTED); empty.setPadding(0, ui.dp(12), 0, 0); list.addView(empty); }
+            // A page at a time (a list keeps every video saved into it): the rest with "N개 더 보기".
+            if (!shown.id().equals(savedRowsOf)) { savedRowsOf = shown.id(); savedRows = LIST_PAGE; }
+            int drawn = Math.min(savedRows, saved.size());
+            for (int i = 0; i < drawn; i++) { int index = i; list.addView(videoRow(saved.get(i), () -> playFrom(index))); }
+            if (saved.size() > drawn) {
+                // In a row of its own: markPlaying sets each line of the list's background (and would take the chip's capsule).
+                LinearLayout moreRow = ui.row(); moreRow.setPadding(0, ui.dp(6), 0, ui.dp(6));
+                moreRow.addView(ui.smallChip((saved.size() - drawn) + "개 더 보기", () -> { savedRows += LIST_PAGE; render(); }));
+                list.addView(moreRow);
+            }
             markPlaying(); tidyHeadings();
             return;
         }
-        header.setText(shown.name() + " · " + shown.label() + (shown.kind() == MyTube.Kind.NEWS ? " (" + Math.max(1, shown.days()) + "일)" : ""));
+        header.setText(shown.name() + " · " + shown.label() + shown.periodNote());
         StringBuilder sources = new StringBuilder(); for (MyTube.Channel c : book.sources(shown.id())) sources.append(sources.length() == 0 ? "" : " · ").append(c.title());
         about.setText(shown.about() + (shown.kind() == MyTube.Kind.VIDEOS && !shown.channel().isBlank() ? "\n기준 채널 · " + shown.channel() : "")
             + (sources.length() == 0 ? "" : "\n저장한 채널 · " + sources + (shown.liveOnly() ? " (방송 중이면 맨 위)" : "")));
         long at = book.refreshedAt(shown.id());
         when.setText(at == 0 ? "아직 고르지 않았어요" : "고른 때 · " + ago(at));
         List<MyTube.Video> videos = book.videos(shown.id());
-        if (videos.isEmpty() && !refreshing) { TextView empty = ui.label("‘새로 고르기’를 누르면 AI가 유튜브에서 골라 와요.", 14, MUTED); empty.setPadding(0, ui.dp(12), 0, 0); list.addView(empty); }
+        if (videos.isEmpty() && !refreshing(shown)) { TextView empty = ui.label("‘새로 고르기’를 누르면 AI가 유튜브에서 골라 와요.", 14, MUTED); empty.setPadding(0, ui.dp(12), 0, 0); list.addView(empty); }
         for (int i = 0; i < videos.size(); i++) { int index = i; list.addView(videoRow(videos.get(i), () -> playFrom(index))); }
         markPlaying(); tidyHeadings();
     }
+    /** How many of the 저장 목록 on screen are drawn (LIST_PAGE more with each "N개 더 보기"), and which list that is. */
+    private int savedRows = LIST_PAGE; private String savedRowsOf = "";
     /** A feed's or a list's chip: the slim capsule of ＋ 피드 beside it, the accent when shown; ● before a list that shows live broadcasts. */
     private Button feedChip(MyTube.Feed f) {
-        Button chip = ui.smallChip((f.saved() && book.liveWatch(f.id()) ? "● " : "") + f.name(), () -> { searched = null; feedId = f.id(); render(); refreshIfStale(); });
+        Button chip = ui.smallChip((f.saved() && book.liveWatch(f.id()) ? "● " : "") + f.name(), () -> { searched = null; feedId = f.id(); render(); status(feedStatus.getOrDefault(f.id(), "")); refreshIfStale(); });
         boolean on = searched == null && f.id().equals(feedId);
         chip.setBackground(ui.centeredCapsule(on ? ACCENT : FILL, ui.dp(28))); chip.setPadding(ui.dp(12), 0, ui.dp(12), 0);
         chip.setTextColor(on ? ON_ACCENT : TEXT); chip.setSelected(on);
+        chip.setTag(f.id());
+        // A 저장 목록 held: its menu (이름 바꾸기, 영상·채널 정리, 라이브만 보기, 앞으로 · 뒤로, 목록 지우기).
+        if (f.saved()) { chip.setOnLongClickListener(v -> { listMenu(f, v); return true; }); chip.setContentDescription(f.name() + " 저장 목록 · 길게 누르면 이름 바꾸기, 정리, 순서, 지우기"); }
         return chip;
+    }
+    // ── MP3 ────────────────────────────────────────────────────────────
+
+    private boolean mp3Busy;
+    /** An MP3 is being made now (RunningWork: an update would stop it). */
+    static volatile boolean mp3Running;
+    /**
+     * The playing video's sound as an MP3 in 들퍼레/마이튜브 오디오. The first time, the app's Linux and its tools (Python,
+     * ffmpeg, yt-dlp) are put in, each after the user says so; then the MP3 is made off the main thread.
+     */
+    private void saveMp3() {
+        MyTube.Video v = player.current();
+        if (v == null) { toast("재생 중인 영상이 없어요"); return; }
+        if (v.live()) { toast("실시간 방송은 MP3로 받을 수 없어요"); return; }
+        if (mp3Busy) { toast("MP3를 만드는 중이에요"); return; }
+        if (!YouTubeAudio.mp3Ready(this)) { prepareAudio("MP3", this::saveMp3); return; }
+        mp3Busy = true; mp3Chip.setEnabled(false); mp3Chip.setText("MP3 만드는 중…");
+        android.content.Context app = getApplicationContext();
+        work.execute(() -> {
+            String done = makeMp3(app, v.id(), v.title());
+            main.post(() -> { mp3Busy = false; if (isDestroyed()) return; mp3Chip.setEnabled(true); mp3Chip.setText("MP3"); toast(done); });
+        });
+    }
+    /** The video MP3 is being made of now: {id, title}, or null (RunningWork: an update makes it again, into the same file). */
+    static volatile String[] mp3Now;
+    /**
+     * The video's sound as an MP3 in 들퍼레/마이튜브 오디오, on the calling (worker) thread; what to say of it. Also what an
+     * update starts again (RunningWork): the same video goes to the same name, never a second file.
+     */
+    static String makeMp3(android.content.Context app, String id, String title) {
+        mp3Running = true; mp3Now = new String[]{id, title == null ? "" : title}; RunningWork.poke();
+        String said; java.io.File file = null;
+        try {
+            file = YouTubeAudio.mp3(app, id, null);
+            String name = mp3Name(title, id);
+            try (java.io.InputStream in = new java.io.FileInputStream(file)) {
+                SharedMediaOutput.save(app, "mytube-mp3-" + id + "-" + file.length(), SharedMediaOutput.AUDIO, name, "audio/mpeg", in, () -> {});
+            }
+            said = "들퍼레/" + SharedMediaOutput.AUDIO + "에 저장했어요 · " + name;
+        } catch (Exception e) { said = "MP3를 만들지 못했어요" + (e.getMessage() == null || e.getMessage().isBlank() ? "" : ": " + e.getMessage()); }
+        finally { YouTubeAudio.forget(file); mp3Running = false; mp3Now = null; RunningWork.poke(); }
+        return said;
+    }
+    /**
+     * The audio tools (Python, ffmpeg, yt-dlp) in the app's Linux, each step after the user says so, then then (for the MP3,
+     * or 대본 보기 with Groq Whisper). why: what they are for, in the question.
+     */
+    void prepareAudio(String why, Runnable then) {
+        if (!LinuxRuntime.supported(this)) { toast("이 휴대폰에서는 앱 안 리눅스를 쓸 수 없어서 오디오 도구를 쓸 수 없어요"); return; }
+        if (!LinuxRuntime.installed(this)) { installLinuxThen(why, () -> prepareAudio(why, then)); return; }
+        if (YouTubeAudio.mp3Ready(this)) { then.run(); return; }
+        ui.confirm(why + "에는 앱 안 리눅스의 오디오 도구가 필요해요. 처음 한 번 Python·ffmpeg·yt-dlp를 받아요(몇십 MB, 몇 분). MP3 받기와, 자막 없는 영상을 Groq Whisper가 받아 적을 때 같이 써요.", "도구 받기", () -> {
+            LabPython.prepare(this);
+            LinuxTerminal.show(this, ui, "유튜브 오디오 도구 준비", "pacman으로 Python과 ffmpeg를, GitHub에서 yt-dlp를 받아요. 끝나면 닫아 주세요.", YouTubeAudio.installCommand(), null,
+                () -> { if (!isDestroyed() && YouTubeAudio.mp3Ready(this)) then.run(); });
+        }).show();
+    }
+    private void installLinuxForMp3() { installLinuxThen("MP3", this::saveMp3); }
+    /** The app's Linux, put in after the user says so (as 연구실's 진행판 does), then then. */
+    private void installLinuxThen(String why, Runnable then) {
+        if (LinuxRuntime.busy) { toast("앱 안 리눅스를 설치하는 중이에요"); return; }
+        if (LinuxRuntime.free(this) < LinuxRuntime.needed()) { toast("저장 공간이 부족해요. " + LinuxRuntime.mb(LinuxRuntime.needed()) + "가 필요해요."); return; }
+        ui.confirm(why + "는 앱 안 리눅스(" + LinuxRuntime.DISTRIBUTION + ")에서 해요. 리눅스를 먼저 설치할까요? 다운로드 " + LinuxRuntime.mb(LinuxRuntime.ARCHIVE_BYTES) + ".", "리눅스 설치", () -> {
+            mp3Busy = true; mp3Chip.setEnabled(false); mp3Chip.setText("리눅스 설치 중…");
+            android.content.Context app = getApplicationContext();
+            new Thread(() -> {
+                String failed = null;
+                try { LinuxRuntime.install(app, () -> {}); } catch (Exception e) { failed = e.getMessage() == null ? "설치하지 못했어요." : e.getMessage(); }
+                String trouble = failed;
+                main.post(() -> { mp3Busy = false; if (isDestroyed()) return; mp3Chip.setEnabled(true); mp3Chip.setText("MP3"); if (trouble != null) toast(trouble); else then.run(); });
+            }, "gyeot-linux-install").start();
+        }).show();
+    }
+    /** The video's title as a file name (no slashes, quotes or control characters), at most 80 characters. */
+    private static String mp3Name(String title, String id) {
+        String base = title == null ? "" : title.replaceAll("[\\\\/:*?\"<>|\\p{Cntrl}]+", " ").replaceAll("\\s+", " ").strip();
+        if (base.length() > 80) base = base.substring(0, 80).strip();
+        if (base.isEmpty() || base.equals(".") || base.equals("..")) base = id;
+        return base + ".mp3";
+    }
+
+    // ── 요약한 영상 ────────────────────────────────────────────────────
+
+    /** 요약한 영상: at the end of the 저장 row, the videos summed up or asked about here (VideoAskPanel keeps the last VideoChat.KEPT). */
+    private Button summarizedChip() {
+        Button chip = withAiMark(ui.smallChip("요약한 영상", this::showSummarized));
+        chip.setBackground(ui.centeredCapsule(FILL, ui.dp(28))); chip.setPadding(ui.dp(12), 0, ui.dp(12), 0); chip.setTextColor(TEXT);
+        chip.setContentDescription("요약한 영상 목록 보기");
+        return chip;
+    }
+    /** The kept conversations are read off the main thread (the file once), then listed. */
+    private void showSummarized() {
+        android.content.Context app = getApplicationContext();
+        work.execute(() -> { List<VideoChat.Kept> kept = VideoAskPanel.saved(app); main.post(() -> { if (!isFinishing() && !isDestroyed()) summarizedSheet(kept); }); });
+    }
+    /** All of them, newest first, one slim row each (a small frame, the title, channel · when); a tap plays it with its summary open. */
+    private void summarizedSheet(List<VideoChat.Kept> kept) {
+        List<VideoChat.Kept> newest = new ArrayList<>(kept); newest.sort((a, b) -> Long.compare(b.at(), a.at()));
+        Ui.Sheet sheet = ui.selectionSheet("요약한 영상", newest.isEmpty() ? "영상에서 ‘요약’을 누르면 여기에 모여요" : "최근 " + newest.size() + "개 · 누르면 영상과 요약이 함께 열려요");
+        sheet.primary.setVisibility(View.GONE);
+        dialogs.add(sheet); sheet.setOnDismissListener(d -> dialogs.remove(sheet));
+        List<MyTube.Video> videos = new ArrayList<>();
+        for (VideoChat.Kept k : newest) videos.add(new MyTube.Video(k.id(), k.title(), k.channel(), "", "", "", ""));
+        MyTube.Feed from = new MyTube.Feed("summarized", "요약한 영상", MyTube.Kind.VIDEOS, "", "", 0);
+        for (int i = 0; i < newest.size(); i++) {
+            VideoChat.Kept k = newest.get(i); int index = i;
+            LinearLayout row = ui.row(); row.setPadding(ui.dp(4), ui.dp(5), ui.dp(4), ui.dp(5));
+            ImageView frame = new ImageView(this); frame.setScaleType(ImageView.ScaleType.CENTER_CROP); frame.setBackground(ui.shape(FILL, 8)); frame.setClipToOutline(true);
+            frame.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+            row.addView(frame, new LinearLayout.LayoutParams(ui.dp(64), ui.dp(36))); loadFrame(frame, k.id(), false);
+            LinearLayout words = ui.column(); words.setPadding(ui.dp(10), 0, 0, 0);
+            TextView title = ui.text(k.title().isBlank() ? "제목 없는 영상" : k.title(), 14, 560, TEXT); title.setSingleLine(true); title.setEllipsize(TextUtils.TruncateAt.END);
+            TextView meta = ui.label(join(k.channel(), ago(k.at())), 12, MUTED); meta.setSingleLine(true); meta.setEllipsize(TextUtils.TruncateAt.END);
+            words.addView(title); words.addView(meta);
+            row.addView(words, new LinearLayout.LayoutParams(0, -2, 1));
+            row.setContentDescription(title.getText() + ", " + meta.getText() + ". 누르면 영상과 요약이 함께 열려요");
+            row.setOnClickListener(v -> { sheet.dismiss(); player.play(from, videos, index); player.attach(screen); summarize(videos.get(index)); });
+            Ui.pressable(row, true);
+            sheet.body.addView(row, new LinearLayout.LayoutParams(-1, -2));
+        }
+        sheet.show();
     }
     private LinearLayout.LayoutParams chipAfter() { LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(-2, -2); p.rightMargin = ui.dp(8); return p; }
     /** 추천 · 저장 at the start of their rows, the same width so both rows' chips line up. */
@@ -626,6 +849,7 @@ public final class MyTubeActivity extends Activity implements MyTubeChat.Actions
     private void migrate() {
         try {
             for (MyTube.Feed f : book.feeds()) {
+                if (f.saved() && book.mine(f.id())) continue; // a name 준 gave stays
                 String name = MyTube.RENAMED.getOrDefault(f.name(), f.name());
                 boolean toList = MyTube.SAVED_FEED_NAME.equals(name) && !f.saved();
                 if (toList) book.save(new MyTube.Feed(f.id(), name, MyTube.Kind.SAVED, "직접 저장한 영상", "", 0));
@@ -639,8 +863,18 @@ public final class MyTubeActivity extends Activity implements MyTubeChat.Actions
                 book.liveWatch(live.id(), true);
                 for (MyTube.Channel c : earlier) book.removeChannel(c.id());
             }
+            // Lists from before carry no mark of whose they are (the old screen made and renamed lists for 준 too): his, but 저장, once.
+            book.claimLists();
+            // 저장 used to be pinned first in the 저장 row; 준 orders the row now, so it starts where it showed, once.
+            if (!store.settings.getBoolean(LIST_ORDER, false)) {
+                MyTube.Feed kept = book.list(MyTube.SAVED_FEED_NAME);
+                if (kept != null) book.orderLists(List.of(kept.id()));
+                store.settings.edit().putBoolean(LIST_ORDER, true).apply();
+            }
         } catch (Exception ignored) {}
     }
+    /** The 저장 row's order is 준's (set once from the old one, 저장 first). */
+    static final String LIST_ORDER = "mytubeListOrder";
     /** Every channel kept in a 저장 목록 (for 라이브 by name). */
     private List<MyTube.Channel> savedChannels() {
         List<MyTube.Channel> out = new ArrayList<>(book.channels());
@@ -662,7 +896,7 @@ public final class MyTubeActivity extends Activity implements MyTubeChat.Actions
         ImageView frame = new ImageView(this); frame.setScaleType(ImageView.ScaleType.CENTER_CROP); frame.setBackground(ui.shape(FILL, 12)); frame.setClipToOutline(true);
         frame.setContentDescription("영상 중간 장면");
         row.addView(frame, new LinearLayout.LayoutParams(ui.dp(132), ui.dp(74)));
-        loadFrame(frame, v.id());
+        loadFrame(frame, v.id(), v.live());
         LinearLayout text = ui.column(); text.setPadding(ui.dp(12), 0, 0, 0);
         TextView title = ui.text(v.title(), 14, 600, TEXT); title.setMaxLines(2); title.setEllipsize(TextUtils.TruncateAt.END);
         // A broadcast on air: 실시간 in the accent where its length would be, with how many watch.
@@ -711,7 +945,7 @@ public final class MyTubeActivity extends Activity implements MyTubeChat.Actions
         addTool(ui.switcher(kinds, kindAt, i -> { String next = i == 1 ? "shorts" : i == 2 ? "live" : "videos"; if (!next.equals(listKind)) { listKind = next; reload(); } }));
         addTool(ui.switcher(new String[]{channel ? "최신" : "관련", "조회수"}, byViews ? 1 : 0, i -> { boolean views = i == 1; if (views != byViews) { byViews = views; render(); } }));
         // A channel shown: 저장 into a 저장 목록 (with 라이브만 보기, its broadcasts on air show there).
-        if (channel) { MyTube.Channel shownNow = shownChannel; addTool(withIcon(ui.smallChip("저장", () -> saveChannel(shownNow)), R.drawable.ic_add)); }
+        if (channel) { MyTube.Channel shownNow = shownChannel; Button[] keep = {null}; keep[0] = withIcon(ui.smallChip("저장", () -> saveChannel(shownNow, keep[0])), R.drawable.ic_add); addTool(keep[0]); }
         // YouTube itself: the channel's own page (인기순, playlists, community …) or the full results (every kind).
         Button youtube = withIcon(ui.smallChip(channel ? "채널 화면" : "유튜브에서", () -> {
             player.browse(channel ? MyTube.channelPage(shownChannel.path()) : MyTube.resultsPage(searched)); player.attach(screen); showPlayer(); scroll.smoothScrollTo(0, 0);
@@ -816,39 +1050,64 @@ public final class MyTubeActivity extends Activity implements MyTubeChat.Actions
         });
     }
     /**
-     * 저장: the playing video into the feed it fits, chosen by the main chat's AI from what each feed is for (or a new feed
-     * it proposes, made at once); without an AI, the feed it plays from, else 저장. It goes to the top of that feed
-     * and counts as liked there.
+     * 저장: the playing video into the 저장 목록 it fits, chosen by 마이튜브 AI from each list's name and what is in it (or a new
+     * list it names, made at once); without an AI, the list 저장. Named (the AI's {"do":"save","list":"운동"}), into that list,
+     * also when said as ‘운동 목록’ or ‘운동 영상’ (MyTubeBook.listToSave), made when there is none: then it is 준's. It goes to
+     * the top of the list and counts as liked there; the AI never renames one.
      */
-    private void saveCurrent() { saveCurrent(null); }
-    private void saveCurrent(java.util.function.Consumer<String> done) {
+    private void saveCurrent() { saveCurrent(null, null); }
+    private void saveCurrent(String listNamed, java.util.function.Consumer<String> done) {
         MyTube.Video v = player.current(); if (v == null) { if (done != null) done.accept("재생 중인 영상이 없어요"); return; }
-        status("어느 목록에 넣을지 고르는 중");
-        work.execute(() -> {
-            String said;
-            try {
-                // 저장: into the 저장 목록 it fits, chosen by 마이튜브 AI (or a new list it names); without an AI, the list 저장.
-                List<MyTube.Feed> lists = new ArrayList<>(); for (MyTube.Feed f : book.feeds()) if (f.saved()) lists.add(f);
-                MyTube.Feed target = null;
-                try {
-                    MyTube.SavePick pick = MyTube.savePick(MyTubeClient.askMyTube(store, MyTube.SAVE, MyTube.saveListInput(lists, book::pinned, v), cancel), lists);
-                    if (pick != null && pick.feed() != null) target = pick.feed();
-                    else if (pick != null && pick.made() != null) {
-                        for (MyTube.Feed f : lists) if (f.name().equals(pick.made().name())) target = f;
-                        if (target == null) target = book.save(pick.made());
-                    }
-                } catch (java.util.concurrent.CancellationException stop) { throw stop; } catch (Exception noAi) { /* the list 저장 */ }
-                if (target == null) {
-                    for (MyTube.Feed f : lists) if (MyTube.SAVED_FEED_NAME.equals(f.name())) target = f;
-                    if (target == null) target = book.save(MyTube.savedList(MyTube.SAVED_FEED_NAME));
-                }
-                book.keep(target.id(), v.because("직접 저장"));
-                // A broadcast kept: its channel too, so the list can show that channel's broadcasts (라이브만 보기).
-                if (v.live()) { MyTube.Channel from = MyTubeClient.channelOf(v.id(), cancel); if (from != null) book.addSource(target.id(), from); }
-                said = "‘" + target.name() + "’ 목록에 저장했어요" + (!v.live() && book.liveWatch(target.id()) ? " · 라이브만 보기 목록이라 ‘목록 편집’에서 보여요" : "");
-            } catch (Exception e) { said = "저장하지 못했어요" + (e.getMessage() == null ? "." : " · " + e.getMessage()); }
-            String told = said;
-            main.post(() -> { if (destroyed) return; status(""); if (done != null) done.accept(told); else toast(told); render(); });
+        boolean named = listNamed != null && !listNamed.isBlank();
+        status(named ? "‘" + listNamed.strip() + "’에 저장하는 중" : "어느 목록에 넣을지 고르는 중");
+        // On the lists' line, never behind the network (검토: it waited on work behind the pictures, and leaving dropped it);
+        // only the AI's choice waits on work, and its answer comes back here.
+        edits.execute(() -> {
+            if (named) { keepSaved(v, null, () -> book.listToSave(listNamed), done); return; }
+            if (MyTubeClient.myTubeModel(store).isEmpty()) { keepSaved(v, null, null, done); return; } // no AI: 저장
+            List<MyTube.Feed> lists = book.lists();
+            SavePick ask = new SavePick(v, lists, MyTube.saveListInput(lists, book::pinned, v), done);
+            try { work.execute(ask); } catch (java.util.concurrent.RejectedExecutionException closed) { keepSaved(v, null, null, done); }
+        });
+    }
+    /** 마이튜브 AI choosing the list for a 저장 (network, on work); whatever comes of it goes to savePicked. */
+    private final class SavePick implements Runnable {
+        final MyTube.Video video; final List<MyTube.Feed> lists; final String asked; final java.util.function.Consumer<String> done;
+        SavePick(MyTube.Video video, List<MyTube.Feed> lists, String asked, java.util.function.Consumer<String> done) { this.video = video; this.lists = lists; this.asked = asked; this.done = done; }
+        @Override public void run() {
+            MyTube.SavePick pick = null;
+            try { pick = MyTube.savePick(MyTubeClient.askMyTube(store, MyTube.SAVE, asked, cancel), lists); } catch (Exception noChoice) { /* 저장 */ }
+            savePicked(video, pick, done);
+        }
+    }
+    /** The AI's choice for a 저장 (null: none, or the screen closed first), kept on the lists' line. */
+    void savePicked(MyTube.Video v, MyTube.SavePick pick, java.util.function.Consumer<String> done) { edits.execute(() -> keepSaved(v, pick, null, done)); }
+    /**
+     * A 저장 kept (on edits): into the list named, else the one the AI chose as it is now (deleted while it chose: 저장, and said),
+     * else a new list it named (not 준's), else 저장. done (the AI's) hears it even when the screen has closed meanwhile.
+     */
+    private void keepSaved(MyTube.Video v, MyTube.SavePick pick, Change<MyTube.Feed> named, java.util.function.Consumer<String> done) {
+        String said; MyTube.Feed target = null;
+        try {
+            String gone = null;
+            if (named != null) target = named.run();
+            else if (pick != null && pick.feed() != null) { target = book.feed(pick.feed().id()); if (target == null) gone = pick.feed().name(); }
+            // A new name: the list there by that name (spaces aside), else a new one at the end of the row (not 준's).
+            else if (pick != null && pick.made() != null) target = book.makeList(pick.made().name(), false);
+            if (target == null) target = book.makeList(MyTube.SAVED_FEED_NAME, false);
+            book.keep(target.id(), v.because("직접 저장"));
+            said = (gone == null ? "" : "‘" + gone + "’ 목록이 지워져서 ") + "‘" + target.name() + "’ 목록에 저장했어요" + (hiddenIn(target, v) ? SHOWN_IN_EDIT : "")
+                + (done == null ? " · 다른 목록은 ‘저장됨’을 눌러요" : "");
+        } catch (Exception e) { said = "저장하지 못했어요" + (e.getMessage() == null ? "." : " · " + e.getMessage()); target = null; }
+        String told = said; MyTube.Feed into = target;
+        main.post(() -> {
+            if (done != null) done.accept(told);
+            if (destroyed) return;
+            status("");
+            if (into != null) { savedFor = v.id(); savedWhere = into; }
+            if (done == null) toast(told);
+            render(); showPlayer();
+            if (into != null && v.live()) keepChannelOf(into, v);
         });
     }
     /** The app's own words for a failure; a network error's ("Connection refused", a timeout) becomes a Korean one. */
@@ -917,13 +1176,41 @@ public final class MyTubeActivity extends Activity implements MyTubeChat.Actions
                 if (book.videos(f.id()).isEmpty() || System.currentTimeMillis() - book.refreshedAt(f.id()) > f.freshMs()) { playWhenReady = true; refresh(); done.accept("‘" + f.name() + "’를 골라서 틀게요"); }
                 else { playFrom(0); done.accept("‘" + f.name() + "’ 재생"); }
             }
+            case "list_create" -> makeListAsked(a.optString("name"), done);
             case "feed_create" -> {
+                // A 저장 목록 asked as a feed: a list, made empty (nothing is chosen into it).
+                if (MyTube.Kind.SAVED.name().equalsIgnoreCase(a.optString("kind").strip())) { makeListAsked(a.optString("name"), done); return; }
                 MyTube.Feed made = MyTube.feedFrom(a); if (made == null) { done.accept("피드 이름이 없어서 만들지 않았어요"); return; }
                 try {
                     MyTube.Feed saved = book.save(made); searched = null; feedId = saved.id(); render();
                     playWhenReady = a.optBoolean("play"); refresh(); organizeSoon();
-                    done.accept("새 피드 ‘" + saved.name() + "’를 만들고 고르는 중이에요");
+                    done.accept("새 피드 ‘" + saved.name() + "’" + saved.periodNote() + "를 만들고 고르는 중이에요");
                 } catch (Exception e) { done.accept("피드를 만들지 못했어요 · " + e.getMessage()); }
+            }
+            case "feed_edit" -> {
+                // By its id or exact name; a near name only among the 추천 feeds, never onto one of 준's lists.
+                MyTube.Feed f = MyTube.feedToChange(book.feeds(), a.optString("feed")); if (f == null) { done.accept("‘" + a.optString("feed") + "’ 피드를 찾지 못했어요"); return; }
+                if (f.saved()) { renameAsked(f, a, done); return; }
+                MyTube.Feed changed = MyTube.feedEdited(f, a);
+                if (changed.equals(f)) { done.accept("‘" + f.name() + "’에서 바꿀 내용이 없었어요"); return; }
+                try {
+                    MyTube.Feed saved = book.save(changed); searched = null; feedId = saved.id();
+                    boolean gathers = !changed.about().equals(f.about()) || !changed.channel().equals(f.channel()) || changed.window() != f.window();
+                    if (gathers) book.stale(saved.id());
+                    render(); if (gathers) refresh();
+                    StringBuilder note = new StringBuilder("‘" + saved.name() + "’ 피드를 고쳤어요");
+                    if (!changed.name().equals(f.name())) note.append(" · 이름 ‘").append(f.name()).append("’ → ‘").append(changed.name()).append("’");
+                    if (!changed.about().equals(f.about())) note.append(" · 수집: ").append(changed.about());
+                    if (changed.window() != f.window()) note.append(" · 기간 ").append(changed.window() > 0 ? "최근 " + MyTube.period(changed.window()) : MyTube.period(0));
+                    if (!changed.channel().equals(f.channel())) note.append(" · 기준 채널 ").append(changed.channel().isEmpty() ? "없음" : changed.channel());
+                    if (gathers) note.append(" · 새로 고르는 중");
+                    done.accept(note.toString());
+                } catch (Exception e) { done.accept("피드를 고치지 못했어요 · " + e.getMessage()); }
+            }
+            case "feed_delete" -> {
+                MyTube.Feed f = MyTube.feedToChange(book.feeds(), a.optString("feed")); if (f == null) { done.accept("‘" + a.optString("feed") + "’ 피드를 찾지 못했어요"); return; }
+                // Asked first, always (a 저장 목록 says what goes with it): the AI never deletes a list or a feed by itself.
+                askDelete(f, done);
             }
             case "organize_feeds" -> organize(done);
             case "control" -> {
@@ -939,13 +1226,41 @@ public final class MyTubeActivity extends Activity implements MyTubeChat.Actions
                     default -> done.accept("");
                 }
             }
-            case "save" -> saveCurrent(done);
+            case "save" -> saveCurrent(a.optString("list"), done);
             case "capture" -> player.capture(done);
             case "summary" -> { MyTube.Video v = player.current(); if (v == null) { done.accept("재생 중인 영상이 없어요"); return; } summarize(v); done.accept("내용 정리를 열었어요"); }
             case "quality" -> { String code = a.optString("value"); int at = MyTube.qualityIndex(code); player.quality(MyTube.QUALITY_CODES[at]); done.accept("화질 · " + MyTube.QUALITY_LABELS[at]); }
             case "background" -> { boolean on = a.optBoolean("on"); store.settings.edit().putBoolean(MyTubePlayer.BACKGROUND, on).apply(); if (on && player.playing()) MyTubeService.start(this); if (!on) MyTubeService.stop(this); done.accept(on ? "화면이 꺼져도 계속 재생해요" : "화면을 떠나면 멈춰요"); }
             default -> done.accept("");
         }
+    }
+    /** The AI's list_create (and feed_create of a 저장 목록): an empty list, 준's (he asked for it), shown at once. */
+    private void makeListAsked(String name, java.util.function.Consumer<String> done) {
+        if (name == null || name.isBlank()) { done.accept("목록 이름이 없어서 만들지 않았어요"); return; }
+        change(() -> { boolean was = book.list(name) != null; return new Made(book.makeList(name, true), was); }, made -> {
+            searched = null; feedId = made.list().id(); render(); scrollToChip(made.list());
+            done.accept(made.was() ? "‘" + made.list().name() + "’ 목록은 이미 있어요" : "‘" + made.list().name() + "’ 목록을 만들었어요 · 영상의 ‘저장’을 길게 누르거나 ‘" + made.list().name() + "에 저장해’처럼 말하면 넣어요");
+        }, why -> done.accept("‘" + name.strip() + "’ 목록을 만들지 못했어요" + (why.isEmpty() ? "" : " · " + why)));
+    }
+    /**
+     * The AI's feed_edit on a 저장 목록: only its name can change (it gathers nothing). A list 준 made is renamed only once he
+     * says so (asked once); one the AI named while saving is renamed at once.
+     */
+    private void renameAsked(MyTube.Feed f, org.json.JSONObject a, java.util.function.Consumer<String> done) {
+        String name = a.optString("name").strip();
+        if (name.isEmpty() || MyTube.nameKey(name).equals(MyTube.nameKey(f.name()))) {
+            done.accept("저장 목록 ‘" + f.name() + "’에는 직접 저장한 영상만 담겨요 · 바꿀 수 있는 건 이름이에요"); return;
+        }
+        Runnable rename = () -> change(() -> book.renameList(f.id(), name), renamed -> done.accept("‘" + f.name() + "’ 목록 이름을 ‘" + renamed.name() + "’(으)로 바꿨어요"),
+            why -> done.accept("‘" + f.name() + "’ 목록 이름을 바꾸지 못했어요" + (why.isEmpty() ? "" : " · " + why)));
+        if (!book.mine(f.id())) { rename.run(); return; }
+        boolean[] answered = {false};
+        android.app.AlertDialog d = Ui.dialog(this).setTitle("‘" + f.name() + "’ 목록 이름을 ‘" + name + "’(으)로 바꿀까요?")
+            .setMessage("직접 만든 목록이라 AI가 바꾸기 전에 물어봐요.").setNegativeButton("그대로 두기", null)
+            .setPositiveButton("바꾸기", (x, w) -> { answered[0] = true; rename.run(); }).create();
+        dialogs.add(d);
+        d.setOnDismissListener(x -> { dialogs.remove(d); if (!answered[0]) done.accept("‘" + f.name() + "’ 목록 이름은 그대로 뒀어요"); });
+        d.show();
     }
     /** 음성 대화's mytube_do: the actions in order, each outcome kept (and written in the conversation), then finished. */
     void runAll(List<org.json.JSONObject> list, List<String> outcomes, Runnable finished) {
@@ -983,7 +1298,7 @@ public final class MyTubeActivity extends Activity implements MyTubeChat.Actions
         // ● 라이브: its broadcast on air now; 저장: one tap from the top of 마이튜브 from now on.
         Button live = withIcon(ui.smallChip("라이브", () -> playLive(c, this::toast)), R.drawable.ic_play); live.setTextColor(ACCENT);
         boolean saved = savedChannels().stream().anyMatch(k -> k.path().equalsIgnoreCase(c.path()));
-        Button keep = ui.smallChip(saved ? "저장됨" : "저장", () -> saveChannel(c));
+        Button[] held = {null}; held[0] = ui.smallChip(saved ? "저장됨" : "저장", () -> saveChannel(c, held[0])); Button keep = held[0];
         LinearLayout.LayoutParams gap = new LinearLayout.LayoutParams(-2, -2); gap.leftMargin = ui.dp(6);
         row.addView(live, new LinearLayout.LayoutParams(-2, -2)); row.addView(keep, gap);
         row.setOnClickListener(v -> openChannel(c)); Ui.pressable(row, false);
@@ -1052,17 +1367,23 @@ public final class MyTubeActivity extends Activity implements MyTubeChat.Actions
     private void refresh() { refreshFeed(feed()); }
     /** Chooses this feed afresh in the background (a 라이브만 보기 list: checks its channels); the screen shows it when done. */
     private void refreshFeed(MyTube.Feed f) {
-        if (f == null || refreshing || destroyed) return;
-        refreshing = true; status("고르기 시작");
+        if (f == null || refreshing(f) || destroyed) return;
+        AtomicReference<Runnable> stop = new AtomicReference<>(); feedJobs.put(f.id(), stop);
+        feedStatus(f, f.saved() ? "라이브 확인 시작" : "고르기 시작");
+        String[] note = {""};
         work.execute(() -> {
             String failure = null;
-            try { MyTubeClient.refresh(this, store, f, step -> main.post(() -> status(step)), cancel); }
+            try { MyTubeClient.refresh(this, store, f, step -> main.post(() -> { if (step.startsWith(MyTubeClient.NOTE)) note[0] = step.substring(MyTubeClient.NOTE.length()); else feedStatus(f, step); }), stop); }
             catch (java.util.concurrent.CancellationException stopped) { failure = ""; }
             catch (Exception e) { failure = friendly(e, "고르지 못했어요."); }
             String why = failure;
             main.post(() -> {
                 if (destroyed) return;
-                refreshing = false; status(why == null ? "" : why);
+                feedJobs.remove(f.id());
+                // Its list changed while it ran (라이브만 보기 turned off or on, its channels): what it found was for before, so the
+                // list is checked again at once (otherwise the broadcasts it found stayed for 5 minutes on a list showing its videos).
+                if (checkAgain.remove(f.id())) { MyTube.Feed now = book.feed(f.id()); if (now != null) { refreshFeed(now); return; } }
+                feedStatus(f, why != null ? why : note[0]);
                 render();
                 // Asked by voice to play this feed: it plays once its choice is ready.
                 MyTube.Feed shownNow = feed();
@@ -1071,13 +1392,30 @@ public final class MyTubeActivity extends Activity implements MyTubeChat.Actions
         });
     }
     private boolean playWhenReady;
+    /** Lists whose check is running for how they were before a change: checked again once it ends. */
+    private final java.util.Set<String> checkAgain = new java.util.HashSet<>();
+    /** A list checked for what it is now: a check still running for what it was is stopped and followed by a new one. */
+    private void recheck(MyTube.Feed f) {
+        if (f == null || destroyed) return;
+        AtomicReference<Runnable> running = feedJobs.get(f.id());
+        if (running == null) { refreshFeed(f); return; }
+        checkAgain.add(f.id()); dev.jun.gyeot.core.RequestAbort.cancel(running);
+    }
+    /** A feed's own status: kept for it, and shown when it is the feed on screen. */
+    private void feedStatus(MyTube.Feed f, String text) {
+        if (text == null || text.isEmpty()) feedStatus.remove(f.id()); else feedStatus.put(f.id(), text);
+        MyTube.Feed shown = feed();
+        if (searched == null && shown != null && shown.id().equals(f.id())) status(text == null ? "" : text);
+    }
     private void status(String text) {
         statusLine.setText(text == null ? "" : text); statusLine.setVisibility(text == null || text.isEmpty() ? View.GONE : View.VISIBLE);
-        statusLine.shimmer(text != null && !text.isEmpty() && (text.endsWith("중") || refreshing)); // still working: the line's light sweeps
+        statusLine.shimmer(text != null && !text.isEmpty() && (text.endsWith("중") || refreshing(feed()))); // still working: the line's light sweeps
     }
 
     /** A voice request named a feed (or news / music): it shows, and plays (choosing first when it has nothing yet). */
     private void takeRequest() {
+        String words = searchAndPlay; searchAndPlay = null;
+        if (words != null) { search(words, true, null); return; }
         String wanted = requested; requested = null;
         if (wanted == null) { refreshIfStale(); return; }
         MyTube.Feed match = null; String w = wanted.toLowerCase(java.util.Locale.ROOT);
@@ -1100,7 +1438,11 @@ public final class MyTubeActivity extends Activity implements MyTubeChat.Actions
         Ui.Sheet sheet = ui.selectionSheet(fresh ? "새 피드" : "피드 편집", "무엇을 보고 싶은지 적으면 AI가 유튜브에서 골라 와요 · 이 휴대폰에만 저장돼요");
         dialogs.add(sheet); sheet.setOnDismissListener(d -> dialogs.remove(sheet));
         MyTube.Kind[] kinds = java.util.Arrays.stream(MyTube.Kind.values()).filter(k -> k != MyTube.Kind.SAVED).toArray(MyTube.Kind[]::new);
-        int[] kind = {editing == null ? 0 : Math.max(0, java.util.Arrays.asList(kinds).indexOf(editing.kind()))}; int[] days = {editing == null || editing.days() <= 0 ? 3 : editing.days()};
+        int[] kind = {editing == null ? 0 : Math.max(0, java.util.Arrays.asList(kinds).indexOf(editing.kind()))};
+        // 기간 (준: "피드 추가하려는데 기간설정이 안 돼"): 최신 소식 always has one (3일 unless chosen); 영상 추천 and 음악 none (제한 없음)
+        // unless chosen. Two rows, the one for the kind shown; what each holds is kept while the kind is changed back and forth.
+        boolean newsNow = editing != null && editing.kind() == MyTube.Kind.NEWS;
+        int[] newsDays = {newsNow && editing.days() > 0 ? editing.days() : 3}, openDays = {editing != null && !newsNow && editing.kind().dated() ? Math.max(0, editing.days()) : 0};
         // 개수: how many songs or videos the AI chooses each time (20 unless chosen).
         int[] size = {fresh ? MyTube.SIZE : book.size(editing.id())};
         String[] sizeLabels = new String[MyTube.SIZES.length]; int sizeAt = 0;
@@ -1108,21 +1450,33 @@ public final class MyTubeActivity extends Activity implements MyTubeChat.Actions
         LinearLayout sizeRow = ui.choiceRow("개수", "곡 수 · 영상 수", "새로 고를 때 AI가 이만큼 골라요 · 많을수록 오래 걸려요", sizeLabels, sizeAt, i -> size[0] = MyTube.SIZES[i]);
         EditText name = ui.input("이름 · 예: 최신 AI 뉴스", 1, 40); name.setText(editing == null ? "" : editing.name());
         EditText what = ui.input("원하는 것 · 예: AI 업계 새 소식, 원래 발표 위주", 3, 400); what.setText(editing == null ? "" : editing.about());
-        EditText channel = ui.input("기준 채널 주소 (선택) · 예: @내채널 또는 youtube.com/@내채널", 1, 200); channel.setText(editing == null ? "" : editing.channel());
+        EditText channel = ui.input("기준 채널 (선택) · @채널이름 또는 주소", 1, 200); channel.setText(editing == null ? "" : editing.channel());
         LinearLayout group = ui.group();
         String[] kindLabels = new String[kinds.length]; for (int i = 0; i < kinds.length; i++) kindLabels[i] = kinds[i].label + " · " + kinds[i].about;
         TextView channelNote = ui.footer("영상 추천에 채널 주소를 넣으면 그 채널과 비슷한 다른 사람들의 영상을 골라요. 그 채널 영상은 빼요.");
-        String[] dayLabels = {"1일", "3일", "7일", "30일"}; int[] dayValues = {1, 3, 7, 30};
-        int dayAt = 1; for (int i = 0; i < dayValues.length; i++) if (dayValues[i] == days[0]) dayAt = i;
-        LinearLayout dayRow = ui.choiceRow("기간", "최신 소식의 기간", "이 기간 안에 올라온 영상만 골라요", dayLabels, dayAt, i -> days[0] = dayValues[i]);
-        Runnable shape = () -> { boolean videos = kinds[kind[0]] == MyTube.Kind.VIDEOS; channel.setVisibility(videos ? View.VISIBLE : View.GONE); channelNote.setVisibility(videos ? View.VISIBLE : View.GONE); dayRow.setVisibility(kinds[kind[0]] == MyTube.Kind.NEWS ? View.VISIBLE : View.GONE); sizeRow.setVisibility(kinds[kind[0]] == MyTube.Kind.LIVE ? View.GONE : View.VISIBLE); };
+        LinearLayout newsRow = periodRow(MyTube.NEWS_DAYS, newsDays), openRow = periodRow(MyTube.OPEN_DAYS, openDays);
+        java.util.function.IntSupplier days = () -> kinds[kind[0]] == MyTube.Kind.NEWS ? newsDays[0] : kinds[kind[0]].dated() ? openDays[0] : 0;
+        Runnable shape = () -> {
+            MyTube.Kind k = kinds[kind[0]]; boolean videos = k == MyTube.Kind.VIDEOS;
+            channel.setVisibility(videos ? View.VISIBLE : View.GONE); channelNote.setVisibility(videos ? View.VISIBLE : View.GONE);
+            newsRow.setVisibility(k == MyTube.Kind.NEWS ? View.VISIBLE : View.GONE); openRow.setVisibility(k != MyTube.Kind.NEWS && k.dated() ? View.VISIBLE : View.GONE);
+            sizeRow.setVisibility(k == MyTube.Kind.LIVE ? View.GONE : View.VISIBLE);
+        };
         ui.addRow(group, ui.choiceRow("종류", "피드 종류", "무엇을 고를지", kindLabels, kind[0], i -> { kind[0] = i; shape.run(); }), false);
-        ui.addRow(group, dayRow, false);
+        ui.addRow(group, newsRow, false);
+        ui.addRow(group, openRow, false);
         ui.addRow(group, sizeRow, false);
         sheet.body.addView(group);
         LinearLayout.LayoutParams gap = new LinearLayout.LayoutParams(-1, -2); gap.topMargin = ui.dp(10);
         sheet.body.addView(name, gap);
         LinearLayout.LayoutParams gap2 = new LinearLayout.LayoutParams(-1, -2); gap2.topMargin = ui.dp(8); sheet.body.addView(what, gap2);
+        // 원하는 것, written by the AI from the name (준: "Ai로 자동으로 채워넣을 수 있게 해줘"): a small chip under the field; an
+        // empty one is filled the same way when 저장 is pressed.
+        Button fill = ui.smallChip("✨ AI로 채우기", () -> {});
+        fill.setContentDescription("원하는 것을 이름에 맞춰 AI로 채우기");
+        LinearLayout fillRow = ui.row(); fillRow.setGravity(Gravity.END); fillRow.setPadding(0, ui.dp(4), 0, 0); fillRow.addView(fill);
+        sheet.body.addView(fillRow);
+        fill.setOnClickListener(v -> fillWant(name, what, channel, kinds[kind[0]], days.getAsInt(), fill, null));
         LinearLayout.LayoutParams gap3 = new LinearLayout.LayoutParams(-1, -2); gap3.topMargin = ui.dp(8); sheet.body.addView(channel, gap3);
         sheet.body.addView(channelNote);
         // 저장한 채널: the channels kept in this feed (a live feed shows their broadcasts first); ✕ takes one off.
@@ -1145,10 +1499,11 @@ public final class MyTubeActivity extends Activity implements MyTubeChat.Actions
             String title = name.getText().toString().strip(), want = what.getText().toString().strip(), from = channel.getText().toString().strip();
             MyTube.Kind chosen = kinds[kind[0]];
             if (title.isEmpty()) { name.setError("이름을 적어 주세요."); return; }
-            if (want.isEmpty() && !(chosen == MyTube.Kind.VIDEOS && !from.isEmpty())) { what.setError("무엇을 보고 싶은지 적어 주세요."); return; }
+            // Left empty: the AI writes it from the name, then 저장 goes on (no "적어 주세요").
+            if (want.isEmpty() && !(chosen == MyTube.Kind.VIDEOS && !from.isEmpty())) { fillWant(name, what, channel, chosen, days.getAsInt(), fill, () -> sheet.primary.performClick()); return; }
             if (chosen == MyTube.Kind.VIDEOS && !from.isEmpty() && MyTube.channelPath(from).isEmpty()) { channel.setError("@채널이름이나 youtube.com/@채널이름 형식으로 적어 주세요."); return; }
             try {
-                MyTube.Feed saved = book.save(new MyTube.Feed(fresh ? "" : editing.id(), title, chosen, want, chosen == MyTube.Kind.VIDEOS ? from : "", chosen == MyTube.Kind.NEWS ? days[0] : 0));
+                MyTube.Feed saved = book.save(new MyTube.Feed(fresh ? "" : editing.id(), title, chosen, want, chosen == MyTube.Kind.VIDEOS ? from : "", days.getAsInt()));
                 book.size(saved.id(), size[0]);
                 feedId = saved.id(); sheet.dismiss(); render(); refresh(); if (fresh) organizeSoon();
             } catch (Exception e) { toast(e.getMessage()); }
@@ -1157,118 +1512,427 @@ public final class MyTubeActivity extends Activity implements MyTubeChat.Actions
     }
 
     /**
-     * 목록 편집: a 저장 목록's name, 라이브만 보기, its channels (added by address, ✕ to take one off), its saved videos (✕ to take
-     * one out), its place, and deleting it. When its channels changed, it is checked again as the sheet closes.
+     * 기간 as one row of the feed's sheet: these periods (days, 0 for 제한 없음) and the one in held (a period the AI set, such as
+     * 14일, is offered too rather than changed), that one marked; a pick goes into held.
      */
-    private void editList(MyTube.Feed editing) {
-        Ui.Sheet sheet = ui.selectionSheet("목록 편집", "직접 저장한 영상과 채널 · AI가 바꾸지 않아요");
-        boolean[] changed = {false};
+    private LinearLayout periodRow(int[] periods, int[] held) {
+        int[] values = java.util.stream.IntStream.concat(java.util.Arrays.stream(periods), java.util.stream.IntStream.of(held[0])).distinct().sorted().toArray();
+        String[] labels = new String[values.length]; int at = 0;
+        for (int i = 0; i < values.length; i++) { labels[i] = MyTube.period(values[i]); if (values[i] == held[0]) at = i; }
+        return ui.choiceRow("기간", "기간", "이 기간 안에 올라온 영상만 골라요", labels, at, i -> held[0] = values[i]);
+    }
+
+    /**
+     * 원하는 것 from the feed's name (and its kind, days, reference channel), in the user's words' style: one short sentence of the
+     * subject, the kind of videos wanted and what to leave out. 잡일 (Chores: Groq first). then: what to do once it is filled.
+     */
+    private void fillWant(EditText name, EditText what, EditText channel, MyTube.Kind kind, int days, Button chip, Runnable then) {
+        String title = name.getText().toString().strip();
+        if (title.isEmpty()) { name.setError("이름을 먼저 적어 주세요. 그 이름에 맞춰 채워요."); return; }
+        if (!chip.isEnabled()) return;
+        chip.setEnabled(false); CharSequence was = chip.getText(); chip.setText("AI가 쓰는 중…"); what.setError(null);
+        String input = "피드 이름: " + title + "\n종류: " + kind.label + " · " + kind.about + (MyTube.window(kind, days) > 0 ? "\n기간: 최근 " + MyTube.period(MyTube.window(kind, days)) : "")
+            + (channel.getVisibility() == View.VISIBLE && !channel.getText().toString().isBlank() ? "\n기준 채널: " + channel.getText().toString().strip() : "")
+            + (what.getText().toString().isBlank() ? "" : "\n지금 적힌 것: " + what.getText().toString().strip());
+        String rules = "유튜브에서 영상을 골라 오는 피드의 '원하는 것' 칸을 채워. 피드 이름과 종류를 보고, 이 피드에서 보고 싶어 할 것을 한국어 한두 문장(80자 안쪽)으로 써: "
+            + "다룰 주제와 그 범위, 원하는 영상 성격(원래 발표·실제 시연·해설·리뷰 …), 빼고 싶은 것(낚시성 요약, 재업로드 …). 지금 적힌 것이 있으면 그 뜻을 살려 다듬어. "
+            + "따옴표·머리말·설명 없이 그 문장만.";
+        try {
+            work.execute(() -> {
+                String said; try { said = Chores.run(store, rules, input, true); } catch (Exception e) { said = null; String why = e.getMessage();
+                    main.post(() -> { chip.setEnabled(true); chip.setText(was); toast(why == null ? "AI가 채우지 못했어요." : why); }); return; }
+                String text = said == null ? "" : said.replaceAll("(?s)<think>.*?</think>", "").replaceAll("^[\"'“”‘’\\s]+|[\"'“”‘’\\s]+$", "").strip();
+                if (text.length() > 400) text = text.substring(0, 400);
+                String done = text;
+                main.post(() -> {
+                    chip.setEnabled(true); chip.setText(was);
+                    if (isFinishing() || isDestroyed()) return;
+                    if (done.isEmpty()) { toast("AI가 빈 답을 보냈어요. 직접 적어 주세요."); return; }
+                    what.setText(done); what.setSelection(done.length());
+                    if (then != null) then.run();
+                });
+            });
+        } catch (java.util.concurrent.RejectedExecutionException closed) { chip.setEnabled(true); chip.setText(was); }
+    }
+
+    // ── 저장 목록: 준's own lists (＋ 새 목록, the chip held or 목록 편집, 저장 held) ─────────────
+    // 준: "마이튜브 저장목록 편집이 안돼", "새로운 저장목록 만들고 싶은데". The old 목록 편집 was a sheet across the bottom whose name
+    // and 라이브만 보기 were kept only by its own 저장 button (closed any other way, they were dropped), whose 앞으로 · 뒤로 swapped
+    // the list with a 추천 feed the 저장 row does not show (the row never changed), and whose 목록 지우기 deleted at once; a list
+    // could be made only by the AI while saving, and a video could not be moved to another list or reordered. Now every change
+    // here is done at once, from a small menu at the chip, and is kept.
+
+    /** A change to the lists off the main thread; then the screen redraws and after hears what it gave (a failure is said). */
+    private interface Change<T> { T run() throws Exception; }
+    private <T> void change(Change<T> act, java.util.function.Consumer<T> after) { change(act, after, null); }
+    /** As change; a failure goes to failed (the AI's outcome) instead of a toast. */
+    private <T> void change(Change<T> act, java.util.function.Consumer<T> after, java.util.function.Consumer<String> failed) {
+        try {
+            edits.execute(() -> {
+                T got = null; String error = null;
+                try { got = act.run(); } catch (Exception e) { error = e.getMessage() == null || e.getMessage().isBlank() ? "바꾸지 못했어요." : e.getMessage(); }
+                T result = got; String why = error;
+                main.post(() -> {
+                    if (destroyed) return;
+                    savedFor = null; // where the playing video is saved may have changed
+                    if (why != null) { if (failed != null) failed.accept(why); else toast(why); render(); showPlayer(); return; }
+                    render(); showPlayer();
+                    if (after != null) after.accept(result);
+                });
+            });
+        } catch (java.util.concurrent.RejectedExecutionException closed) { if (failed != null) failed.accept(""); else if (!destroyed) toast("바꾸지 못했어요 · 마이튜브를 다시 열어 주세요"); }
+    }
+    /** A list made, or the one of that name that was there. */
+    private record Made(MyTube.Feed list, boolean was) {}
+    /**
+     * A list's name asked in one line (Ui.dialog): the keyboard up, 완료 on it the same as the button; an empty name keeps the
+     * question open and says so.
+     */
+    void nameList(String title, String current, String action, java.util.function.Consumer<String> named) {
+        LinearLayout form = ui.column(); form.setPadding(ui.dp(22), ui.dp(8), ui.dp(22), 0);
+        EditText name = ui.input("이름 · 예: 운동", 1); name.setSingleLine(true); name.setText(current == null ? "" : current); name.setSelectAllOnFocus(true);
+        name.setImeOptions(android.view.inputmethod.EditorInfo.IME_ACTION_DONE); name.setContentDescription("목록 이름");
+        form.addView(name, new LinearLayout.LayoutParams(-1, -2));
+        TextView note = ui.label("직접 만든 목록은 AI가 이름을 바꾸거나 지우지 않아요.", 12, MUTED); note.setPadding(0, ui.dp(8), 0, 0); form.addView(note);
+        android.app.AlertDialog d = Ui.dialog(this).setTitle(title).setView(form).setNegativeButton("취소", null).setPositiveButton(action, null).create();
+        Runnable done = () -> {
+            if (!d.isShowing()) return; // the keyboard's 완료 and Enter both heard: once
+            String value = name.getText().toString().strip();
+            if (value.isEmpty()) { name.setError("이름을 적어 주세요."); return; }
+            d.dismiss(); named.accept(value);
+        };
+        d.setOnShowListener(x -> d.getButton(android.app.AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> done.run()));
+        name.setOnEditorActionListener((v, actionId, event) -> {
+            if (actionId == android.view.inputmethod.EditorInfo.IME_ACTION_DONE || event != null && event.getAction() == android.view.KeyEvent.ACTION_DOWN && event.getKeyCode() == android.view.KeyEvent.KEYCODE_ENTER) done.run();
+            return true;
+        });
+        if (d.getWindow() != null) d.getWindow().setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_STATE_VISIBLE);
+        dialogs.add(d); d.setOnDismissListener(x -> dialogs.remove(d));
+        d.show(); name.requestFocus();
+    }
+    /** ＋ 새 목록: named, it shows in the 저장 row at once, empty and on screen, ready for videos and channels. */
+    void newList() {
+        nameList("새 목록", "", "만들기", name -> change(() -> { boolean was = book.list(name) != null; return new Made(book.makeList(name, true), was); }, made -> {
+            searched = null; feedId = made.list().id(); render(); scrollToChip(made.list());
+            toast(made.was() ? "‘" + made.list().name() + "’ 목록이 이미 있어요" : "‘" + made.list().name() + "’ 목록을 만들었어요 · 영상의 ‘저장’을 길게 누르면 이 목록에 넣어요");
+        }));
+    }
+    /** The 저장 row scrolled to show a list's chip (one just made at its end). */
+    private void scrollToChip(MyTube.Feed f) {
+        if (!(savedChips.getParent() instanceof HorizontalScrollView row)) return;
+        row.post(() -> { for (int i = 0; i < savedChips.getChildCount(); i++) if (f.id().equals(savedChips.getChildAt(i).getTag())) row.smoothScrollTo(Math.max(0, savedChips.getChildAt(i).getRight() - row.getWidth() + ui.dp(120)), 0); });
+    }
+    /**
+     * A list's menu, from its chip held in the 저장 row or from 목록 편집 (the same menu, at the button pressed): 이름 바꾸기,
+     * 영상·채널 정리, 라이브만 보기, 앞으로 · 뒤로 in the 저장 row, 목록 지우기 (asked once). Each is done at once.
+     */
+    void listMenu(MyTube.Feed f, View anchor) {
+        try {
+            edits.execute(() -> {
+                List<MyTube.Feed> lists = book.lists(); int found = -1;
+                for (int i = 0; i < lists.size(); i++) if (lists.get(i).id().equals(f.id())) found = i;
+                int at = found; boolean live = at >= 0 && book.liveWatch(f.id());
+                main.post(() -> {
+                    if (destroyed) return;
+                    if (at < 0) { render(); return; } // gone meanwhile
+                    MyTube.Feed now = lists.get(at);
+                    Ui.Menu menu = ui.menu(now.name())
+                        .item(R.drawable.ic_pen, "이름 바꾸기", () -> renameList(now))
+                        .item(R.drawable.ic_tune, "영상·채널 정리", () -> editList(now, anchor))
+                        .item(R.drawable.ic_record, live ? "라이브만 보기 끄기 · 지금 켜짐" : "라이브만 보기 켜기 · 지금 꺼짐", () -> liveOnly(now, !live));
+                    if (at > 0) menu.item(R.drawable.ic_nav_back, "앞으로 옮기기", () -> change(() -> book.move(now.id(), true), moved -> scrollToChip(now)));
+                    if (at < lists.size() - 1) menu.item(R.drawable.ic_nav_forward, "뒤로 옮기기", () -> change(() -> book.move(now.id(), false), moved -> scrollToChip(now)));
+                    menu.line().danger(R.drawable.ic_close, "목록 지우기", () -> askDelete(now, null)).show(anchor);
+                });
+            });
+        } catch (java.util.concurrent.RejectedExecutionException closed) {}
+    }
+    private void renameList(MyTube.Feed f) {
+        nameList("이름 바꾸기", f.name(), "저장", name -> change(() -> { MyTube.Feed renamed = book.renameList(f.id(), name); book.mine(f.id(), true); return renamed; },
+            renamed -> { if (!renamed.name().equals(f.name())) toast("‘" + f.name() + "’ → ‘" + renamed.name() + "’"); }));
+    }
+    /** 라이브만 보기 on (the list shows its channels' broadcasts on air, checked at once) or off (its saved videos again). */
+    private void liveOnly(MyTube.Feed f, boolean on) {
+        change(() -> { book.liveWatch(f.id(), on); book.stale(f.id()); return book.sources(f.id()).size(); }, channels -> {
+            searched = null; feedId = f.id(); render();
+            MyTube.Feed now = book.feed(f.id()); if (now != null) recheck(now);
+            toast(!on ? "라이브만 보기를 껐어요 · 저장한 영상을 보여요" : channels == 0 ? "라이브만 보기를 켰어요 · 채널을 넣으면 방송 중인 라이브가 떠요" : "라이브만 보기 · 방송 중인지 확인할게요");
+        });
+    }
+    /**
+     * 목록 지우기 (or the AI's feed_delete): asked once, with what goes with it; done (when given, the AI's) hears what came of it,
+     * also when the question is closed without an answer. Every list can go, 저장 too (the question says a 저장 with no list
+     * chosen makes it again); the list on screen gives way to the first feed, and a check still running for it stops.
+     */
+    private void askDelete(MyTube.Feed f, java.util.function.Consumer<String> done) {
+        try {
+            edits.execute(() -> {
+                int videos = f.saved() ? book.pinned(f.id()).size() : book.videos(f.id()).size(), channels = book.sources(f.id()).size();
+                main.post(() -> {
+                    if (destroyed) { if (done != null) done.accept(""); return; }
+                    String whatObj = f.saved() ? "목록을" : "피드를", whatTopic = f.saved() ? "목록은" : "피드는";
+                    String with = (videos == 0 ? "" : "저장한 영상 " + videos + "개") + (channels == 0 ? "" : (videos == 0 ? "" : "와 ") + "채널 " + channels + "개");
+                    String held = f.saved() ? (with.isEmpty() ? "비어 있는 목록이에요." : with + "도 함께 지워져요. 유튜브의 영상은 그대로예요.")
+                        + (MyTube.SAVED_FEED_NAME.equals(f.name()) ? "\n목록을 고르지 않고 저장하면 ‘저장’ 목록이 다시 생겨요." : "")
+                        : "모아 둔 영상 목록도 함께 지워져요.";
+                    boolean[] answered = {false};
+                    android.app.AlertDialog d = Ui.dialog(this).setTitle("‘" + f.name() + "’ " + whatObj + " 지울까요?").setMessage(held)
+                        .setNegativeButton("취소", null).setPositiveButton("지우기", (x, w) -> {
+                            answered[0] = true;
+                            change(() -> { book.remove(f.id()); return null; }, gone -> {
+                                // Its check (a 라이브만 보기 list's) has nothing to show any more: stopped, and its status line goes with it.
+                                AtomicReference<Runnable> job = feedJobs.get(f.id()); if (job != null) dev.jun.gyeot.core.RequestAbort.cancel(job);
+                                checkAgain.remove(f.id()); feedStatus.remove(f.id());
+                                if (f.id().equals(feedId)) feedId = null; render();
+                                MyTube.Feed shown = searched == null ? feed() : null; if (shown != null) status(feedStatus.getOrDefault(shown.id(), ""));
+                                String said = "‘" + f.name() + "’ " + whatObj + " 지웠어요"; if (done != null) done.accept(said); else toast(said);
+                            }, why -> {
+                                String said = "‘" + f.name() + "’ " + whatObj + " 지우지 못했어요" + (why.isEmpty() ? "" : " · " + why);
+                                if (done != null) done.accept(said); else toast(said);
+                            });
+                        }).create();
+                    dialogs.add(d);
+                    d.setOnDismissListener(x -> { dialogs.remove(d); if (!answered[0] && done != null) done.accept("‘" + f.name() + "’ " + whatTopic + " 그대로 뒀어요"); });
+                    d.show();
+                });
+            });
+        } catch (java.util.concurrent.RejectedExecutionException closed) { if (done != null) done.accept(""); }
+    }
+    /** How many of a list's videos the 영상·채널 정리 card draws at first (the rest with "N개 더 보기"). */
+    private static final int LIST_PAGE = 40;
+    /**
+     * 영상·채널 정리: a small card at the button (not a sheet across the bottom), each change done at once: a video up or down,
+     * to the top, to another list (or a new one), out of the list; channels added by address or taken off.
+     */
+    void editList(MyTube.Feed f, View anchor) {
+        Ui.Sheet sheet = ui.selectionSheet(f.name(), "바꾸면 바로 저장돼요 · AI가 바꾸지 않아요");
+        sheet.primary.setVisibility(View.GONE);
+        boolean[] channelsChanged = {false};
         dialogs.add(sheet);
         sheet.setOnDismissListener(d -> {
             dialogs.remove(sheet);
-            MyTube.Feed now = book.feed(editing.id()); // none after 목록 지우기
-            if (changed[0] && !destroyed && now != null && book.refreshedAt(now.id()) == 0) refreshFeed(now);
+            if (!channelsChanged[0] || destroyed) return;
+            // Its channels changed: a 라이브만 보기 list is checked again as the card closes.
+            try { edits.execute(() -> { MyTube.Feed now = book.feed(f.id()); boolean again = now != null && book.liveWatch(now.id()) && book.refreshedAt(now.id()) == 0; main.post(() -> { if (again && !destroyed) recheck(now); }); }); }
+            catch (java.util.concurrent.RejectedExecutionException closed) {}
         });
-        boolean[] live = {book.liveWatch(editing.id())};
-        LinearLayout group = ui.group();
-        ui.addRow(group, ui.switchRow("라이브만 보기", "이 목록의 채널이 지금 방송 중인 라이브만 보여요", live[0], on -> live[0] = on), false);
-        sheet.body.addView(group);
-        EditText name = ui.input("이름 · 예: 코인 라이브", 1, 40); name.setText(editing.name());
-        LinearLayout.LayoutParams gap = new LinearLayout.LayoutParams(-1, -2); gap.topMargin = ui.dp(10); sheet.body.addView(name, gap);
-        sheet.body.addView(ui.sectionHeader("채널"));
-        LinearLayout kept = ui.row(); HorizontalScrollView keptScroll = new HorizontalScrollView(this); keptScroll.setHorizontalScrollBarEnabled(false); keptScroll.addView(kept);
-        Runnable[] showKept = new Runnable[1];
-        showKept[0] = () -> {
-            kept.removeAllViews();
-            List<MyTube.Channel> channels = book.sources(editing.id());
-            if (channels.isEmpty()) kept.addView(ui.label("채널이 없어요 · 아래에 주소를 넣거나 채널의 ‘저장’으로 넣어요", 12, MUTED));
-            for (MyTube.Channel c : channels) {
-                Button chip = withIcon(ui.smallChip(c.title(), () -> {}), R.drawable.ic_close); chip.setContentDescription(c.title() + " 이 목록에서 빼기");
-                chip.setOnClickListener(v -> { try { book.removeSource(editing.id(), c.path()); book.stale(editing.id()); changed[0] = true; showKept[0].run(); render(); } catch (Exception e) { toast(e.getMessage()); } });
-                kept.addView(chip, chipAfter());
-            }
+        LinearLayout box = ui.column(); sheet.body.addView(box, new LinearLayout.LayoutParams(-1, -2));
+        int[] page = {LIST_PAGE};
+        Runnable[] fill = new Runnable[1];
+        fill[0] = () -> {
+            try {
+                edits.execute(() -> {
+                    List<MyTube.Video> pins = book.pinned(f.id()); List<MyTube.Channel> channels = book.sources(f.id());
+                    main.post(() -> { if (!destroyed && sheet.isShowing()) drawListCard(box, f, pins, channels, page, fill[0], () -> channelsChanged[0] = true); });
+                });
+            } catch (java.util.concurrent.RejectedExecutionException closed) {}
         };
-        showKept[0].run(); sheet.body.addView(keptScroll);
-        LinearLayout adding = ui.row(); adding.setGravity(Gravity.CENTER_VERTICAL);
-        EditText address = ui.input("채널 추가 · @채널이름 또는 주소", 1, 200);
+        ui.popup(sheet, anchor);
+        fill[0].run();
+    }
+    private void drawListCard(LinearLayout box, MyTube.Feed f, List<MyTube.Video> pins, List<MyTube.Channel> channels, int[] page, Runnable refill, Runnable channelsChanged) {
+        box.removeAllViews();
+        TextView head = ui.text(pins.isEmpty() ? "저장한 영상" : "저장한 영상 " + pins.size() + "개", 12.5f, 650, MUTED); head.setPadding(ui.dp(8), ui.dp(4), ui.dp(8), ui.dp(4)); box.addView(head);
+        if (pins.isEmpty()) {
+            TextView empty = ui.text("아직 없어요 · 영상의 ‘저장’을 길게 누르면 이 목록을 골라 넣어요", 12.5f, 450, MUTED); empty.setPadding(ui.dp(8), 0, ui.dp(8), ui.dp(6)); box.addView(empty);
+        }
+        for (int i = 0; i < Math.min(page[0], pins.size()); i++) box.addView(savedRow(f, pins.get(i), i, pins.size(), refill));
+        if (pins.size() > page[0]) {
+            Button more = ui.smallChip((pins.size() - page[0]) + "개 더 보기", () -> { page[0] += LIST_PAGE; refill.run(); });
+            LinearLayout.LayoutParams at = new LinearLayout.LayoutParams(-2, -2); at.leftMargin = ui.dp(4); box.addView(more, at);
+        }
+        TextView channelHead = ui.text("채널", 12.5f, 650, MUTED); channelHead.setPadding(ui.dp(8), ui.dp(12), ui.dp(8), ui.dp(2)); box.addView(channelHead);
+        LinearLayout kept = ui.row(); HorizontalScrollView keptScroll = new HorizontalScrollView(this); keptScroll.setHorizontalScrollBarEnabled(false); keptScroll.addView(kept);
+        if (channels.isEmpty()) { TextView none = ui.text("없어요 · 라이브만 보기는 넣은 채널의 방송 중인 라이브를 보여요", 12.5f, 450, MUTED); none.setPadding(ui.dp(8), 0, ui.dp(8), 0); kept.addView(none); }
+        for (MyTube.Channel c : channels) {
+            Button chip = withIcon(ui.smallChip(c.title(), () -> {}), R.drawable.ic_close); chip.setContentDescription(c.title() + " 이 목록에서 빼기");
+            chip.setOnClickListener(v -> change(() -> { book.removeSource(f.id(), c.path()); book.stale(f.id()); return null; }, x -> { channelsChanged.run(); refill.run(); }));
+            kept.addView(chip, chipAfter());
+        }
+        box.addView(keptScroll);
+        LinearLayout adding = ui.row(); adding.setGravity(Gravity.CENTER_VERTICAL); adding.setPadding(ui.dp(4), ui.dp(4), ui.dp(4), 0);
+        EditText address = ui.input("@채널이름 또는 주소", 1); address.setSingleLine(true);
         Button addChannel = ui.smallChip("추가", () -> {
             String path = MyTube.channelPath(address.getText().toString().strip());
             if (path.isEmpty()) { address.setError("@채널이름이나 youtube.com/@채널이름 형식으로 적어 주세요."); return; }
             String handle = path.startsWith("/") ? path.substring(1) : path;
-            try { book.addSource(editing.id(), new MyTube.Channel("", handle, path, handle, "", "")); book.stale(editing.id()); changed[0] = true; address.setText(""); showKept[0].run(); render(); } catch (Exception e) { toast(e.getMessage()); }
+            change(() -> { book.addSource(f.id(), new MyTube.Channel("", handle, path, handle, "", "")); book.stale(f.id()); return null; }, x -> { channelsChanged.run(); refill.run(); });
         });
         adding.addView(address, new LinearLayout.LayoutParams(0, -2, 1));
         LinearLayout.LayoutParams addAt = new LinearLayout.LayoutParams(-2, -2); addAt.leftMargin = ui.dp(6); adding.addView(addChannel, addAt);
-        LinearLayout.LayoutParams gap2 = new LinearLayout.LayoutParams(-1, -2); gap2.topMargin = ui.dp(8); sheet.body.addView(adding, gap2);
-        // 저장한 영상: the videos saved into this list, a tap to take one out (a 라이브만 보기 list keeps them too, shown when it is off).
-        sheet.body.addView(ui.sectionHeader("저장한 영상"));
-        LinearLayout pinsBox = ui.column();
-        Runnable[] showPins = new Runnable[1];
-        showPins[0] = () -> {
-            pinsBox.removeAllViews();
-            List<MyTube.Video> pins = book.pinned(editing.id());
-            if (pins.isEmpty()) { pinsBox.addView(ui.label("저장한 영상이 없어요 · 영상을 보다가 ‘저장’을 누르면 여기에 모여요", 12, MUTED)); return; }
-            LinearLayout pinGroup = ui.group();
-            for (MyTube.Video v : pins) {
-                LinearLayout row = ui.listRow(R.drawable.ic_close, ACCENT, v.title(), join(v.channel(), "누르면 이 목록에서 빼요"), null, () -> {
-                    try { book.unpin(editing.id(), v.id()); showPins[0].run(); render(); toast("‘" + v.title() + "’ · 이 목록에서 뺐어요"); } catch (Exception e) { toast(e.getMessage()); }
-                });
-                row.setContentDescription(v.title() + " 이 목록에서 빼기");
-                ui.addRow(pinGroup, row, true);
-            }
-            pinsBox.addView(pinGroup);
-        };
-        showPins[0].run(); sheet.body.addView(pinsBox);
-        sheet.body.addView(ui.actions(ui.chip("앞으로", () -> { try { book.move(editing.id(), true); render(); } catch (Exception ignored) {} }),
-            ui.chip("뒤로", () -> { try { book.move(editing.id(), false); render(); } catch (Exception ignored) {} }),
-            ui.chip("목록 지우기", () -> { try { book.remove(editing.id()); feedId = null; sheet.dismiss(); render(); } catch (Exception e) { toast(e.getMessage()); } })));
-        sheet.primary.setText("저장");
-        sheet.primary.setOnClickListener(v -> {
-            String title = name.getText().toString().strip();
-            if (title.isEmpty()) { name.setError("이름을 적어 주세요."); return; }
-            try {
-                MyTube.Feed saved = book.save(new MyTube.Feed(editing.id(), title, MyTube.Kind.SAVED, editing.about(), "", 0));
-                book.liveWatch(saved.id(), live[0]);
-                feedId = saved.id(); sheet.dismiss(); render(); refresh();
-            } catch (Exception e) { toast(e.getMessage()); }
-        });
-        sheet.show();
+        box.addView(adding);
     }
-    /** A channel into a 저장 목록 (its broadcasts show there with 라이브만 보기): one of the lists, or a new one by name. */
-    private void saveChannel(MyTube.Channel c) {
-        if (c == null) return;
-        Ui.Sheet sheet = ui.selectionSheet("‘" + c.title() + "’ 저장", "어느 목록에 넣을까요? 목록의 ‘라이브만 보기’를 켜면 방송 중인 라이브만 떠요");
-        dialogs.add(sheet); sheet.setOnDismissListener(d -> dialogs.remove(sheet));
-        LinearLayout group = ui.group(); int count = 0;
-        for (MyTube.Feed f : book.feeds()) {
-            if (!f.saved()) continue;
-            boolean in = book.sources(f.id()).stream().anyMatch(k -> k.path().equalsIgnoreCase(c.path()));
-            ui.addRow(group, ui.listRow(in ? R.drawable.ic_check : R.drawable.ic_add, ACCENT, f.name(), in ? "들어 있어요 · 누르면 빼요" : book.liveWatch(f.id()) ? "라이브만 보기" : "저장 목록", null, () -> {
-                try {
-                    if (in) book.removeSource(f.id(), c.path()); else book.addSource(f.id(), c);
-                    // A 라이브만 보기 list is checked again at once, so its broadcasts on air show without waiting.
-                    boolean watching = book.liveWatch(f.id()); book.stale(f.id());
-                    sheet.dismiss(); render(); if (watching) refreshFeed(f);
-                    toast(in ? "‘" + f.name() + "’에서 뺐어요" : "‘" + f.name() + "’에 넣었어요" + (watching ? " · 방송 중인지 확인할게요" : " · ‘목록 편집’에서 라이브만 보기를 켤 수 있어요"));
-                } catch (Exception e) { toast(e.getMessage()); }
-            }), true);
-            count++;
+    /** One saved video in the card: its title and channel, ↑ ↓ to reorder, ⋯ for 맨 위로 · 다른 목록으로 · 빼기. */
+    private View savedRow(MyTube.Feed f, MyTube.Video v, int index, int count, Runnable refill) {
+        LinearLayout row = ui.row(); row.setGravity(Gravity.CENTER_VERTICAL); row.setPadding(ui.dp(8), ui.dp(3), 0, ui.dp(3)); row.setTag(v.id());
+        LinearLayout words = ui.column();
+        TextView title = ui.text(v.title().isBlank() ? "제목 없는 영상" : v.title(), 13.5f, 560, TEXT); title.setMaxLines(2); title.setEllipsize(TextUtils.TruncateAt.END);
+        words.addView(title);
+        if (!v.channel().isBlank()) { TextView channel = ui.text(v.channel(), 11.5f, 450, MUTED); channel.setSingleLine(true); channel.setEllipsize(TextUtils.TruncateAt.END); words.addView(channel); }
+        row.addView(words, new LinearLayout.LayoutParams(0, -2, 1));
+        String name = "‘" + title.getText() + "’";
+        ImageView up = ui.bareIcon(R.drawable.ic_chevron_down, TEXT, name + " 위로", () -> change(() -> book.shift(f.id(), v.id(), true), x -> refill.run()));
+        up.setRotation(180); up.setEnabled(index > 0); up.setAlpha(index > 0 ? 1f : 0.25f);
+        ImageView down = ui.bareIcon(R.drawable.ic_chevron_down, TEXT, name + " 아래로", () -> change(() -> book.shift(f.id(), v.id(), false), x -> refill.run()));
+        down.setEnabled(index < count - 1); down.setAlpha(index < count - 1 ? 1f : 0.25f);
+        ImageView[] more = {null};
+        more[0] = ui.bareIcon(R.drawable.ic_more, TEXT, name + " · 맨 위로, 다른 목록으로 옮기기, 빼기", () -> videoMenu(f, v, index, more[0], refill));
+        for (ImageView icon : new ImageView[]{up, down, more[0]}) { icon.setPadding(ui.dp(7), ui.dp(7), ui.dp(7), ui.dp(7)); row.addView(icon, new LinearLayout.LayoutParams(ui.dp(34), ui.dp(34))); }
+        row.setContentDescription(title.getText() + (v.channel().isBlank() ? "" : ", " + v.channel()));
+        return row;
+    }
+    private void videoMenu(MyTube.Feed f, MyTube.Video v, int index, View anchor, Runnable refill) {
+        Ui.Menu menu = ui.menu(v.title().isBlank() ? "제목 없는 영상" : v.title());
+        if (index > 0) menu.item(R.drawable.ic_chevron_up, "맨 위로", () -> change(() -> book.toTop(f.id(), v.id()), x -> refill.run()));
+        menu.item(R.drawable.ic_folder, "다른 목록으로 옮기기", () -> moveMenu(f, v, anchor, refill))
+            .line().danger(R.drawable.ic_close, "이 목록에서 빼기", () -> change(() -> { book.unpin(f.id(), v.id()); return null; }, x -> { refill.run(); toast("‘" + v.title() + "’ · ‘" + f.name() + "’에서 뺐어요"); }))
+            .show(anchor);
+    }
+    /**
+     * 다른 목록으로 옮기기: the other lists (a 라이브만 보기 one marked), or a new one named then and there; the video leaves this
+     * list only once it is in the other.
+     */
+    private void moveMenu(MyTube.Feed f, MyTube.Video v, View anchor, Runnable refill) {
+        try {
+            edits.execute(() -> {
+                List<MyTube.Feed> lists = book.lists(); java.util.Set<String> live = new java.util.HashSet<>();
+                for (MyTube.Feed to : lists) if (book.liveWatch(to.id())) live.add(to.id());
+                main.post(() -> {
+                    if (destroyed) return;
+                    Ui.Menu menu = ui.menu("어느 목록으로 옮길까요?");
+                    for (MyTube.Feed to : lists) if (!to.id().equals(f.id()))
+                        menu.item(R.drawable.ic_folder, to.name() + (live.contains(to.id()) ? LIVE_MARK : ""), () -> moveInto(f, v, () -> to, refill));
+                    menu.line().item(R.drawable.ic_add, "새 목록…", () -> nameList("새 목록", "", "만들고 옮기기", name -> moveInto(f, v, () -> book.makeList(name, true), refill)));
+                    menu.show(anchor);
+                });
+            });
+        } catch (java.util.concurrent.RejectedExecutionException closed) {}
+    }
+    private void moveInto(MyTube.Feed f, MyTube.Video v, Change<MyTube.Feed> target, Runnable refill) {
+        change(() -> { MyTube.Feed to = target.run(); book.moveVideo(f.id(), to.id(), v.id()); return new Kept(to, hiddenIn(to, v)); },
+            kept -> { refill.run(); toast("‘" + kept.list().name() + "’(으)로 옮겼어요" + (kept.hidden() ? SHOWN_IN_EDIT : "")); });
+    }
+
+    // ── 저장 (the playing video) ──────────────────────────────────────────
+    /**
+     * The 저장 chip: "저장" (a tap saves where the AI picks, or 저장; held, 준 picks the list), or once saved "저장됨 · 운동 ⌄"
+     * (a tap or a hold changes the list). Where the playing video is saved is looked up off the main thread as it starts.
+     */
+    private void paintSave(MyTube.Video now) {
+        if (now != null && !now.id().equals(savedFor)) {
+            String id = now.id(); savedFor = id; savedWhere = null;
+            try { edits.execute(() -> { MyTube.Feed in = book.savedIn(id); main.post(() -> { if (!destroyed && id.equals(savedFor)) { savedWhere = in; paintSave(player.current()); } }); }); }
+            catch (java.util.concurrent.RejectedExecutionException closed) {}
         }
-        if (count > 0) sheet.body.addView(group);
-        EditText name = ui.input("새 목록 이름 · 예: 코인 라이브", 1, 40);
-        LinearLayout.LayoutParams gap = new LinearLayout.LayoutParams(-1, -2); gap.topMargin = ui.dp(10); sheet.body.addView(name, gap);
-        sheet.primary.setText("새 목록에 넣기");
-        sheet.primary.setOnClickListener(v -> {
-            String title = name.getText().toString().strip();
-            if (title.isEmpty()) { name.setError("새 목록 이름을 적어 주세요."); return; }
-            try {
-                // A list made for channels shows their broadcasts on air (라이브만 보기 on; 목록 편집 turns it off).
-                MyTube.Feed made = book.save(MyTube.savedList(title)); book.addSource(made.id(), c); book.liveWatch(made.id(), true);
-                // The search stays: the next channel can go into the same list.
-                sheet.dismiss(); render(); refreshFeed(made); toast("‘" + title + "’ 목록을 만들어 넣었어요 · 라이브만 보기 · 방송 중인지 확인할게요");
-            } catch (Exception e) { toast(e.getMessage()); }
+        boolean saved = now != null && now.id().equals(savedFor) && savedWhere != null;
+        saveChip.setText(saved ? "저장됨 · " + savedWhere.name() : "저장");
+        android.graphics.drawable.Drawable lead = getDrawable(saved ? R.drawable.ic_check : R.drawable.ic_add), tail = saved ? getDrawable(R.drawable.ic_chevron_down) : null;
+        if (lead != null) { lead = lead.mutate(); lead.setTint(saved ? ACCENT : TEXT); lead.setBounds(0, 0, ui.dp(16), ui.dp(16)); }
+        if (tail != null) { tail = tail.mutate(); tail.setTint(MUTED); tail.setBounds(0, 0, ui.dp(14), ui.dp(14)); }
+        saveChip.setCompoundDrawablesRelative(lead, null, tail, null);
+        saveChip.setContentDescription(saved ? "저장됨 · ‘" + savedWhere.name() + "’ 목록 · 눌러서 목록 바꾸기" : "저장 · 맞는 목록에 넣기 · 길게 누르면 목록 고르기");
+    }
+    private void saveTap() {
+        MyTube.Video v = player.current(); if (v == null) return;
+        if (savedWhere != null && v.id().equals(savedFor)) saveMenu(saveChip, v); else saveCurrent();
+    }
+    /**
+     * Where to save a video, chosen by 준: his lists (✓ where it is; another one moves it there), 새 목록…, and taking it out.
+     * From 저장 held, or 저장됨 tapped.
+     */
+    void saveMenu(View anchor, MyTube.Video v) {
+        try {
+            edits.execute(() -> {
+                List<MyTube.Feed> lists = book.lists(); java.util.Set<String> holding = new java.util.HashSet<>(), live = new java.util.HashSet<>();
+                for (MyTube.Feed f : lists) {
+                    for (MyTube.Video kept : book.pinned(f.id())) if (kept.id().equals(v.id())) holding.add(f.id());
+                    if (book.liveWatch(f.id())) live.add(f.id());
+                }
+                main.post(() -> {
+                    if (destroyed) return;
+                    String in = ""; for (MyTube.Feed f : lists) if (holding.contains(f.id())) { in = f.name(); break; }
+                    Ui.Menu menu = ui.menu(holding.isEmpty() ? "어느 목록에 저장할까요?" : "목록 바꾸기", holding.isEmpty() ? v.title() : "‘" + in + "’에 있어요 · 다른 목록을 누르면 옮겨요");
+                    for (MyTube.Feed f : lists) menu.choice(f.name() + (live.contains(f.id()) ? LIVE_MARK : ""), holding.contains(f.id()), () -> {
+                        if (holding.contains(f.id())) { toast("‘" + f.name() + "’에 이미 있어요"); return; }
+                        saveInto(v, () -> f, holding);
+                    });
+                    menu.line().item(R.drawable.ic_add, "새 목록…", () -> nameList("새 목록", "", holding.isEmpty() ? "만들고 저장" : "만들고 옮기기", name -> saveInto(v, () -> book.makeList(name, true), holding)));
+                    if (!holding.isEmpty()) menu.danger(R.drawable.ic_close, "목록에서 빼기", () -> change(() -> { for (String id : holding) book.unpin(id, v.id()); return null; }, x -> toast("‘" + v.title() + "’ · 저장 목록에서 뺐어요")));
+                    menu.show(anchor);
+                });
+            });
+        } catch (java.util.concurrent.RejectedExecutionException closed) {}
+    }
+    /** Into the list chosen (made first for a new name); out of those it was in, so it changes list rather than doubling. */
+    private void saveInto(MyTube.Video v, Change<MyTube.Feed> target, java.util.Set<String> holding) {
+        change(() -> {
+            MyTube.Feed to = target.run();
+            book.keep(to.id(), v.because("직접 저장"));
+            for (String id : holding) if (!id.equals(to.id())) book.unpin(id, v.id());
+            return new Kept(to, hiddenIn(to, v));
+        }, kept -> {
+            MyTube.Feed to = kept.list(); savedFor = v.id(); savedWhere = to; paintSave(player.current());
+            toast((holding.isEmpty() ? "‘" + to.name() + "’ 목록에 저장했어요" : "‘" + to.name() + "’(으)로 옮겼어요") + (kept.hidden() ? SHOWN_IN_EDIT : ""));
+            if (v.live()) keepChannelOf(to, v);
         });
-        sheet.show();
+    }
+    /** A broadcast kept in a list: its channel too (라이브만 보기), looked up on the network (work), then kept on the lists' line. */
+    private void keepChannelOf(MyTube.Feed list, MyTube.Video v) {
+        try {
+            work.execute(() -> {
+                MyTube.Channel from; try { from = MyTubeClient.channelOf(v.id(), cancel); } catch (Exception unread) { return; }
+                if (from == null) return;
+                main.post(() -> { if (!destroyed) change(() -> { if (book.feed(list.id()) != null) book.addSource(list.id(), from); return null; }, null); });
+            });
+        } catch (java.util.concurrent.RejectedExecutionException closed) {}
+    }
+    /** Where a video went, and whether that list hides it (a 라이브만 보기 list shows only broadcasts on air). */
+    private record Kept(MyTube.Feed list, boolean hidden) {}
+    /**
+     * A video kept in a 라이브만 보기 list that is not a broadcast is not among what the list shows (its channels' broadcasts on
+     * air): the menus mark such a list ‘· 라이브만’ and the toast says where the video is. Blocking (reads the list's file).
+     */
+    private boolean hiddenIn(MyTube.Feed list, MyTube.Video v) { return !v.live() && book.liveWatch(list.id()); }
+    private static final String SHOWN_IN_EDIT = " · 라이브만 보기 목록이라 ‘영상·채널 정리’에서 보여요";
+    private static final String LIVE_MARK = " · 라이브만";
+
+    /** A channel into a 저장 목록 (its broadcasts show there with 라이브만 보기): ✓ where it is (a tap takes it out), or a new list. */
+    void saveChannel(MyTube.Channel c, View anchor) {
+        if (c == null) return;
+        try {
+            edits.execute(() -> {
+                List<MyTube.Feed> lists = book.lists(); java.util.Set<String> holding = new java.util.HashSet<>(), live = new java.util.HashSet<>();
+                for (MyTube.Feed f : lists) {
+                    if (book.sources(f.id()).stream().anyMatch(k -> k.path().equalsIgnoreCase(c.path()))) holding.add(f.id());
+                    if (book.liveWatch(f.id())) live.add(f.id());
+                }
+                main.post(() -> {
+                    if (destroyed) return;
+                    Ui.Menu menu = ui.menu("‘" + c.title() + "’ 저장", "목록의 ‘라이브만 보기’를 켜면 방송 중인 라이브만 떠요");
+                    for (MyTube.Feed f : lists) {
+                        boolean in = holding.contains(f.id()), watching = live.contains(f.id());
+                        menu.choice(f.name() + (watching ? LIVE_MARK : ""), in, () -> change(() -> {
+                            if (in) book.removeSource(f.id(), c.path()); else book.addSource(f.id(), c);
+                            book.stale(f.id()); return null;
+                        }, x -> {
+                            // A 라이브만 보기 list is checked again at once, so its broadcasts on air show without waiting.
+                            if (watching) { MyTube.Feed now = book.feed(f.id()); if (now != null) recheck(now); }
+                            toast(in ? "‘" + f.name() + "’에서 뺐어요" : "‘" + f.name() + "’에 넣었어요" + (watching ? " · 방송 중인지 확인할게요" : " · 목록 메뉴에서 라이브만 보기를 켤 수 있어요"));
+                        }));
+                    }
+                    menu.line().item(R.drawable.ic_add, "새 목록…", () -> nameList("새 목록", "", "만들고 넣기", name -> change(() -> {
+                        // A list made for channels shows their broadcasts on air (라이브만 보기 on; its menu turns it off).
+                        boolean was = book.list(name) != null; MyTube.Feed made = book.makeList(name, true);
+                        book.addSource(made.id(), c); if (!was) book.liveWatch(made.id(), true); book.stale(made.id());
+                        return new Made(made, was);
+                    }, made -> {
+                        MyTube.Feed now = book.feed(made.list().id()); if (now != null && book.liveWatch(now.id())) refreshFeed(now);
+                        toast("‘" + made.list().name() + "’ " + (made.was() ? "목록에 넣었어요" : "목록을 만들어 넣었어요 · 라이브만 보기 · 방송 중인지 확인할게요"));
+                    })));
+                    menu.show(anchor);
+                });
+            });
+        } catch (java.util.concurrent.RejectedExecutionException closed) {}
     }
 
     // ── settings ─────────────────────────────────────────────────────────────
@@ -1293,6 +1957,10 @@ public final class MyTubeActivity extends Activity implements MyTubeChat.Actions
         LinearLayout login = ui.listRow(R.drawable.ic_person, ACCENT, "유튜브 로그인", state, ui.chevron(), () -> { player.signIn(); player.attach(screen); showPlayer(); });
         accountLine = findText(login, state);
         ui.addRow(group, login, true);
+        // 오디오 도구: yt-dlp (and Python, ffmpeg) in the app's Linux, for MP3 and for Groq Whisper's transcripts of songs.
+        boolean tools = YouTubeAudio.mp3Ready(this);
+        ui.addRow(group, ui.listRow(R.drawable.ic_download, ACCENT, "오디오 도구 (yt-dlp)", tools ? "준비됨 · MP3 받기와 자막 없는 영상의 Whisper 대본에 써요" : "없음 · 누르면 받아요 (MP3, 노래 대본에 필요)",
+            ui.chevron(), () -> { if (YouTubeAudio.mp3Ready(this)) toast("이미 준비돼 있어요"); else prepareAudio("MP3·노래 대본 받기", () -> toast("오디오 도구가 준비됐어요")); }), true);
         // 화질 is chosen only on the video's own button row (the small menu there); not repeated here.
         ui.addRow(group, ui.switchRow("화면 꺼져도 계속 재생", "유튜브 프리미엄 회원용 · 음악 앱처럼 화면을 끄거나 다른 앱으로 가도 이어서 나와요", player.background(),
             value -> { store.settings.edit().putBoolean(MyTubePlayer.BACKGROUND, value).apply(); if (value && player.playing()) MyTubeService.start(this); if (!value) MyTubeService.stop(this); }), false);
@@ -1305,7 +1973,7 @@ public final class MyTubeActivity extends Activity implements MyTubeChat.Actions
     /** ✕ (안 볼래요) asks once, so a stray tap does not drop the video. */
     private void confirmSkip() {
         if (player.current() == null) return;
-        android.app.AlertDialog dialog = new android.app.AlertDialog.Builder(this).setTitle("삭제하시겠습니까?")
+        android.app.AlertDialog dialog = Ui.dialog(this).setTitle("삭제하시겠습니까?")
             .setMessage("이 영상을 다음 추천에서 빼고 다음 영상으로 넘어가요.")
             .setNegativeButton("취소", null).setPositiveButton("삭제", (d, w) -> player.skip()).create();
         dialogs.add(dialog); dialog.setOnDismissListener(d -> dialogs.remove(dialog)); dialog.show();
@@ -1328,19 +1996,25 @@ public final class MyTubeActivity extends Activity implements MyTubeChat.Actions
         d = d.mutate(); d.setTint(TEXT); d.setBounds(0, 0, ui.dp(16), ui.dp(16)); chip.setCompoundDrawablesRelative(d, null, null, null); chip.setCompoundDrawablePadding(ui.dp(6));
         return chip;
     }
-    private void loadFrame(ImageView view, String id) {
-        Bitmap kept = FRAMES.get(id); view.setTag(id);
+    private void loadFrame(ImageView view, String id, boolean live) {
+        // A broadcast's picture changes as it goes on: kept only for a few minutes (its own key), others for the session.
+        String key = live ? id + "@live" + (System.currentTimeMillis() / (5 * 60_000)) : id;
+        Bitmap kept = FRAMES.get(key); view.setTag(id);
         if (kept != null) { view.setImageBitmap(kept); return; }
         work.execute(() -> {
-            try {
-                java.net.HttpURLConnection http = (java.net.HttpURLConnection) new java.net.URL(MyTube.frame(id)).openConnection();
-                http.setConnectTimeout(10_000); http.setReadTimeout(15_000);
-                Bitmap bitmap;
-                try (java.io.InputStream in = http.getInputStream()) { bitmap = BitmapFactory.decodeStream(in); } finally { http.disconnect(); }
-                if (bitmap == null) return;
-                FRAMES.put(id, bitmap);
-                main.post(() -> { if (!destroyed && id.equals(view.getTag())) view.setImageBitmap(bitmap); });
-            } catch (Exception unavailable) { /* the gray box stays */ }
+            for (String url : MyTube.frames(id, live)) {
+                try {
+                    java.net.HttpURLConnection http = (java.net.HttpURLConnection) new java.net.URL(url).openConnection();
+                    http.setConnectTimeout(10_000); http.setReadTimeout(15_000);
+                    Bitmap bitmap;
+                    try (java.io.InputStream in = http.getInputStream()) { bitmap = BitmapFactory.decodeStream(in); } finally { http.disconnect(); }
+                    // YouTube answers a missing picture with a tiny gray placeholder: try the next one.
+                    if (bitmap == null || bitmap.getWidth() <= 120) continue;
+                    FRAMES.put(key, bitmap);
+                    main.post(() -> { if (!destroyed && id.equals(view.getTag())) view.setImageBitmap(bitmap); });
+                    return;
+                } catch (Exception unavailable) { /* the next picture */ }
+            }
         });
     }
     private static String join(String... parts) { StringBuilder out = new StringBuilder(); for (String p : parts) if (p != null && !p.isBlank()) out.append(out.length() == 0 ? "" : " · ").append(p); return out.toString(); }

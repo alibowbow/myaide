@@ -15,6 +15,15 @@
         <item name="android:textColorHighlight">@color/accent_soft</item>
         <item name="android:alertDialogTheme">@style/SoftDialog</item>
     </style>
+    <!-- HomeActivity (들퍼레 홈 화면): the user's own wallpaper behind it, the bars see-through over it. -->
+    <style name="HomeTheme" parent="android:style/Theme.DeviceDefault.Wallpaper.NoTitleBar">
+        <item name="android:windowShowWallpaper">true</item>
+        <item name="android:windowBackground">@android:color/transparent</item>
+        <item name="android:statusBarColor">@android:color/transparent</item>
+        <item name="android:navigationBarColor">@android:color/transparent</item>
+        <item name="android:enforceNavigationBarContrast">false</item>
+        <item name="android:enforceStatusBarContrast">false</item>
+    </style>
     <!-- QuickVoiceActivity: nothing to see, no animation; it closes once voice has the microphone. -->
     <style name="QuickTheme" parent="android:style/Theme.Translucent.NoTitleBar">
         <item name="android:windowAnimationStyle">@null</item>
@@ -23,8 +32,12 @@
         <item name="android:backgroundDimEnabled">false</item>
     </style>
     <!--
-      Every AlertDialog in the app (choices, confirmations): compact and soft, not a wide square slab. A rounded card that
-      is 360dp at most (a phone's width less its margins; never the whole width of a tablet), short 44dp rows in 15sp, and a lighter dim behind.
+      Every AlertDialog in the app (a question to confirm, a short form; menus are Ui.Menu): compact and soft, not a wide square
+      slab. A rounded card with 16dp around it, short 44dp rows in 15sp, and a lighter dim behind. Its window is 320dp at every
+      width, as on a phone (Ui.dialog sets it): Android measures a dialog window first at its preferred width (320dp on a phone,
+      580dp on a large screen such as an unfolded Fold), so the wider margins once set per window width here (drawable-w600dp
+      … w1320dp, 120 to 480dp a side, sized for a window as wide as the screen) left a card 100dp wide or none on the Fold, a
+      menu's items over 2 to 4 lines (준: "오류나는 팝업메뉴").
     -->
     <style name="SoftDialog" parent="android:style/Theme.Material.Light.Dialog.Alert">
         <item name="android:windowBackground">@drawable/dialog_soft</item>

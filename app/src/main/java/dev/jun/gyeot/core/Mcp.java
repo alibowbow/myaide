@@ -14,8 +14,38 @@ import static dev.jun.gyeot.core.Jsons.*;
  */
 public final class Mcp {
     public static final String PROTOCOL = "2025-06-18";
-    /** Tools offered per connector, and in total, so a large server cannot crowd out the assistant's own functions. */
-    public static final int TOOLS_PER_CONNECTOR = 16, TOOLS_TOTAL = 40, DESCRIPTION_LIMIT = 300, RESULT_LIMIT = 20_000;
+    /**
+     * Every tool a connector lists is kept (준: "커넥터당 16개 제한을 없애면 되잖아": TradingView's 38 were cut to 16). Only one
+     * request's own ceiling stays: the most functions one request may carry (OpenAI refuses more than 128, so the voice and the
+     * main chat keep to it whoever answers). The app's own functions go first and connectors fill the room left (fit).
+     */
+    public static final int FUNCTIONS_MAX = 128, DESCRIPTION_LIMIT = 300, RESULT_LIMIT = 20_000;
+    /** How many connector functions fit beside `own` functions of the app's in one request (never below 0). */
+    public static int room(int own) { return Math.max(0, FUNCTIONS_MAX - own); }
+    /** Room kept in a main-chat request for the provider's own tools (web search, its code tool) beside the functions. */
+    public static final int PROVIDER_TOOLS = 4;
+    /**
+     * A request's functions with connector functions (names in `connector`) left out from the end until at most `max` remain;
+     * the app's own functions are never left out, and nothing changes when they already fit.
+     */
+    public static JSONArray fit(JSONArray declarations, java.util.Set<String> connector, int max) {
+        if (declarations == null || declarations.length() <= max || connector == null || connector.isEmpty()) return declarations;
+        int over = declarations.length() - max;
+        boolean[] drop = new boolean[declarations.length()];
+        for (int i = declarations.length() - 1; i >= 0 && over > 0; i--) {
+            JSONObject d = declarations.optJSONObject(i);
+            if (d != null && connector.contains(d.optString("name"))) { drop[i] = true; over--; }
+        }
+        JSONArray kept = new JSONArray();
+        for (int i = 0; i < declarations.length(); i++) if (!drop[i]) kept.put(declarations.opt(i));
+        return kept;
+    }
+    /** The function names of connector declarations. */
+    public static java.util.Set<String> names(JSONArray declarations) {
+        java.util.Set<String> out = new java.util.HashSet<>();
+        for (int i = 0; declarations != null && i < declarations.length(); i++) { JSONObject d = declarations.optJSONObject(i); if (d != null) out.add(d.optString("name")); }
+        return out;
+    }
     private Mcp() {}
 
     /** An https server address without a login part or fragment. */
@@ -94,17 +124,49 @@ public final class Mcp {
         String name = slug + "__" + (tool == null ? "" : tool.replaceAll("[^A-Za-z0-9_]", "_"));
         return name.length() > 64 ? name.substring(0, 64) : name;
     }
-    /** Read-only when the server says so (annotations.readOnlyHint); everything else may change something. */
+    /**
+     * Read-only when the server says so (annotations.readOnlyHint). readOnlyHint is optional in MCP and many servers leave it out:
+     * then a tool whose name only reads (slack_read_channel, notion-search, list_events, getPage) is a read, and anything with a
+     * word that changes data (send, create, update, delete, share, schedule …), a destructive hint or no such word may change
+     * something (검토: every read tool of such a server was refused on "슬랙 메시지 요약해 줘").
+     */
     public static boolean readOnly(JSONObject tool) {
-        JSONObject annotations = tool == null ? null : tool.optJSONObject("annotations");
-        return annotations != null && annotations.optBoolean("readOnlyHint", false);
+        if (tool == null) return false;
+        JSONObject annotations = tool.optJSONObject("annotations");
+        if (annotations != null && annotations.has("readOnlyHint")) return annotations.optBoolean("readOnlyHint", false);
+        if (annotations != null && annotations.optBoolean("destructiveHint", false)) return false;
+        return readsByName(tool.optString("name"));
     }
+    /** A tool's name that only reads: a read word (search, read, get, list …) and no word that changes data. */
+    static boolean readsByName(String name) {
+        boolean reads = false;
+        for (String word : (name == null ? "" : name).replaceAll("([a-z0-9])([A-Z])", "$1 $2").toLowerCase(java.util.Locale.ROOT).split("[^a-z0-9]+")) {
+            if (WRITE_WORDS.contains(word)) return false;
+            reads |= READ_WORDS.contains(word);
+        }
+        return reads;
+    }
+    /** A saved connector function ({tool, readOnly}): read-only as saved, or by its tool's name (one saved before names counted). */
+    public static boolean readOnlyTarget(JSONObject target) {
+        // A server that marked the tool (readOnlyHint) is believed over its name: TradingView marks get_active_watchlist as one
+        // that may change data. Tools saved before "marked" was kept, and servers that mark nothing, go by the name as before.
+        return target != null && (target.optBoolean("readOnly") || !target.optBoolean("marked") && readsByName(target.optString("tool")));
+    }
+    private static final java.util.Set<String> READ_WORDS = java.util.Set.of("search", "read", "get", "list", "fetch", "find", "query", "view", "lookup",
+        "describe", "show", "retrieve", "count", "status", "info", "whoami", "download", "browse", "preview", "summarize", "export", "check", "inspect", "history");
+    private static final java.util.Set<String> WRITE_WORDS = java.util.Set.of("send", "post", "create", "update", "delete", "remove", "write", "add", "set", "upload",
+        "share", "move", "edit", "reply", "schedule", "invite", "comment", "react", "archive", "trash", "append", "insert", "publish", "put", "patch", "merge", "close",
+        "mark", "label", "assign", "save", "draft", "submit", "execute", "run", "start", "stop", "cancel", "approve", "rename", "copy", "duplicate", "restore",
+        "complete", "resolve", "spawn", "link", "unlink", "convert", "forward", "respond", "unmark", "untrash", "pin", "unpin", "kick", "join", "leave", "invoke",
+        "trigger", "deploy", "modify", "replace", "clear", "reset", "import", "transfer", "pay", "buy", "order", "book", "register", "subscribe", "unsubscribe",
+        "follow", "unfollow", "like", "vote", "rsvp", "accept", "decline", "grant", "revoke", "lock", "unlock", "enable", "disable", "toggle", "apply", "push", "commit");
 
     /**
-     * Gemini declarations for a connector's tools/list result, at most `limit`, each remembering its tool name:
-     * [{"function", "tool", "readOnly", "declaration"}].
+     * Gemini declarations for a connector's tools/list result, every one of them, each remembering its tool name:
+     * [{"function", "tool", "readOnly", "marked" (the server said readOnlyHint), "declaration"}].
      */
-    public static JSONArray tools(String connector, String slug, JSONArray listed, int limit) {
+    public static JSONArray tools(String connector, String slug, JSONArray listed) { return tools(connector, slug, listed, Integer.MAX_VALUE); }
+    static JSONArray tools(String connector, String slug, JSONArray listed, int limit) {
         JSONArray result = arr();
         if (listed == null) return result;
         for (int i = 0; i < listed.length() && result.length() < limit; i++) {
@@ -118,7 +180,8 @@ public final class Mcp {
             JSONObject input = tool.optJSONObject("inputSchema");
             JSONObject parameters = input == null ? null : schema(input, 0);
             if (parameters != null && "OBJECT".equals(parameters.optString("type")) && parameters.optJSONObject("properties") != null && parameters.optJSONObject("properties").length() > 0) put(declaration, "parameters", parameters);
-            result.put(obj("function", function, "tool", name, "readOnly", readOnly, "declaration", declaration));
+            JSONObject annotations = tool.optJSONObject("annotations");
+            result.put(obj("function", function, "tool", name, "readOnly", readOnly, "marked", annotations != null && annotations.has("readOnlyHint"), "declaration", declaration));
         }
         return result;
     }

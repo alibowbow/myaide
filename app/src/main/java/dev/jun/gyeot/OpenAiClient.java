@@ -33,6 +33,13 @@ final class OpenAiClient {
         final boolean fetchRefused;
         /** What the request used (core/Usage, Usage.UNKNOWN when the provider said nothing) and the limits its responses reported. */
         final Usage usage; final Limits limits;
+        /**
+         * How the answer came when not quite as asked, for a line under it: a reasoning level or a speed the model refused (sent
+         * again without it), an answer cut at its length. "" when nothing.
+         */
+        String note = "";
+        /** This result with note added after the one it has. */
+        Result noted(String more) { note = dev.jun.gyeot.core.Usage.joinNotes(note, more); return this; }
         Result(String text, JSONArray sources, String searchRefusal) { this(text, sources, searchRefusal, ""); }
         Result(String text, JSONArray sources, String searchRefusal, String speedNotice) { this(text, sources, searchRefusal, speedNotice, false); }
         Result(String text, JSONArray sources, String searchRefusal, String speedNotice, boolean fetchRefused) { this(text, sources, searchRefusal, speedNotice, fetchRefused, Usage.UNKNOWN, Limits.NONE); }
@@ -72,55 +79,76 @@ final class OpenAiClient {
     }
     private static PhoneAgent.Reply phone(OpenAiAccount account, String model, String clock, JSONArray input, String effort,
             Runnable onActivity, AtomicReference<Runnable> cancel, Runnable guard, String forcedChoice, boolean plans, PhoneSession session, String speed) throws Exception {
-        boolean refreshed = false; String level = account.reasoningProfile(model).resolve(effort);
+        boolean refreshed = false, correctingPlan = false;
+        JSONArray requestInput = input;
+        // The level and speed this reply goes at: a level or Fast the connection refuses goes once more without it (the model's
+        // default, standard speed), with a notice, rather than failing the step; the saved choice stays.
+        // (Fast this connection and model are not known to take goes at standard speed on every step, quietly: GptSpeed.usable.)
+        String[] level = {account.reasoningProfile(model).resolve(effort)}, pace = {GptSpeed.usable(account.describe().optString("mode"), model, account.models(), speed)};
         String required = forcedChoice != null ? forcedChoice : OpenAiProtocol.hasToolOutput(input) || PhoneAgent.hasObservation(input) ? null : "phone_screen";
         Function<JSONArray, JSONObject> payloadFor = items -> {
-            JSONObject payload = plans ? PhonePlans.request(model, clock, items, level, required) : OpenAiProtocol.phoneRequest(model, clock, items, level);
+            JSONObject payload = plans ? PhonePlans.request(model, clock, items, level[0], required) : OpenAiProtocol.phoneRequest(model, clock, items, level[0]);
             if (!plans && forcedChoice != null) try { payload.put("tool_choice", "none".equals(forcedChoice) ? "none" : new JSONObject().put("type", "function").put("name", forcedChoice)); }
             catch (Exception invalid) { throw new IllegalStateException(invalid); }
-            GptSpeed.apply(payload, account.describe().optString("mode"), model, account.models(), speed);
+            GptSpeed.apply(payload, account.describe().optString("mode"), model, account.models(), pace[0]);
             return payload;
         };
         while (true) {
             guard.run();
             OpenAiProtocol.Stream stream;
-            try { stream = session.read(payloadFor, input, plans + ":" + model + ":" + level + ":" + speed); }
+            try { stream = session.read(payloadFor, requestInput, plans + ":" + model + ":" + level[0] + ":" + pace[0]); }
             catch (ResponseSocket.ApiFailure refused) {
                 if (refused.status == 401 && !refreshed && account.usesPlan()) { refreshed = true; session.resetSocket(); account.expire(); continue; }
-                if (GptSpeed.rejected(refused.status, refused.body)) throw new IllegalStateException("선택한 GPT 속도가 이 연결에서 거부됐어요. Standard로 바꾼 뒤 다시 시도해 주세요.");
-                if (!level.isEmpty() && Reasoning.rejected(refused.status, refused.body)) throw new IllegalStateException(Reasoning.rejection(model, level));
-                throw new IllegalStateException(OpenAiProtocol.explain(refused.status, OpenAiProtocol.message(refused.body, "")));
+                if (!"standard".equals(pace[0]) && GptSpeed.rejected(refused.status, refused.body)) { pace[0] = "standard"; session.notice.accept("→ GPT · " + GptSpeed.STANDARD); continue; }
+                if (!level[0].isEmpty() && Reasoning.rejected(refused.status, refused.body)) { level[0] = ""; session.notice.accept("→ GPT · " + Reasoning.DEFAULT); continue; }
+                throw new dev.jun.gyeot.core.ProviderError(refused.status, OpenAiProtocol.explain(refused.status, OpenAiProtocol.message(refused.body, "")));
             }
             if (stream == null) {
-                byte[] body = payloadFor.apply(input).toString().getBytes(StandardCharsets.UTF_8);
+                byte[] body = payloadFor.apply(requestInput).toString().getBytes(StandardCharsets.UTF_8);
                 Map<String, String> headers = new LinkedHashMap<>();
                 headers.put("Authorization", "Bearer " + account.bearer());
                 headers.put("Content-Type", "application/json"); headers.put("Accept", "text/event-stream"); guard.run();
-                try (OpenAiAccount.Http.Exchange response = OpenAiAccount.Http.open("POST", OpenAiProtocol.RESPONSES, headers, body, 120_000, cancel)) {
+                try (OpenAiAccount.Http.Exchange response = OpenAiAccount.Http.open("POST", OpenAiProtocol.RESPONSES, headers, body, dev.jun.gyeot.core.Reasoning.PERSISTENT.equals(level[0]) ? OpenAiProtocol.READ_PERSISTENT_MS : 120_000, cancel)) {
                     guard.run();
                     if (response.status == 401 && !refreshed && account.usesPlan()) { refreshed = true; account.expire(); continue; }
                     if (response.status >= 300) {
                         String raw = OpenAiAccount.Http.read(response.body, 64 * 1024);
                         JSONObject error; try { error = new JSONObject(raw); } catch (Exception e) { error = new JSONObject(); }
-                        if (GptSpeed.rejected(response.status, error)) throw new IllegalStateException("선택한 GPT 속도가 이 연결에서 거부됐어요. Standard로 바꾼 뒤 다시 시도해 주세요.");
-                        if (!level.isEmpty() && Reasoning.rejected(response.status, error)) throw new IllegalStateException(Reasoning.rejection(model, level));
-                        throw new IllegalStateException(OpenAiProtocol.explain(response.status, OpenAiProtocol.message(error, "")));
+                        if (!"standard".equals(pace[0]) && GptSpeed.rejected(response.status, error)) { pace[0] = "standard"; session.notice.accept("→ GPT · " + GptSpeed.STANDARD); continue; }
+                        if (!level[0].isEmpty() && Reasoning.rejected(response.status, error)) { level[0] = ""; session.notice.accept("→ GPT · " + Reasoning.DEFAULT); continue; }
+                        throw new dev.jun.gyeot.core.ProviderError(response.status, OpenAiProtocol.explain(response.status, OpenAiProtocol.message(error, "")));
                     }
                     stream = read(response, onActivity, guard);
                 } finally { cancel.set(null); }
             }
             guard.run();
+            // A phone step cut at its length is no step: nothing of it runs (OpenAiProtocol.Stream.cut).
+            if (stream.cut()) throw new IllegalStateException("ChatGPT 응답이 출력 한도에서 중간에 멈췄어요.");
             PhoneAgent.Reply reply;
-            if (plans) reply = PhonePlans.reply(stream.text(), required);
+            if (plans) {
+                try { reply = PhonePlans.reply(stream.text(), required); }
+                catch (IllegalStateException invalid) {
+                    if (correctingPlan) throw invalid;
+                    correctingPlan = true;
+                    guard.run();
+                    session.resetSocket();
+                    requestInput = new JSONArray(input.toString());
+                    requestInput.put(new JSONObject().put("role", "developer").put("content",
+                        "Your last command failed local schema validation. No action from it ran. Use the original goal and latest real screen. Return one JSON command with tool, args and message, following its declared fields."));
+                    session.notice.accept("→ GPT · 폰 명령 형식을 바로잡는 중");
+                    continue;
+                }
+            }
             else {
                 reply = new PhoneAgent.Reply(stream.output(), stream.text());
                 PhoneAgent.validateNativeReply(reply, input);
                 if (required != null && !"none".equals(required)) try { PhoneAgent.requireCall(reply, required); }
                 catch (PhoneAgent.MissingCall missing) { throw new PhoneAgent.MissingCall(missing.getMessage() + " · " + stream.diagnostic()); }
             }
-            String speedNotice = GptSpeed.receivedTier(speed, new JSONObject().put("service_tier", stream.serviceTier()));
+            String speedNotice = GptSpeed.receivedTier(pace[0], new JSONObject().put("service_tier", stream.serviceTier()));
             if (!speedNotice.isBlank()) session.notice.accept(speedNotice);
-            session.accept(stream, input, reply, plans + ":" + model + ":" + level + ":" + speed);
+            if (correctingPlan) session.resetSocket();
+            else session.accept(stream, input, reply, plans + ":" + model + ":" + level[0] + ":" + pace[0]);
             return reply;
         }
     }
@@ -216,13 +244,13 @@ final class OpenAiClient {
             headers.put("Authorization", "Bearer " + account.bearer());
             headers.put("Content-Type", "application/json"); headers.put("Accept", "text/event-stream");
             guard.run();
-            try (OpenAiAccount.Http.Exchange response = OpenAiAccount.Http.open("POST", OpenAiProtocol.RESPONSES, headers, body, 120_000, cancel)) {
+            try (OpenAiAccount.Http.Exchange response = OpenAiAccount.Http.open("POST", OpenAiProtocol.RESPONSES, headers, body, dev.jun.gyeot.core.Reasoning.PERSISTENT.equals(level) ? OpenAiProtocol.READ_PERSISTENT_MS : 120_000, cancel)) {
                 if (response.status == 401 && !refreshed && account.usesPlan()) { refreshed = true; account.expire(); continue; }
                 if (response.status >= 300) {
                     String detail = OpenAiAccount.Http.read(response.body, 64 * 1024);
                     JSONObject json; try { json = new JSONObject(detail); } catch (Exception e) { json = new JSONObject(); }
                     if (!level.isEmpty() && Reasoning.rejected(response.status, json)) { level = ""; continue; }
-                    throw new IllegalStateException(OpenAiProtocol.explain(response.status, OpenAiProtocol.message(json, "")));
+                    throw new dev.jun.gyeot.core.ProviderError(response.status, OpenAiProtocol.explain(response.status, OpenAiProtocol.message(json, "")));
                 }
                 OpenAiProtocol.Stream stream = read(response, guard, guard);
                 guard.run();
@@ -233,8 +261,9 @@ final class OpenAiClient {
     /**
      * Returns the full answer and its cited sources. onActivity runs for every received line so a long reasoning or search phase
      * is not mistaken for a stall. A ChatGPT token the API rejects is refreshed once and the request retried. A request refused
-     * with web search is sent again without search, which is reported in the result. A rejected selected reasoning level is
-     * surfaced instead of silently changing the user's configuration.
+     * with web search is sent again without search, which is reported in the result. A reasoning level or Fast speed refused
+     * before any work is sent once more without it (the model's default, standard speed), said in the result's note; the
+     * user's saved choice is not changed. An answer cut at its length comes back as it is, its note saying how to go on.
      */
     static Result complete(OpenAiAccount account, Function<Boolean, String> instructions, String input, boolean webSearch, Runnable onActivity, AtomicReference<Runnable> cancel) throws Exception {
         long generation = account.workFormatGeneration();
@@ -276,11 +305,11 @@ final class OpenAiClient {
             java.util.function.Consumer<String> onText, String cacheKey) throws Exception {
         return complete(account, model, instructions, input, webSearch, always, onThinking, effort, speed, onActivity, cancel, onText, cacheKey, null);
     }
-    /** The most rounds of the app's functions one main-chat answer takes; the next request asks for the answer (tool_choice "none"). */
-    static final int MAIN_ROUNDS = 12;
     /**
      * As above, with the app's own functions when tools is given (the main chat's connected services, MainTools): a response
-     * that calls one goes back with each result, round after round, and the last round's text is the answer. Its usage is
+     * that calls one goes back with each result, round after round, and the last round's text is the answer. There is no
+     * fixed count of rounds (an earlier 12 cut long work short): only a stuck loop or a run of failing calls (WorkBudget), or
+     * the tools' own ceiling (WorkTools.rounds), makes the next request ask for the answer (tool_choice "none"). Its usage is
      * summed over the rounds and its sources gathered. Without tools the request is exactly the one above.
      */
     static Result complete(OpenAiAccount account, String model, Function<Boolean, String> instructions, String input, boolean webSearch, boolean always, java.util.function.Consumer<String> onThinking, String effort, String speed, Runnable onActivity, AtomicReference<Runnable> cancel,
@@ -304,8 +333,15 @@ final class OpenAiClient {
         boolean summary = onThinking != null, force = always;
         boolean search = webSearch, refreshed = false; String refusal = null, level = account.reasoningProfile(model).resolve(effort); Limits limits = Limits.NONE;
         long generation = account.workFormatGeneration();
-        // Browsing and saving many files takes more rounds than a lookup does.
-        int limit = tools != null && tools.rounds() > 0 ? tools.rounds() : MAIN_ROUNDS;
+        // What the answer says under it: a level or a speed it went without, an answer cut at its length.
+        java.util.List<String> notes = new java.util.ArrayList<>();
+        // Fast where this connection and model are not known to take it goes at standard speed, said under the answer.
+        String mode = account.describe().optString("mode");
+        if (!GptSpeed.usable(mode, model, account.models(), speed).equals(GptSpeed.normalize(speed))) { speed = "standard"; notes.add(GptSpeed.STANDARD); }
+        // No fixed count of function rounds: a run goes on while it makes progress, and a stuck loop (the same calls and
+        // results over and over) or a run of failing calls asks the model for its answer (WorkBudget). Browsing gives its own
+        // ceiling (tools.rounds()).
+        int limit = tools != null && tools.rounds() > 0 ? tools.rounds() : 0; dev.jun.gyeot.core.WorkBudget budget = new dev.jun.gyeot.core.WorkBudget();
         Runnable guard = () -> {
             if (generation != account.workFormatGeneration()) throw new java.util.concurrent.CancellationException("GPT 연결이 바뀌어 이전 요청을 멈췄어요.");
             onActivity.run();
@@ -313,22 +349,22 @@ final class OpenAiClient {
         while (true) {
             guard.run();
             // The search is forced on the first round only: later rounds answer from what the functions returned.
-            JSONObject payload;
+            JSONObject payload; boolean enough = limit > 0 && rounds >= limit || budget.stuck();
             if (plans) payload = dev.jun.gyeot.core.WorkPlans.request(model, instructions.apply(false) + tools.instructions()
-                + (rounds >= limit ? " You have used the functions enough: return tool=finish with your answer now." : "")
+                + (enough ? " You have used the functions enough: return tool=finish with your answer now." : "")
                 + (repair ? " Your last reply was not one valid JSON command, so nothing from it ran. Return exactly one valid JSON command." : ""), conversation, functions, level, null);
             else {
                 payload = OpenAiProtocol.request(model, instructions.apply(search) + (tools == null ? "" : tools.instructions()), input, search, level, summary, force && rounds == 0, cacheKey);
-                if (tools != null) OpenAiProtocol.functions(payload, conversation, functions, rounds >= limit);
+                if (tools != null) OpenAiProtocol.functions(payload, conversation, functions, enough);
                 else if (attached) payload.put("input", conversation);
             }
-            GptSpeed.apply(payload, account.describe().optString("mode"), model, account.models(), speed);
+            GptSpeed.apply(payload, mode, model, account.models(), speed);
             byte[] body = payload.toString().getBytes(StandardCharsets.UTF_8);
             Map<String, String> headers = new LinkedHashMap<>();
             headers.put("Authorization", "Bearer " + account.bearer());
             headers.put("Content-Type", "application/json"); headers.put("Accept", "text/event-stream");
             guard.run();
-            try (OpenAiAccount.Http.Exchange response = OpenAiAccount.Http.open("POST", OpenAiProtocol.RESPONSES, headers, body, 120_000, cancel)) {
+            try (OpenAiAccount.Http.Exchange response = OpenAiAccount.Http.open("POST", OpenAiProtocol.RESPONSES, headers, body, OpenAiProtocol.readMs(payload, 120_000), cancel)) {
                 Limits seen = Limits.headers(response.headers, System.currentTimeMillis()); if (!seen.empty()) limits = seen;
                 if (response.status == 401 && !refreshed && account.usesPlan()) { refreshed = true; account.expire(); continue; }
                 if (response.status >= 300) {
@@ -340,15 +376,17 @@ final class OpenAiClient {
                     // Refused before any work for forcing the search alone ("tool_choice", "Tool choice"): once more, the
                     // model choosing, search still on. That is no refusal of search, so nothing is kept.
                     if (force && search && OpenAiProtocol.choiceRefused(response.status, json)) { force = false; continue; }
-                    if (GptSpeed.rejected(response.status, json)) throw new IllegalStateException("선택한 GPT 속도가 이 연결에서 거부됐어요. 속도를 Standard로 바꾸거나 연결의 지원 여부를 확인해 주세요.");
+                    // Fast refused before any work: once more at standard speed, said under the answer (the saved choice stays).
+                    if (!"standard".equals(speed) && GptSpeed.rejected(response.status, json)) { speed = "standard"; notes.add(GptSpeed.STANDARD); continue; }
                     // A request refusal (not sign-in or usage limits) that names the web search tool, even beside a reasoning
                     // level it cannot take: answered without search rather than not at all, before any work, so nothing paid
-                    // repeats. Read before the reasoning check, which would fail the reply.
+                    // repeats. Read before the reasoning check.
                     if (search && OpenAiProtocol.searchRefused(response.status, json)) { search = false; refusal = message.isBlank() ? "HTTP " + response.status : message; continue; }
-                    if (!level.isEmpty() && Reasoning.rejected(response.status, json)) throw new IllegalStateException(Reasoning.rejection(model, level));
+                    // The level refused before any work: once more at the model's own default, said under the answer.
+                    if (!level.isEmpty() && Reasoning.rejected(response.status, json)) { level = ""; notes.add(Reasoning.DEFAULT); continue; }
                     // A used-up limit says so in its headers too; it travels with the same message for 설정 → 사용량 (MainAdapters.send).
                     if (response.status == 429 || response.status == 402) throw new dev.jun.gyeot.core.ModelLimit(response.status, OpenAiProtocol.explain(response.status, message), limits);
-                    throw new IllegalStateException(OpenAiProtocol.explain(response.status, message));
+                    throw new dev.jun.gyeot.core.ProviderError(response.status, OpenAiProtocol.explain(response.status, message));
                 }
                 // A command is not prose: it never reaches the screen.
                 OpenAiProtocol.Stream stream = read(response, guard, guard, plans ? text -> {} : onText, plans ? null : onThinking);
@@ -357,6 +395,13 @@ final class OpenAiClient {
                 for (int i = 0; i < stream.sources().length(); i++) found.put(stream.sources().opt(i));
                 JSONArray output = stream.output(), calls = new JSONArray();
                 String tier = GptSpeed.receivedTier(speed, new JSONObject().put("service_tier", stream.serviceTier()));
+                // An answer cut at its length is the answer so far, with how to go on; no call it may have cut short runs.
+                // (A command cut short is no command: the text commands' repair below asks again.)
+                if (stream.cut() && !plans) {
+                    if (stream.text().isBlank()) throw new IllegalStateException("ChatGPT가 출력 한도를 생각에 다 써서 답을 쓰지 못했어요. 생각 깊이를 낮추거나 ‘이어서 써 줘’라고 보내 주세요.");
+                    notes.add(dev.jun.gyeot.core.OpenAiProtocol.CUT);
+                    return new Result(stream.text(), found, refusal, tier, used, limits).noted(String.join(" ", notes));
+                }
                 if (plans) {
                     dev.jun.gyeot.core.WorkPlans.Reply command;
                     try { command = dev.jun.gyeot.core.WorkPlans.reply(stream.text(), functions, null); repair = false; }
@@ -366,7 +411,7 @@ final class OpenAiClient {
                         if (!stream.text().isBlank()) conversation.put(new JSONObject().put("role", "assistant").put("content", dev.jun.gyeot.core.GitHubFunctions.clip(stream.text())));
                         continue;
                     }
-                    if (!command.text().isEmpty()) { onText.accept(command.text()); return new Result(command.text(), found, refusal, tier, used, limits); }
+                    if (!command.text().isEmpty()) { onText.accept(command.text()); return new Result(command.text(), found, refusal, tier, used, limits).noted(String.join(" ", notes)); }
                     output = command.output();
                 }
                 for (int i = 0; tools != null && i < output.length(); i++) {
@@ -374,7 +419,7 @@ final class OpenAiClient {
                     if (item != null && "function_call".equals(item.optString("type"))) calls.put(item);
                 }
                 if (tools != null && !plans && calls.length() == 0 && stream.text().isBlank() && !stream.refused()) { plans = true; continue; }
-                if (calls.length() == 0) return new Result(stream.text(), found, refusal, tier, used, limits);
+                if (calls.length() == 0) return new Result(stream.text(), found, refusal, tier, used, limits).noted(String.join(" ", notes));
                 // The response goes back as it came (its reasoning encrypted), then each call's result; what it wrote
                 // before the calls stays on screen, and the next round's text is the answer.
                 rounds++;
@@ -386,6 +431,7 @@ final class OpenAiClient {
                     guard.run();
                     JSONObject result = tools.supports(name) ? tools.run(name, call.optString("arguments")) : dev.jun.gyeot.core.GitHubFunctions.failure("이 대화에 없는 도구예요: " + name);
                     guard.run();
+                    budget.result(name, call.optString("arguments"), result.toString(), result.has("ok") && !result.optBoolean("ok"));
                     conversation.put(new JSONObject().put("type", "function_call_output").put("call_id", id).put("output", dev.jun.gyeot.core.GitHubFunctions.clip(result.toString())));
                 }
             } finally { cancel.set(null); }

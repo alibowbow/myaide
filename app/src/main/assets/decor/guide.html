@@ -1,0 +1,90 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>퍼레 공략집</title>
+<!--
+  퍼레 공략집 (guide.js): opened from 화면 꾸미기 → 퍼레 → 퍼레 공략집 (BuddyGuideActivity), served from its own address so the
+  home screen's storage is not touched. board.js is loaded only for its drawing of 퍼레 (BUDDY, FACES, applyFace).
+-->
+<link rel="stylesheet" href="/board.css">
+<style>
+:root{--bg:#f6f4fb;--card:#fff;--ink:#1d1b26;--muted:#6b6880;--line:#e6e2f0;--accent:#7a5cf0;--accent-soft:rgba(122,92,240,.12);--chip:#efecf7}
+@media (prefers-color-scheme: dark){:root:not([data-theme="light"]){--bg:#121117;--card:#1d1c24;--ink:#f1eff8;--muted:#a9a6ba;--line:#2e2c38;--accent:#a68cff;--accent-soft:rgba(166,140,255,.16);--chip:#26252f}}
+:root[data-theme="dark"]{--bg:#121117;--card:#1d1c24;--ink:#f1eff8;--muted:#a9a6ba;--line:#2e2c38;--accent:#a68cff;--accent-soft:rgba(166,140,255,.16);--chip:#26252f}
+*{box-sizing:border-box}
+html,body{margin:0;height:auto;overflow:visible;touch-action:auto;-webkit-user-select:auto;user-select:auto;background:var(--bg);color:var(--ink);font:15px/1.45 system-ui,-apple-system,"Noto Sans KR",sans-serif;-webkit-tap-highlight-color:transparent}
+body{overflow-x:hidden;overflow-y:visible}
+header{position:sticky;top:0;z-index:5;background:var(--bg);padding:12px 16px 8px;border-bottom:1px solid var(--line)}
+header h1{margin:0;font-size:19px;letter-spacing:-.2px}
+#total{margin:2px 0 8px;color:var(--muted);font-size:12.5px}
+.search{display:flex;align-items:center;gap:8px}
+#q{flex:1;min-width:0;height:38px;border-radius:12px;border:1px solid var(--line);background:var(--card);color:var(--ink);padding:0 12px;font-size:15px}
+#found{color:var(--muted);font-size:12.5px;white-space:nowrap}
+#nav{display:flex;gap:6px;overflow-x:auto;margin-top:8px;scrollbar-width:none;padding-bottom:2px}
+#nav::-webkit-scrollbar{display:none}
+#nav button{flex:none;height:34px;border-radius:17px;border:0;background:var(--chip);color:var(--ink);padding:0 12px;font-size:13.5px;font-weight:600}
+#nav button span{color:var(--muted);font-weight:500;margin-left:2px}
+#nav button.g-on{background:var(--ink);color:var(--bg)}
+#nav button.g-on span{color:var(--bg);opacity:.7}
+#book{padding:4px 16px 48px;max-width:1100px;margin:0 auto}
+.g-chapter{padding-top:14px}
+.g-chapter h2{margin:10px 0 2px;font-size:22px;letter-spacing:-.3px}
+.g-lead{margin:0 0 4px;color:var(--muted);font-size:13.5px}
+.g-part h3{margin:18px 0 8px;font-size:14px;color:var(--muted);font-weight:650}
+.g-part h3 .g-n{font-weight:500;opacity:.8}
+.g-note{margin:-4px 0 8px;color:var(--muted);font-size:12.5px}
+.g-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(98px,1fr));gap:8px}
+.g-grid.g-small{grid-template-columns:repeat(auto-fill,minmax(110px,1fr))}
+.g-grid.g-chips{grid-template-columns:repeat(auto-fill,minmax(132px,1fr))}
+.g-card{display:flex;flex-direction:column;align-items:center;gap:2px;padding:8px 6px 9px;border:0;border-radius:14px;background:var(--card);color:var(--ink);box-shadow:0 0 0 1px var(--line);text-align:center;min-height:44px;font:inherit}
+.g-card:active{transform:scale(.97)}
+.g-card .g-pic{width:72px;height:72px;overflow:visible}
+.g-grid.g-chips .g-card{flex-direction:row;justify-content:flex-start;text-align:left;gap:8px;padding:8px 10px}
+.g-grid.g-chips .g-card .g-pic{width:34px;height:34px;flex:none}
+.g-pic svg.bot{width:100%;height:100%;overflow:visible}
+.g-emoji{font-size:30px;line-height:72px;height:72px}
+.g-grid.g-chips .g-emoji{font-size:20px;line-height:34px;height:34px;flex:none}
+.g-card .g-t{font-size:13px;font-weight:650;line-height:1.25;word-break:keep-all}
+.g-card .g-s{font-size:11.5px;color:var(--muted);line-height:1.25;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;word-break:keep-all}
+.g-rows{display:grid;gap:8px;grid-template-columns:repeat(auto-fill,minmax(280px,1fr))}
+.g-row{display:flex;gap:10px;align-items:flex-start;background:var(--card);border-radius:14px;padding:10px 12px;box-shadow:0 0 0 1px var(--line)}
+.g-row .g-ri{font-size:22px;line-height:28px;flex:none}
+.g-row b{font-size:14px}
+.g-row p{margin:2px 0 0;color:var(--muted);font-size:13px;word-break:keep-all}
+#detail{position:fixed;inset:0;z-index:20;background:rgba(0,0,0,.32);display:flex;align-items:flex-end;justify-content:center}
+#detail[hidden]{display:none}
+#detail .in{position:relative;width:100%;max-width:440px;max-height:82vh;overflow:auto;background:var(--card);border-radius:20px 20px 0 0;padding:16px 16px calc(16px + env(safe-area-inset-bottom))}
+@media (min-width:600px){#detail{align-items:center}#detail .in{border-radius:20px}}
+#detail .g-x{position:absolute;right:8px;top:8px;width:40px;height:40px;border:0;border-radius:20px;background:transparent;color:var(--muted);font-size:20px;z-index:2}
+.g-dtop{display:flex;gap:12px;align-items:center;margin-bottom:6px}
+.g-dtop svg.bot{width:104px;height:104px;flex:none;overflow:visible}
+.g-emoji.g-big{font-size:56px;line-height:104px;height:104px;width:104px;text-align:center;flex:none}
+.g-dpart{color:var(--muted);font-size:12px}
+.g-dh h4{margin:0;font-size:20px}
+.g-aka{color:var(--muted);font-size:12.5px;margin-top:2px;word-break:keep-all}
+.g-dl{margin:8px 0 0;font-size:14px;word-break:keep-all}
+.g-dl b{display:block;color:var(--muted);font-size:12px;font-weight:600;margin-bottom:1px}
+.g-go{margin-top:14px;height:42px;border-radius:21px;border:0;background:var(--accent);color:#fff;font-weight:650;font-size:14.5px;padding:0 18px}
+#toast{position:fixed;left:50%;bottom:24px;transform:translate(-50%,20px);opacity:0;background:var(--ink);color:var(--bg);padding:9px 14px;border-radius:12px;font-size:13.5px;z-index:30;transition:.2s;pointer-events:none}
+#toast.g-on{opacity:1;transform:translate(-50%,0)}
+</style>
+</head>
+<body>
+<header>
+  <h1>퍼레 공략집</h1>
+  <p id="total"></p>
+  <div class="search"><input id="q" type="search" placeholder="이름으로 찾기 · 고양이 귀, 볼링, 하품 …" aria-label="공략집에서 찾기" autocomplete="off"><span id="found" aria-live="polite"></span></div>
+  <nav id="nav" aria-label="장"></nav>
+</header>
+<main id="book"></main>
+<div id="detail" hidden role="dialog" aria-modal="true" aria-label="자세히"><div class="in"><button class="g-x" type="button" aria-label="닫기">✕</button><div class="g-body"></div></div></div>
+<div id="toast" role="status"></div>
+<script>/*GUIDE*/</script>
+<script src="/life.js"></script>
+<script src="/talk.js"></script>
+<script src="/board.js"></script>
+<script src="/guide.js"></script>
+</body>
+</html>

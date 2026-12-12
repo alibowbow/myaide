@@ -37,11 +37,25 @@ public final class NimProtocol {
     /** MODEL, or a newer Nemotron NVIDIA has listed since. */
     public static boolean listed(String model) { return MODEL.equals(model) || found(model) != null; }
     public static boolean supported(String model) { return listed(model) || RETIRED.contains(model); }
-    /** The id a request sends: the model itself, or MODEL for a retired id saved earlier. */
+    /**
+     * The quick model the app itself sends for 퍼레's short answers (BuddyPrompt.NIM_MODEL): sent as it is, never offered to
+     * choose. 퍼레 자동 점검 (2026-11-27) found every NimClient request with it refused here before it left ("NVIDIA NIM에서는
+     * Nemotron Ultra를 사용해요"): ModelWatch lists only the ultra and super lines, so 퍼레's lines and the voice talk's text form
+     * never reached NVIDIA when it was the brain.
+     */
+    public static final Set<String> QUICK = Set.of("nvidia/nemotron-3.5-bolt-e4b");
+    /**
+     * The id a request sends: the model itself, MODEL for a retired or blank id saved earlier. An id NVIDIA has not listed to
+     * this app yet (a newer model, the list not fetched since) is sent as it is, and NVIDIA answers or says why; it used to be
+     * refused here before it left ("NVIDIA NIM에서는 Nemotron Ultra를 사용해요").
+     */
     public static String model(String model) {
-        if (!supported(model)) throw new IllegalArgumentException("NVIDIA NIM에서는 " + LABEL + "를 사용해요.");
-        return listed(model) ? model : MODEL;
+        if (QUICK.contains(model) || listed(model)) return model;
+        if (model == null || model.isBlank() || RETIRED.contains(model) || !sendable(model)) return MODEL;
+        return model;
     }
+    /** A model id that can go in a request as it is: NVIDIA's own form (org/name), no spaces or controls. */
+    static boolean sendable(String model) { return model.length() <= 160 && model.matches("[A-Za-z0-9._:/-]+"); }
     public static String label(String model) { JSONObject item = found(model); return item == null || MODEL.equals(model) ? LABEL : item.optString("name", LABEL); }
     /** Nemotron Ultra and the newer Nemotron chat models NVIDIA has listed since, newest first. */
     public static JSONArray models() {
@@ -188,9 +202,17 @@ public final class NimProtocol {
         private static void append(JSONObject target, JSONObject part, String key) {
             if (!part.isNull(key)) put(target, key, target.optString(key) + part.optString(key));
         }
+        /**
+         * The answer reached its output limit (finish_reason "length"): its text is the answer so far, which the caller keeps
+         * and says how to go on (OpenAiProtocol.CUT); a call it may have cut short is never run (calls() is empty).
+         */
+        public boolean cut() { return "length".equals(finish); }
         public void verify() {
             if (!done || finish.isEmpty()) throw new IllegalStateException("NIM 답변이 완료되기 전에 연결이 끊겼어요. 표시된 내용은 일부일 수 있어요.");
-            if (finish.equals("length")) throw new IllegalStateException("NIM 답변이 출력 한도에 도달해 중간에 멈췄어요. 요청을 나눠서 보내 주세요.");
+            if (cut()) {
+                if (text.length() == 0) throw new IllegalStateException("NIM 답변이 출력 한도를 생각에 다 써서 답을 쓰지 못했어요. ‘이어서 써 줘’라고 보내 주세요.");
+                return;
+            }
             if (!finish.equals(calls.isEmpty() ? "stop" : "tool_calls")) throw new IllegalStateException("NIM 응답을 정상 완료로 확인하지 못했어요.");
             Set<String> ids = new HashSet<>();
             for (JSONObject call : calls.values()) {
@@ -201,6 +223,7 @@ public final class NimProtocol {
         }
         public JSONArray calls() {
             JSONArray result = arr();
+            if (cut()) return result;
             for (JSONObject call : calls.values()) {
                 JSONObject f = call.optJSONObject("function");
                 result.put(obj("id", call.optString("id"), "type", "function", "function", obj("name", f.optString("name"), "arguments", f.optString("arguments"))));
@@ -210,7 +233,7 @@ public final class NimProtocol {
         public JSONObject assistant() {
             JSONObject value = obj("role", "assistant", "content", text.length() == 0 ? JSONObject.NULL : text.toString());
             if (reasoning.length() > 0) put(value, "reasoning_content", reasoning.toString());
-            if (!calls.isEmpty()) put(value, "tool_calls", calls());
+            JSONArray made = calls(); if (made.length() > 0) put(value, "tool_calls", made);
             return value;
         }
     }

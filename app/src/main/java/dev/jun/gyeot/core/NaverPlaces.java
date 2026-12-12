@@ -82,6 +82,34 @@ public final class NaverPlaces {
         for (Place place : places) if (compact(place.name()).contains(wanted)) holding++;
         return holding == 1 && first.contains(wanted) ? places.get(0) : null;
     }
+    /**
+     * The name in a destination, compact: its last word, joined to the word before when that last word is short ("부산 정관
+     * 소두방공원" → 소두방공원, "정관 소두방 공원" → 소두방공원, "사천역" → 사천역); the region words before it are not the place.
+     */
+    public static String core(String destination) {
+        String[] words = destination == null ? new String[0] : destination.strip().replaceAll("(으로|로|까지|에)$", "").split("\\s+");
+        if (words.length == 0) return "";
+        String last = compact(words[words.length - 1]);
+        return last.length() < 3 && words.length >= 2 ? compact(words[words.length - 2]) + last : last;
+    }
+    /**
+     * A place the phone's own geocoder found that is the one named (2026-12-06 11:30 기록: "부산 정관 소두방공원으로 안내해 줘" opened
+     * only Naver Map's search, 안내시작 was never pressed, and 준 said it three times): its name holds the destination's core
+     * (core), or is a good part of it; null when none does. The geocoder answers every query with something, so a place whose
+     * name is not the one said is never driven to.
+     */
+    public static Place named(String destination, List<Place> places) {
+        String want = core(destination);
+        if (want.length() < 2 || places == null) return null;
+        for (Place p : places) {
+            String name = compact(p.name());
+            if (name.isEmpty()) continue;
+            if (name.contains(want) || name.length() >= 3 && want.contains(name) && name.length() * 10 >= want.length() * 7) return p;
+        }
+        return null;
+    }
+    /** Whether a screen's words show the place (its core somewhere in them, spaces and marks aside). */
+    public static boolean shows(String screen, String core) { return core != null && core.length() >= 2 && compact(screen).contains(core); }
     private static String compact(String text) { return text == null ? "" : text.toLowerCase(Locale.ROOT).replaceAll("[\\s\\p{Punct}·]+", ""); }
     /** car (the default), public, walk or bicycle; anything else is refused. */
     public static String mode(String raw) {

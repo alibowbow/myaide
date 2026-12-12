@@ -30,6 +30,8 @@ final class AssistantProfile implements AutoCloseable {
     private Circle displayed;
     /** The living avatar (open-bot-avatar) when one is set and valid, shown instead of the circular picture. */
     private AvatarDrawable avatar;
+    /** The face of the avatar made in 아바타 만들기 (LiveAvatarStore.face), shown before any other picture. */
+    private LiveAvatarDrawable live;
     private String mood = "idle";
     private boolean working;
     /** After a quiet while the profile dozes off (sleepy) until the next reply or until the screen is opened again. */
@@ -60,7 +62,7 @@ final class AssistantProfile implements AutoCloseable {
     }
     static String validName(String value)throws IOException{String n=value==null?"":value.strip();if(n.isEmpty()||n.equals("곁"))n="들퍼레";if(n.codePointCount(0,n.length())>40||n.codePoints().anyMatch(Character::isISOControl))throw new IOException("이름은 줄바꿈 없이 40자까지 입력해 주세요.");return n;}
     void bind(ImageView target){if(closed)return;unwatch();stop();if(view!=null)view.removeOnAttachStateChangeListener(attachment);view=target;target.addOnAttachStateChangeListener(attachment);target.setScaleType(ImageView.ScaleType.FIT_XY);watch();reload();}
-    void reload(){if(closed)return;name=readName(context);int ticket=++epoch;IO.execute(()->{try{if(closed)return;Saved s=read(context);if(closed)return;Decoded d=s.bytes.length==0?null:decode(s.bytes);Map<String,File> moods=moodGifs(context,s.bytes);AvatarDrawable living=moods!=null?null:living(context,s,d);main.post(()->{if(closed||ticket!=epoch)return;stop();name=s.name;animated=d==null?null:d.animation;still=d==null?null:d.first;baseAnimated=animated;baseStill=still;gifs=moods;gifShown=null;gifTicket++;displayed=null;avatar=living;if(avatar!=null)avatar.mood(mood);sync();showGif();});}catch(Exception|OutOfMemoryError e){/* Preserve last good rendered profile; corrupt private data is not overwritten. */}});}
+    void reload(){if(closed)return;name=readName(context);int ticket=++epoch;IO.execute(()->{try{if(closed)return;Saved s=read(context);if(closed)return;Decoded d=s.bytes.length==0?null:decode(s.bytes);Map<String,File> moods=moodGifs(context,s.bytes);AvatarDrawable living=moods!=null?null:living(context,s,d);LiveAvatarDrawable made=LiveAvatarStore.face(context)?LiveAvatarDrawable.current(context,true,true):null;main.post(()->{if(closed||ticket!=epoch){if(made!=null)made.recycle();return;}stop();if(live!=null){if(view!=null&&view.getDrawable()==live)view.setImageDrawable(null);live.recycle();}live=made;if(live!=null){live.backdrop(Ui.FILL);live.mood(mood);}name=s.name;animated=d==null?null:d.animation;still=d==null?null:d.first;baseAnimated=animated;baseStill=still;gifs=moods;gifShown=null;gifTicket++;displayed=null;avatar=living;if(avatar!=null)avatar.mood(mood);sync();showGif();});}catch(Exception|OutOfMemoryError e){/* Preserve last good rendered profile; corrupt private data is not overwritten. */}});}
     /**
      * The saved living avatar, or null for the plain picture: no avatar set, an unreadable one, or a picture character whose
      * picture has since changed (it was traced from other pixels).
@@ -86,7 +88,7 @@ final class AssistantProfile implements AutoCloseable {
         setMood(now?"thinking":sad?"sad":"happy");
         if(!now)main.postDelayed(calm,sad?4200:2600);
     }
-    private void setMood(String next){mood=dev.jun.gyeot.core.BotAvatar.mood(next);if(avatar!=null)avatar.mood(mood);showGif();}
+    private void setMood(String next){mood=dev.jun.gyeot.core.BotAvatar.mood(next);if(avatar!=null)avatar.mood(mood);if(live!=null)live.mood(mood);showGif();}
     /** The mood shown now: one of BotAvatar.MOODS. */
     String mood(){return mood;}
     void resume(){if(closed)return;resumed=true;if(!working){if("sleepy".equals(mood))setMood("idle");if("idle".equals(mood)){main.removeCallbacks(doze);main.postDelayed(doze,DOZE_MS);}}sync();}
@@ -109,11 +111,12 @@ final class AssistantProfile implements AutoCloseable {
         if(want.equals(gifShown))return;gifShown=want;File f=gifs.get(want);int ticket=++gifTicket,load=epoch;
         IO.execute(()->{try{if(closed)return;Decoded d=decode(ProfileLibrary.bytes(f,dev.jun.gyeot.core.ProfileMotion.GIF_LIMIT));main.post(()->{if(closed||load!=epoch||ticket!=gifTicket){if(d.animation instanceof Animatable a)a.stop();return;}stop();animated=d.animation;still=d.first;displayed=null;sync();});}catch(Exception|OutOfMemoryError ignored){}});
     }
-    public void close(){if(closed)return;closed=true;epoch++;resumed=false;main.removeCallbacks(calm);main.removeCallbacks(doze);synchronized(LIVE){LIVE.remove(this);}gifs=null;unwatch();stop();if(view!=null){view.removeOnAttachStateChangeListener(attachment);view.setImageDrawable(null);}view=null;animated=null;still=null;displayed=null;avatar=null;}
+    public void close(){if(closed)return;closed=true;epoch++;resumed=false;main.removeCallbacks(calm);main.removeCallbacks(doze);synchronized(LIVE){LIVE.remove(this);}gifs=null;unwatch();stop();if(view!=null){view.removeOnAttachStateChangeListener(attachment);view.setImageDrawable(null);}view=null;animated=null;still=null;displayed=null;avatar=null;if(live!=null){live.recycle();live=null;}}
     private void watch(){if(view!=null&&view.getViewTreeObserver().isAlive()){view.getViewTreeObserver().removeOnPreDrawListener(visibility);view.getViewTreeObserver().addOnPreDrawListener(visibility);}}
     private void unwatch(){if(view!=null&&view.getViewTreeObserver().isAlive())view.getViewTreeObserver().removeOnPreDrawListener(visibility);}
-    private void stop(){if(animated instanceof Animatable a)a.stop();if(avatar!=null)avatar.stop();}
+    private void stop(){if(animated instanceof Animatable a)a.stop();if(avatar!=null)avatar.stop();if(live!=null)live.stop();}
     private void sync(){if(closed||view==null)return;boolean run=resumed&&view.isAttachedToWindow()&&view.isShown()&&view.getWindowVisibility()==View.VISIBLE&&view.getGlobalVisibleRect(new Rect())&&android.animation.ValueAnimator.areAnimatorsEnabled();
+        if(live!=null){if(view.getDrawable()!=live){displayed=null;view.setImageDrawable(live);}view.setContentDescription(name+" · 앱 비서 프로필 · 아바타 "+live.name);if(run)live.start();else live.stop();return;}
         if(avatar!=null){if(view.getDrawable()!=avatar){displayed=null;view.setImageDrawable(avatar);}view.setContentDescription(name+" · 앱 비서 프로필 · 살아있는 아바타 "+avatar.name());if(run)avatar.start();else avatar.stop();return;}
         Drawable wanted=run&&animated!=null?animated:still;
         if(wanted==null)wanted=context.getDrawable(R.drawable.ic_sparkle);

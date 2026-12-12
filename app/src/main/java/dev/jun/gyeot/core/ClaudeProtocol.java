@@ -217,8 +217,10 @@ public final class ClaudeProtocol {
     /** Worth sending again after a pause: rate limits, timeouts, server errors and overload. */
     public static boolean retryable(int status) { return status == 408 || status == 409 || status == 429 || status >= 500; }
     /**
-     * A 400 about an optional part of the request (a server tool, its version, the fallback, the container, or attached
-     * images and PDFs), which can be dropped. A tool counts by its name or in words ("web search is not enabled").
+     * A 400 about an optional part of the request (a server tool, its version, the fallback, the container, attached images
+     * and PDFs, the effort level, or adaptive thinking), which can be dropped. A tool counts by its name or in words ("web
+     * search is not enabled"). "effort" (output_config.effort) and "thinking" go back without that setting, at the model's
+     * own default, with a note, rather than failing the answer (준: "제약덩어리 앱").
      */
     public static String refusedPart(int status, String message) {
         if (status != 400) return "";
@@ -227,8 +229,10 @@ public final class ClaudeProtocol {
         if (lower.contains("container")) return "container";
         if (lower.matches("(?s).*(web[_ ]search|web[_ ]fetch|code[_ ]execution).*")) return "tool";
         if (lower.contains("mcp")) return "mcp";
+        if (lower.contains("effort") || lower.contains("output_config")) return "effort";
         if (lower.contains("image") || lower.contains("document") || lower.contains("pdf") || lower.contains("media_type") || lower.contains("base64")) return "file";
         if (lower.contains("tool")) return "tool";
+        if (lower.contains("thinking") || lower.contains("adaptive")) return "thinking";
         return "";
     }
     /**

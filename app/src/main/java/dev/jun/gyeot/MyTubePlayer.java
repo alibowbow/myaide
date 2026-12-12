@@ -3,6 +3,8 @@ package dev.jun.gyeot;
 import android.content.Context;
 import android.os.Handler;
 import android.os.Looper;
+import android.os.SystemClock;
+import dev.jun.gyeot.core.PagePaint;
 import dev.jun.gyeot.core.MyTube;
 import dev.jun.gyeot.core.MyTubeBook;
 import java.util.ArrayList;
@@ -52,6 +54,15 @@ final class MyTubePlayer {
     static final String SIGN_IN = "https://accounts.google.com/ServiceLogin?service=youtube&uilel=3&passive=true&hl=ko&continue="
         + java.net.URLEncoder.encode("https://www.youtube.com/signin?action_handle_signin=true&app=m&hl=ko&next=" + java.net.URLEncoder.encode("https://m.youtube.com/", java.nio.charset.StandardCharsets.UTF_8), java.nio.charset.StandardCharsets.UTF_8);
     private String status = "";
+    /**
+     * The page back on screen (core/PagePaint, as the AI browser's; 준, 2026-12-10: "가끔 그런 현상이 있어 로그인도 안되고 재생도 안
+     * 되고 흰 화면만 뜨는 경우"): watched from when the page is put on 마이튜브's screen and at each new page, until Gecko says it
+     * showed something or a picture of it has something on it. A white one is put on the screen again, then opened anew where it
+     * was, then 마이튜브 says so; each step once, in the phone log. The page's loading (onPageStart … onPageStop) and when it last
+     * moved, so a load that moves is left alone. The page's address, for the log.
+     */
+    private final PagePaint paint = new PagePaint();
+    private boolean loading; private long movedAt; private String pageUrl = "";
     /** What the page said of the picture: the quality playing, those the video has, and whether it can be changed there. */
     private String qualityNow = ""; private List<String> levels = List.of(); private boolean qualitySettable = true;
     private final AtomicReference<Runnable> cancel = new AtomicReference<>();
@@ -109,10 +120,20 @@ final class MyTubePlayer {
         s.setContentDelegate(new GeckoSession.ContentDelegate() {
             @Override public void onKill(GeckoSession session) { main.post(() -> revive(s, false)); }
             @Override public void onCrash(GeckoSession session) { main.post(() -> revive(s, true)); }
+            @Override public void onFirstContentfulPaint(GeckoSession session) { main.post(() -> { if (s == MyTubePlayer.this.session) drawn(); }); }
+            @Override public void onPaintStatusReset(GeckoSession session) { main.post(() -> { if (s == MyTubePlayer.this.session) { paint.reset(); watchPaint(); } }); }
+        });
+        s.setProgressDelegate(new GeckoSession.ProgressDelegate() {
+            @Override public void onPageStart(GeckoSession session, String url) { main.post(() -> {
+                if (s != MyTubePlayer.this.session) return;
+                long now = SystemClock.elapsedRealtime(); loading = true; movedAt = now; paint.newPage(now); watchPaint();
+            }); }
+            @Override public void onProgressChange(GeckoSession session, int progress) { main.post(() -> { if (s == MyTubePlayer.this.session) movedAt = SystemClock.elapsedRealtime(); }); }
+            @Override public void onPageStop(GeckoSession session, boolean success) { main.post(() -> { if (s == MyTubePlayer.this.session) { loading = false; movedAt = SystemClock.elapsedRealtime(); } }); }
         });
         s.setNavigationDelegate(new GeckoSession.NavigationDelegate() {
             @Override public void onLocationChange(GeckoSession session, String url, List<GeckoSession.PermissionDelegate.ContentPermission> permissions, Boolean gesture) {
-                main.post(() -> followed(url));
+                main.post(() -> { if (s == MyTubePlayer.this.session && url != null) pageUrl = url; followed(url); });
             }
         });
         BrowserRuntime shared = BrowserRuntime.get(context);
@@ -170,6 +191,8 @@ final class MyTubePlayer {
         onScreen = true;
         if (view != shown) { view = shown; shown.setSession(session()); }
         session().setActive(true);
+        // Put on the screen (back to 마이튜브, a video or the sign-in chosen): watched afresh until it shows something.
+        paint.shown(SystemClock.elapsedRealtime()); watchPaint();
         if (leftPaused) { leftPaused = false; if (active() && !wantPlay) resume(); }
     }
     /**
@@ -178,7 +201,7 @@ final class MyTubePlayer {
      * by itself) and goes on when the screen is back. A sign-in waiting on another app (a code, a prompt) stays as it is.
      */
     void detach(GeckoView shown) {
-        onScreen = false;
+        onScreen = false; paint.hidden(); main.removeCallbacks(paintWatch);
         if (view == shown) { try { shown.releaseSession(); } catch (RuntimeException ignored) {} view = null; }
         if (session == null) return;
         if (signingIn) { session.setActive(true); return; }
@@ -191,15 +214,77 @@ final class MyTubePlayer {
     private void revive(GeckoSession which, boolean closed) {
         if (which != session) return;
         store.phoneLog("마이튜브 · 페이지가 " + (closed ? "멈춰" : "휴대폰 메모리 정리로 닫혀") + " 다시 열었어요");
+        reopen(which, closed);
+    }
+    /** The page opened again where it was: in a new session (closed) or the same one. The paint watch's steps stand. */
+    private void reopen(GeckoSession which, boolean closed) {
         port = null;
         if (closed) {
-            GeckoView shown = view; session = null; bound = false; pendingUri = null;
+            GeckoView shown = view; session = null; bound = false; pendingUri = null; loading = false;
             try { which.close(); } catch (RuntimeException ignored) {}
-            if (shown != null) { try { shown.releaseSession(); } catch (RuntimeException ignored) {} view = null; attach(shown); }
+            if (shown != null) {
+                try { shown.releaseSession(); } catch (RuntimeException ignored) {}
+                view = shown; shown.setSession(session()); session().setActive(true);
+                paint.newPage(SystemClock.elapsedRealtime()); watchPaint();
+            }
         }
         if (signingIn) open(SIGN_IN);
         else if (browsing) open(browseUrl);
         else if (active()) { boolean resume = wantPlay || playing; load(at); if (!resume) { wantPlay = false; status = "멈춤"; changed(); } }
+    }
+
+    // ── the page back on screen (core/PagePaint) ─────────────────────────────
+    private void watchPaint() { main.removeCallbacks(paintWatch); if (onScreen && view != null && paint.onScreen()) main.postDelayed(paintWatch, 500); }
+    private final Runnable paintWatch = new Runnable() {
+        @Override public void run() {
+            GeckoView shown = view; GeckoSession s = session;
+            if (!onScreen || shown == null || s == null) return;
+            PagePaint.Act act = paint.check(SystemClock.elapsedRealtime(), loading, movedAt);
+            if (act == PagePaint.Act.LOOK) look(shown, s); else paintStep(act);
+            if (paint.onScreen() && !paint.isPainted() && paint.step() < 3) main.postDelayed(this, 500);
+        }
+    };
+    /** Gecko showed the page: nothing more to do, and a word that it could not be drawn goes. */
+    private void drawn() {
+        paint.painted();
+        if (PagePaint.TUBE_STUCK.equals(status)) { status = ""; changed(); }
+    }
+    /** One picture of the page as it is on screen: blank (one clear colour, or none could be taken) takes the next step. */
+    private void look(GeckoView shown, GeckoSession s) {
+        GeckoResult<android.graphics.Bitmap> shot;
+        try { shot = shown.capturePixels(); } catch (RuntimeException failed) { shot = null; }
+        java.util.function.Consumer<Boolean> seen = blank -> main.post(() -> {
+            if (view != shown || session != s) return;
+            if (!blank) { drawn(); return; }
+            paintStep(paint.looked(SystemClock.elapsedRealtime(), true));
+        });
+        if (shot == null) { seen.accept(true); return; }
+        shot.accept(bitmap -> seen.accept(blankPicture(bitmap)), failure -> seen.accept(true));
+    }
+    /** The picture sampled on a 48 × 48 grid (core/PagePaint.blank); the bitmap is let go. */
+    private static boolean blankPicture(android.graphics.Bitmap bitmap) {
+        if (bitmap == null || bitmap.getWidth() <= 0 || bitmap.getHeight() <= 0) return true;
+        try {
+            int n = 48, w = bitmap.getWidth(), h = bitmap.getHeight(); int[] samples = new int[n * n];
+            for (int y = 0; y < n; y++) for (int x = 0; x < n; x++) samples[y * n + x] = bitmap.getPixel(Math.min(w - 1, x * w / n), Math.min(h - 1, y * h / n));
+            return PagePaint.blank(samples, n, n);
+        } finally { bitmap.recycle(); }
+    }
+    /** A step for a page that stayed white, written to the phone log with how long. */
+    private void paintStep(PagePaint.Act act) {
+        if (act == null || act == PagePaint.Act.NONE || act == PagePaint.Act.LOOK) return;
+        GeckoView shown = view; GeckoSession s = session;
+        if (shown == null || s == null) return;
+        String host = ""; try { host = android.net.Uri.parse(pageUrl).getHost(); } catch (RuntimeException ignored) {}
+        store.phoneLog(PagePaint.tubeLine(act, host, paint.since(SystemClock.elapsedRealtime())));
+        switch (act) {
+            // The display let go and taken again: Gecko starts drawing this page into the screen anew.
+            case REATTACH -> { try { shown.releaseSession(); } catch (RuntimeException ignored) {} s.setActive(true); shown.setSession(s); }
+            // A new page where it was (the video, the sign-in, the YouTube page): its content process asked anew.
+            case RELOAD -> reopen(s, true);
+            case TELL -> { status = PagePaint.TUBE_STUCK; changed(); }
+            default -> { }
+        }
     }
 
     // ── playing ──────────────────────────────────────────────────────────────
@@ -209,7 +294,7 @@ final class MyTubePlayer {
         feed = from; queue.clear(); queue.addAll(list); load(Math.max(0, Math.min(index, list.size() - 1)));
     }
     private void load(int index) {
-        at = index; MyTube.Video v = current(); if (v == null) return;
+        at = index; MyTube.Video v = current(); if (v == null) return; retried.clear();
         signingIn = false; browsing = false;
         // Off the screen without background play, the next video waits (paused) for the screen to come back.
         wantPlay = onScreen || background(); playing = false; qualityNow = ""; levels = List.of(); qualitySettable = true;
@@ -222,7 +307,29 @@ final class MyTubePlayer {
     /** Pauses what plays (or is about to), else plays: as the page is, not as it was asked. */
     void toggle() { if (playing || wantPlay && "불러오는 중".equals(status)) pause(); else resume(); }
     void pause() { wantPlay = false; send("pause"); status = "멈춤"; changed(); }
-    void resume() { if (!active()) return; wantPlay = true; if (session != null) session.setActive(true); send("play"); status = "재생 중"; if (background()) MyTubeService.start(context); changed(); }
+    /** When the page stopped by itself and was played again (the last minute's tries), so a page that keeps stopping is not fought. */
+    private final java.util.ArrayDeque<Long> retried = new java.util.ArrayDeque<>();
+    private boolean retry(MyTube.Video v, JSONObject event) {
+        long now = System.currentTimeMillis();
+        while (!retried.isEmpty() && now - retried.peekFirst() > 60_000) retried.removeFirst();
+        if (retried.size() >= 3) return false;
+        retried.addLast(now);
+        store.phoneLog("마이튜브 · 페이지가 스스로 멈춰 다시 재생 (" + retried.size() + "/3) · " + state(event));
+        status = "끊겨서 다시 재생하는 중… (" + retried.size() + "/3)"; changed();
+        main.postDelayed(() -> { if (current() == v && !playing && wantPlay && active()) send("play"); }, 1500);
+        return true;
+    }
+    /** Why it stays stopped after the tries, in words: no data (the connection), or a play the page refused. */
+    private static String stopped(JSONObject event) {
+        String why = event.optString("why");
+        if (event.optInt("ready", 4) < 3 && event.optDouble("ahead", 0) < 1) return "영상 데이터가 오지 않아 멈췄어요 · 인터넷이 느리거나 유튜브가 응답하지 않아요 · ▶를 눌러 다시 해 보세요";
+        if (!why.isEmpty()) return "유튜브 페이지가 재생을 거부했어요 (" + why + ") · ▶를 눌러 보세요";
+        return "유튜브 페이지가 스스로 멈췄어요 · ▶를 눌러 다시 재생해요";
+    }
+    private static String state(JSONObject event) {
+        return "준비 " + event.optInt("ready", -1) + " · 네트워크 " + event.optInt("net", -1) + " · 앞에 받아 둔 " + event.optDouble("ahead", 0) + "초" + (event.optString("why").isEmpty() ? "" : " · " + event.optString("why"));
+    }
+    void resume() { if (!active()) return; retried.clear(); wantPlay = true; if (session != null) session.setActive(true); send("play"); status = "재생 중"; if (background()) MyTubeService.start(context); changed(); }
     void previous() { if (at > 0) load(at - 1); }
     /** 앞뒤 이동: seconds forward (or back, negative) from where the video is. */
     void seek(int seconds) { if (active()) post(dev.jun.gyeot.core.Jsons.obj("command", "seek", "by", seconds)); }
@@ -302,7 +409,17 @@ final class MyTubePlayer {
                 if (rate != 1f && !event.optBoolean("ad")) sendRate(); // YouTube starts each video at 1×
                 changed();
             }
-            case "paused" -> { playing = false; wantPlay = false; status = "멈춤"; changed(); }
+            case "paused" -> {
+                playing = false;
+                // The page stopped by itself while it should play (its data stopped coming, a play it refused): played
+                // again, up to three times a minute, then the reason is shown (준: "이런 재생이 안되는 오류는 왜일까").
+                if (event.optBoolean("self") && !event.optBoolean("ad") && retry(v, event)) return;
+                wantPlay = false; status = event.optBoolean("self") ? stopped(event) : "멈춤"; changed();
+            }
+            case "stalling" -> {
+                status = "영상 데이터가 오지 않아요 · " + (event.optDouble("ahead", 0) < 1 ? "인터넷이 느리거나 끊긴 것 같아요" : "불러오는 중이에요");
+                store.phoneLog("마이튜브 · 재생이 멈칫함 · " + state(event)); changed();
+            }
             case "ended" -> next();
             case "error" -> { status = "재생할 수 없는 영상이라 다음으로 넘겨요"; changed(); main.postDelayed(() -> { if (current() == v) next(); }, 1500); }
             case "stuck" -> {

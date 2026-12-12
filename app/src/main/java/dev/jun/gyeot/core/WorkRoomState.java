@@ -10,8 +10,14 @@ public final class WorkRoomState {
     public static final class Snapshot {
         public final boolean present;
         public final String text, stage, author, model;
+        /** 모델 API가 공개한 추론 요약만 담는다. 답변 본문이나 도구 입력으로 사용하지 않는다. */
+        public final String summary;
         private Snapshot(boolean present, String text, String stage, String author, String model) {
+            this(present, text, stage, author, model, "");
+        }
+        private Snapshot(boolean present, String text, String stage, String author, String model, String summary) {
             this.present = present; this.text = text; this.stage = stage; this.author = author; this.model = model;
+            this.summary = summary;
         }
     }
     private static final Snapshot EMPTY = new Snapshot(false, "", "", "", "");
@@ -31,8 +37,19 @@ public final class WorkRoomState {
         Entry entry = rooms.get(id);
         if (entry == null || entry.token != token) return false;
         Snapshot old = entry.state;
+        boolean switched = (author != null && !author.equals(old.author)) || (model != null && !model.equals(old.model));
         entry.state = new Snapshot(true, text == null ? old.text : text, stage == null ? old.stage : stage,
-                author == null ? old.author : author, model == null ? old.model : model);
+                author == null ? old.author : author, model == null ? old.model : model, switched ? "" : old.summary);
+        return true;
+    }
+    /** 누적 공개 요약의 스냅샷. 취소되거나 교체된 실행의 늦은 이벤트는 무시한다. */
+    public synchronized boolean updateSummary(String id, Object token, String summary) {
+        Entry entry = rooms.get(id);
+        if (entry == null || entry.token != token) return false;
+        Snapshot old = entry.state;
+        String next = value(summary);
+        if (next.equals(old.summary)) return false;
+        entry.state = new Snapshot(true, old.text, old.stage, old.author, old.model, next);
         return true;
     }
     public synchronized Snapshot get(String id) { Entry entry = rooms.get(id); return entry == null ? EMPTY : entry.state; }
@@ -42,6 +59,8 @@ public final class WorkRoomState {
         rooms.remove(id); return true;
     }
     public synchronized boolean isEmpty() { return rooms.isEmpty(); }
+    /** The rooms whose runs go on now (RunningWork). */
+    public synchronized java.util.List<String> ids() { return new java.util.ArrayList<>(rooms.keySet()); }
 
     /** Display/persist a local terminal snapshot; never assert that remote effects were cancelled. */
     public static JSONArray locallyStoppedTeam(JSONArray source) {

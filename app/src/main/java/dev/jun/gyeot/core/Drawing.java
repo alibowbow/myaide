@@ -19,7 +19,29 @@ public final class Drawing {
     public static final String OPENAI_IMAGES = "https://api.openai.com/v1/images/generations", OPENAI_EDITS = "https://api.openai.com/v1/images/edits",
         OPENAI_MODEL = "gpt-image-2", OPENAI_REFUSAL = "images_api";
     public static final int PROMPT_LIMIT = 4000;
-    private static final Pattern RATIO = Pattern.compile("(?<!\\d)(1\\s*[:：/대]\\s*1|2\\s*[:：/대]\\s*3|3\\s*[:：/대]\\s*2|9\\s*[:：/대]\\s*16|16\\s*[:：/대]\\s*9|4\\s*[:：/대]\\s*3|3\\s*[:：/대]\\s*4)(?!\\d)");
+    private static final Pattern RATIO = Pattern.compile("(?<!\\d)(16\\s*[:：/대]\\s*9|9\\s*[:：/대]\\s*16|1\\s*[:：/대]\\s*1|2\\s*[:：/대]\\s*3|3\\s*[:：/대]\\s*2)(?!\\d)");
+    /**
+     * The shapes GPT Image draws, as a list to pick from (준: "gpt에서 제공하는 비율에 맞게"): the ones OpenAI's image guide
+     * lists for gpt-image-2 (read 2026-11-28: 1024x1024 square, 1536x1024 landscape, 1024x1536 portrait, and 16:9 / 9:16 as its
+     * 2K/4K sizes), each asked at the size already used here. id (what is kept and sent), ratio, name, size.
+     */
+    public static final String[][] SHAPES = {{"square", "1:1", "정사각형", "1024x1024"}, {"landscape", "3:2", "가로", "1536x1024"},
+        {"portrait", "2:3", "세로", "1024x1536"}, {"16:9", "16:9", "가로 와이드", "1536x864"}, {"9:16", "9:16", "세로 와이드", "864x1536"}};
+    /** The shape an aspect names ({id, ratio, name, size}), or null. */
+    public static String[] shape(String aspect) {
+        String id = normalizeAspect(aspect == null ? "" : aspect.strip());
+        for (String[] one : SHAPES) if (one[0].equals(id)) return one;
+        return null;
+    }
+    /** Width over height of the shape (1 for one not known). */
+    public static double ratio(String aspect) {
+        String[] one = shape(aspect); if (one == null) return 1;
+        String[] wh = one[3].split("x"); return Double.parseDouble(wh[0]) / Double.parseDouble(wh[1]);
+    }
+    /** "와이드스크린 (16:9)": the shape as the list names it. */
+    public static String label(String aspect) { String[] one = shape(aspect); return one == null ? "정사각형 (1:1)" : one[2] + " (" + one[1] + ")"; }
+    /** Every id, in the list's order. */
+    public static java.util.List<String> aspects() { java.util.List<String> all = new java.util.ArrayList<>(); for (String[] one : SHAPES) all.add(one[0]); return all; }
     private static final String ASK = "(?:줘(?:요)?|주세요|줄래(?:요)?|줄\\s*수\\s*있(?:어|나요)|주겠(?:어|니)|봐)(?![가-힣])";
     private static final Pattern DRAW_COMMAND = Pattern.compile("(?i)그려\\s*" + ASK + "|그려[.!?。]*$|\\b(draw|paint|illustrate|render)\\b"),
         IMAGE_NOUN = Pattern.compile("(?i)이미지|그림|사진|일러스트|포스터|로고|배경화면|썸네일|image|picture|photo|illustration|poster|logo|wallpaper|thumbnail"),
@@ -35,8 +57,8 @@ public final class Drawing {
                 "properties", obj(
                     "prompt", obj("type", "string", "description", "The full picture description in English: subject, setting, style, composition, lighting, colors, and any text to show, word for word."),
                     "edit", obj("type", "boolean", "description", "true to change the attached or just-drawn picture, false for a new picture."),
-                    "aspect", obj("type", "string", "enum", arr("square", "portrait", "landscape", "9:16", "16:9", "4:3", "3:4"),
-                        "description", "Match the user's ratio exactly: square=1:1, portrait=2:3, landscape=3:2, or 9:16, 16:9, 4:3, 3:4."))));
+                    "aspect", obj("type", "string", "enum", new JSONArray(aspects()),
+                        "description", "Match the user's ratio exactly: square=1:1, portrait=2:3, landscape=3:2, or 16:9, 9:16."))));
     }
     /** What ChatGPT is told when the function is there. */
     public static final String INSTRUCTIONS = "You can draw and edit pictures with the draw_picture function: call it when the user asks for a picture, illustration, logo, poster or a change "
@@ -44,7 +66,7 @@ public final class Drawing {
         + "This function is available in THIS request even if earlier assistant messages said drawing was unavailable. Those old capability claims are stale. "
         + "For a drawing request, call the function before claiming you cannot draw; report only the result it actually returns. "
         + "If the user says to try again after a failed drawing request, reuse the earlier user's full visual description as the drawing prompt. "
-        + "Honor the exact requested aspect ratio, including 9:16, 16:9, 4:3 and 3:4. "
+        + "Honor the exact requested aspect ratio, including 9:16 and 16:9. "
         + "The picture reaches the user's phone, so once it is made describe it in a sentence instead of linking it. If drawing fails, say why in one sentence and give the prompt. "
         + "Never draw text art in place of a picture. ";
 
@@ -64,7 +86,7 @@ public final class Drawing {
             case "square", "1:1" -> "square";
             case "portrait", "2:3" -> "portrait";
             case "landscape", "3:2" -> "landscape";
-            case "9:16", "16:9", "4:3", "3:4" -> value;
+            case "9:16", "16:9" -> value;
             default -> "";
         };
     }
@@ -75,6 +97,14 @@ public final class Drawing {
         return result;
     }
 
+    // What a photo shows as words or data, which an edit changes as text: a table and its cells, text, numbers, a document, code.
+    private static final Pattern CONTENT = Pattern.compile("(?is).*(표|내용|텍스트|글자|글씨|문구|문장|글을|글\\s|숫자|수치|데이터|코드|문서|엑셀|스프레드\\s*시트|시트|오타|맞춤법|번역|계산|칸|항목|목록|일정|답안?|풀이|해설|공식|수식|영수증|명세|text|table|numbers?|typos?|spreadsheet|document|code|data).*");
+    // How the picture itself looks: its light, colors, background, a face, a style, a crop.
+    private static final Pattern LOOK = Pattern.compile("(?is).*(밝게|어둡게|밝기|색감|색깔|색상|색을|색\\s|배경|톤|보정|필터|스타일|화풍|그림체|얼굴|머리|눈|옷|하늘|크기를|자르|크롭|흐리게|선명|노이즈|워터마크|합성|누끼|지워|지우|없애|빼\\s*줘|brighter|darker|background|colou?rs?|style|face|crop|blur|sharpen|remove|erase).*");
+    /** A request to change what a photo says (a table's contents, its text), not how it looks: a text task, never a picture edit. */
+    static boolean contentEdit(String command) {
+        return command != null && CONTENT.matcher(command).matches() && !LOOK.matcher(command).matches();
+    }
     /**
      * Clear image commands bypass the text model, so a stale capability refusal cannot prevent rendering. Other requests
      * keep their normal AI/tools path. Messages and attachments are the stored conversation BEFORE the new user turn.
@@ -121,6 +151,9 @@ public final class Drawing {
         boolean recentImage = previousPicture || earlierPhoto;
         String previous = formPrompt("", messages);
         boolean continuation = continuation(latest), again = retrying && (recentImage || imageCommand(previous));
+        // "이 사진 속 표 내용 고쳐서 넣어 줘", "사진에 있는 글 오타 고쳐 줘": the words of a photo's contents (a table, its text, numbers,
+        // a document) edited as text, not the picture. Only a look of the picture itself (밝게, 배경, 색, 얼굴 …) is a picture edit.
+        if (!draw && !again && contentEdit(command)) return null;
         if (!draw && !again && !((reference || recentImage) && editing)) return null;
         boolean edit = reference || recentImage && (editing || continuation || command.matches("(?is).*(이\\s*(그림|사진|이미지)|방금|직전|이전|same|this|that).*"));
         String prompt = latest;
@@ -176,9 +209,17 @@ public final class Drawing {
     }
     private static boolean retry(String text) { return text.matches("(?i)(다시|다시 해\\s*줘|다시 시도|(?:다시\\s*)?그려\\s*줘|생성해\\s*줘|retry|try again)[.!?。]*"); }
     /** The app's explicit image action pins the selected renderer; losing Codex never switches a queued job to a paid API. */
+    public static boolean antigravity(JSONObject args) {
+        return args != null && WorkBook.ANTIGRAVITY.equals(args.optString("renderer"));
+    }
     public static JSONObject directArguments(String json) {
         JSONObject checked = arguments(json);
-        try { checked.put("codex", new JSONObject(json).optBoolean("codex")); return checked; }
+        try {
+            JSONObject raw = new JSONObject(json);
+            if (antigravity(raw)) checked.put("renderer", WorkBook.ANTIGRAVITY);
+            checked.put("codex", !antigravity(raw) && raw.optBoolean("codex"));
+            return checked;
+        }
         catch (Exception e) { throw new IllegalArgumentException("그림 요청 형식이 올바르지 않아요."); }
     }
     /** An explicitly selected image mode uses the ordinary chat draft, including its earlier description on a retry. */
@@ -191,11 +232,7 @@ public final class Drawing {
 
     /** OpenAI's image API: one picture of the asked shape, as base64. */
     public static JSONObject openAiRequest(JSONObject args) { return obj("model", OPENAI_MODEL, "prompt", args.optString("prompt"), "size", size(args), "n", 1); }
-    private static String size(JSONObject args) { return switch (normalizeAspect(args.optString("aspect"))) {
-        case "portrait" -> "1024x1536"; case "landscape" -> "1536x1024";
-        case "9:16" -> "864x1536"; case "16:9" -> "1536x864";
-        case "4:3" -> "1536x1152"; case "3:4" -> "1152x1536"; default -> "1024x1024";
-    }; }
+    private static String size(JSONObject args) { String[] one = shape(args.optString("aspect")); return one == null ? "1024x1024" : one[3]; }
     /** An edit: the image API's multipart form with the prompt and the pictures to change ([{data (base64), mime}]). */
     public static byte[] openAiEdit(JSONObject args, JSONArray sources, String boundary) {
         java.io.ByteArrayOutputStream body = new java.io.ByteArrayOutputStream();

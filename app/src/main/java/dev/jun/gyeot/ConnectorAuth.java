@@ -99,15 +99,17 @@ final class ConnectorAuth {
             JSONObject described = null;
             for (String url : McpOAuth.resourceMetadataUrls(address, McpOAuth.challengeMetadata(challenge))) { described = json(url); if (described != null) break; }
             JSONObject target = McpOAuth.resource(described, address, McpOAuth.challengeScope(challenge));
-            String issuer = target.getString("issuer"), resource = target.getString("resource"), scope = target.optString("scope");
+            String issuer = target.getString("issuer"), resource = target.getString("resource");
             JSONObject metadata = null;
             for (String url : McpOAuth.serverMetadataUrls(issuer)) { metadata = json(url); if (metadata != null) break; }
             if (metadata == null) throw new IllegalStateException("‘" + name + "’ 서버의 로그인 정보를 찾지 못했어요. 이 서버는 인증 토큰으로 연결해 주세요.");
             JSONObject server = McpOAuth.server(metadata, issuer);
+            // The MCP server's scopes, else its login server's (TradingView names none and grants mcp:read mcp:tools).
+            String scope = McpOAuth.scope(target, server);
             if (server.optString("register").isEmpty()) throw new IllegalStateException("‘" + name + "’ 서버는 앱 등록(동적 클라이언트 등록)을 받지 않아요. 인증 토큰(API 키)으로 연결해 주세요.");
             try (OpenAiLoopback redirect = new OpenAiLoopback(0, "127.0.0.1", McpOAuth.CALLBACK_PATH, name, McpOAuth.RETURN_LINK)) {
                 synchronized (state) { if (login != self) return; loopback = redirect; }
-                OpenAiAccount.Http.Response registered = post(server.getString("register"), "application/json", McpOAuth.registration(redirect.redirectUri, Brand.NAME).toString(), null);
+                OpenAiAccount.Http.Response registered = post(server.getString("register"), "application/json", McpOAuth.registration(redirect.redirectUri, Brand.NAME, scope).toString(), null);
                 if (registered.status >= 300) throw new IllegalStateException(McpOAuth.failure(name, registered.status, registered.json()));
                 JSONObject client = McpOAuth.client(registered.json());
                 String stateValue = OpenAiProtocol.randomValue(), verifier = OpenAiProtocol.randomValue();

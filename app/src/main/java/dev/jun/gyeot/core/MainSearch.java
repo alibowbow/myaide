@@ -78,7 +78,7 @@ public final class MainSearch {
      * Whether the engine's request can force its search: ChatGPT's, whose one tool is then required (tool_choice). Claude's
      * current models refuse a forced tool_choice, Gemini's google_search has no forcing mode, and xAI documents none for Grok.
      */
-    public static boolean forces(String engine) { return WorkBook.CHATGPT.equals(WorkBook.engine(engine)); }
+    public static boolean forces(String engine) { return WorkBook.gpt(WorkBook.engine(engine)); }
     /** Whether the engine reads a linked page with a tool of its own (Claude web_fetch, Gemini url_context). */
     public static boolean reads(String engine) { return MainRequest.supported(engine).contains(MainRequest.Option.FETCH); }
     /**
@@ -98,6 +98,8 @@ public final class MainSearch {
     public static String help(String engine, Mode mode) {
         String chosen = WorkBook.engine(engine), name = WorkBook.author(chosen);
         if (WorkBook.NIM.equals(chosen)) return "NVIDIA NIM에는 웹 검색 도구가 없어서 검색 없이 답해요.";
+        if (WorkBook.ANTIGRAVITY.equals(chosen)) return "Antigravity는 앱의 웹 검색 없이 답해요.";
+        if (WorkBook.GROQ.equals(chosen)) return "Groq는 앱의 웹 검색 없이 답해요.";
         return switch (mode) {
             case OFF -> reads(chosen) ? "검색하지 않아요. 질문에 링크가 있으면 " + name + "에서 그 페이지만 읽어요." : "검색하지 않아요. " + name + "에서는 링크도 열어 보지 않아요.";
             case ALWAYS -> forces(chosen) ? name + "에서 질문마다 먼저 검색해요." : name + "에서는 검색을 강제할 수 없어서 자동처럼 필요할 때 검색해요.";

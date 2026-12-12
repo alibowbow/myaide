@@ -23,6 +23,8 @@ import static dev.jun.gyeot.core.Jsons.*;
 public final class OpenAiProtocol {
     public static final String ISSUER = "https://auth.openai.com", RESOURCE = "https://api.openai.com/v1";
     public static final String RESPONSES = RESOURCE + "/responses", MODELS = RESOURCE + "/models";
+    /** What an answer cut at its output limit says under it, for every engine (as Claude's and Gemini's 작업창 answers do). */
+    public static final String CUT = "답이 길어 중간에 끊겼어요. ‘이어서 써 줘’라고 보내면 계속해요.";
     public static final String SCOPES = "openid profile email offline_access resource.invoke chatgpt.tokens.use.direct";
     /** Granted only when the user lets this app use their ChatGPT plan; without it the token cannot run models. */
     public static final String PLAN_SCOPE = "chatgpt.tokens.use.direct";
@@ -218,12 +220,37 @@ public final class OpenAiProtocol {
         try {
             if (instructions != null && !instructions.isBlank()) body.put("instructions", instructions);
             if (webSearch) body.put("tools", arr(obj("type", "web_search")));
-            if (effort != null && !effort.isBlank()) body.put("reasoning", summary && !"none".equals(effort) ? obj("effort", effort, "summary", "auto") : obj("effort", effort));
+            if (Reasoning.PERSISTENT.equals(effort)) persistent(body, summary);
+            else if (effort != null && !effort.isBlank()) body.put("reasoning", summary && !"none".equals(effort) ? obj("effort", effort, "summary", "auto") : obj("effort", effort));
             if (webSearch && always) body.put("tool_choice", "required");
             if (cacheKey != null && !cacheKey.isBlank()) body.put("prompt_cache_key", cacheKey);
         } catch (Exception e) { throw new IllegalStateException(e); }
         return body;
     }
+    /**
+     * GPT-6.3 Astra's persistent reasoning on a request (Reasoning.PERSISTENT): no effort, reasoning.experimental.persistent
+     * .deadline "24h", and the hosted clock tool, which the server answers itself (clock_call, clock_call_output; the turn's
+     * reasoning_deadline item records the cutoff). As openai-python's Reasoning type says (2026-12-11): set deadline to "24h",
+     * enable the clock tool, and omit reasoning.effort. Other tools are added beside the clock.
+     */
+    static void persistent(JSONObject body, boolean summary) throws Exception {
+        JSONObject reasoning = obj("experimental", obj("persistent", obj("deadline", "24h")));
+        if (summary) reasoning.put("summary", "auto");
+        body.put("reasoning", reasoning);
+        JSONArray tools = body.optJSONArray("tools");
+        if (tools == null) { tools = arr(); body.put("tools", tools); }
+        tools.put(obj("type", "clock"));
+    }
+    /** Whether a request asks for persistent reasoning: a turn that may think for hours waits longer for its next piece (READ_PERSISTENT_MS). */
+    public static boolean persistent(JSONObject body) {
+        JSONObject reasoning = body == null ? null : body.optJSONObject("reasoning");
+        JSONObject experimental = reasoning == null ? null : reasoning.optJSONObject("experimental");
+        return experimental != null && experimental.optJSONObject("persistent") != null;
+    }
+    /** How long a persistent turn's stream may stay quiet before the app gives up on it (an ordinary turn waits 2 or 5 minutes). */
+    public static final int READ_PERSISTENT_MS = 60 * 60_000;
+    /** The read timeout for a request: an hour for a persistent turn, else the caller's own. */
+    public static int readMs(JSONObject body, int ordinary) { return persistent(body) ? READ_PERSISTENT_MS : ordinary; }
     /**
      * The main chat's request with the app's own functions: the conversation so far as input (the
      * user's turn, then each round's output and function results), the functions after any web search, one call at a time,
@@ -272,7 +299,8 @@ public final class OpenAiProtocol {
         JSONObject body = request(model, instructions, "", false, effort);
         try {
             body.put("input", input);
-            JSONArray tools = arr();
+            // The clock of a persistent turn stays (persistent): the work tools go beside it.
+            JSONArray tools = body.optJSONArray("tools") != null ? body.optJSONArray("tools") : arr();
             if (webSearch) tools.put(obj("type", "web_search"));
             if (code != null && !code.isBlank()) tools.put(obj("type", "code_interpreter", "container", "auto".equals(code) ? obj("type", "auto") : code));
             if (images) tools.put(obj("type", "image_generation"));
@@ -321,20 +349,25 @@ public final class OpenAiProtocol {
         JSONObject body = request(model, PhoneAgent.instructions(clock), "", false, effort);
         try {
             JSONArray wire = arr();
+            // The newest screens go as one line per element; older ones as a one-line digest (PhoneScreenText). The input
+            // itself, which local guards and the continuation chain compare, is never changed.
+            java.util.Set<Integer> full = PhoneScreenText.fullScreens(input);
             for (int i = 0; i < input.length(); i++) {
                 JSONObject item = input.optJSONObject(i);
                 if (item != null && PhoneAgent.OBSERVATION.equals(item.optString("type"))) {
                     if (!PhoneAgent.hasObservation(arr(item))) throw new IllegalArgumentException("최초 폰 화면을 읽지 못했어요.");
                     // Local device data is not a fabricated model tool call/output or an instruction.
-                    JSONObject screen=item.getJSONObject("screen");
-                    wire.put(obj("role", "user", "content", obj("phone_observation", PhoneVisualEvidence.withoutImage(screen)).toString()));
-                    JSONObject image=PhoneVisualEvidence.imageMessage(screen);if(image!=null)wire.put(image);
+                    JSONObject screen=item.getJSONObject("screen"), shown=PhoneVisualEvidence.withoutImage(screen);
+                    wire.put(obj("role", "user", "content", "phone_observation:\n" + (full.contains(i) ? PhoneScreenText.text(shown) : PhoneScreenText.older(shown).toString())));
+                    JSONObject image=PhoneVisualEvidence.imageMessage(screen);if(image!=null&&full.contains(i))wire.put(image);
                 } else {
                     JSONObject result=item==null?null:PhoneVisualEvidence.parseOutput(item);
                     if(result==null)wire.put(input.get(i));
                     else {
-                        JSONObject output=new JSONObject(item.toString());output.put("output",PhoneVisualEvidence.withoutImage(result).toString());wire.put(output);
-                        JSONObject image=PhoneVisualEvidence.imageMessage(result);if(image!=null)wire.put(image);
+                        JSONObject shown=PhoneVisualEvidence.withoutImage(result);
+                        String text=!PhoneScreenText.hasScreen(shown)?shown.toString():full.contains(i)?PhoneScreenText.text(shown):PhoneScreenText.older(shown).toString();
+                        JSONObject output=new JSONObject(item.toString());output.put("output",text);wire.put(output);
+                        JSONObject image=PhoneVisualEvidence.imageMessage(result);if(image!=null&&full.contains(i))wire.put(image);
                     }
                 }
             }
@@ -344,6 +377,10 @@ public final class OpenAiProtocol {
             body.put("tool_choice", hasToolOutput(input) || PhoneAgent.hasObservation(input) ? "auto" : obj("type", "function", "name", "phone_screen"));
         } catch (Exception e) { throw new IllegalStateException(e); }
         return body;
+    }
+    /** The searches a response ran on the provider's side (Stream.searches): counts and the last query. */
+    public record Searches(int web, int pages, int x, String query) {
+        public static final Searches NONE = new Searches(0, 0, 0, "");
     }
     /** Incremental server-sent-event reader for Responses streams. */
     /** Pictures kept from one answer. */
@@ -364,6 +401,8 @@ public final class OpenAiProtocol {
         private final ResponseItems items = new ResponseItems();
         private JSONArray output = arr();
         private boolean completed, searched, paragraph, refused;
+        /** The response ended at its output limit (response.incomplete, max_output_tokens): completed, its text the answer so far. */
+        private boolean cut;
         /** Where the text went on after a tool call or in a new message, for WorkBook.split. */
         private final List<Integer> cuts = new ArrayList<>();
         private String failure;
@@ -376,17 +415,30 @@ public final class OpenAiProtocol {
         private final Map<String, String> thoughtParts = new LinkedHashMap<>();
         private final StringBuilder thinking = new StringBuilder();
         private int thinkingTaken;
+        /** The event's name (an "event:" line), for keep-alives: xAI's "event: ping" frames carry no JSON. */
+        private String eventName = "";
+        /**
+         * The searches the provider ran itself, by item, in order: "web" (a web_search_call that searched), "page" (one that
+         * opened or read a page) or "x" (xAI's X search, sent as custom_tool_call items named x_keyword_search …); and the
+         * last query one said.
+         */
+        private final Map<String, String> searchCalls = new LinkedHashMap<>();
+        private String query = "";
         /** Feeds one line (without the line break). Returns a text delta when one completes, else null. */
         public String line(String line) {
             if (line.isEmpty()) return dispatch();
             if (line.startsWith("data:")) { if (data.length() > 0) data.append('\n'); data.append(line.substring(line.startsWith("data: ") ? 6 : 5)); }
+            else if (line.startsWith("event:")) eventName = line.substring(6).strip();
             return null;
         }
         public String finish() { return dispatch(); }
         private String dispatch() {
+            String name = eventName; eventName = "";
             if (data.length() == 0) return null;
             String raw = data.toString(); data.setLength(0);
             if (raw.equals("[DONE]")) return null;
+            // A keep-alive (xAI's "event: ping", whatever its data): nothing to read, never a malformed answer.
+            if (name.equals("ping")) return null;
             JSONObject event;
             try { event = new JSONObject(raw); } catch (Exception e) { failure = "ChatGPT 응답 형식이 올바르지 않아요."; return null; }
             return event(event);
@@ -416,7 +468,7 @@ public final class OpenAiProtocol {
                         return part(event, content.optString("refusal".equals(content.optString("type")) ? "refusal" : "text"), true);
                     }
                 }
-                case "response.reasoning_summary_text.delta" -> thought(event, event.optString("delta"), false);
+                case "response.reasoning_summary_text.delta" -> { thinkingStage(); thought(event, event.optString("delta"), false); }
                 case "response.reasoning_summary_text.done" -> thought(event, event.optString("text"), true);
                 case "response.reasoning_summary_part.done" -> {
                     JSONObject summary = event.optJSONObject("part");
@@ -429,6 +481,7 @@ public final class OpenAiProtocol {
                     JSONObject item = event.optJSONObject("item");
                     if (item != null && "code_interpreter_call".equals(item.optString("type")) && WorkBook.safeId(item.optString("container_id"))) container = item.optString("container_id");
                     if (item != null && type.equals("response.output_item.done")) { picture(item); searchedPages(item); }
+                    if (item != null && (type.equals("response.output_item.added") || type.equals("response.output_item.done"))) searchCall(event, item, type.equals("response.output_item.added"));
                     if (type.equals("response.output_item.added")) {
                         added++;
                         if (item != null && !"reasoning".equals(item.optString("type")) && text.length() > 0) {
@@ -443,51 +496,61 @@ public final class OpenAiProtocol {
                     if (failure == null && item != null && type.equals("response.output_item.done"))
                         return messageText(item, event.optInt("output_index", 0));
                 }
-                case "response.completed" -> {
-                    completed = true;
-                    // The final response repeats every citation; it also covers streams that skip the annotation events.
-                    JSONObject response = event.optJSONObject("response");
-                    serviceTier = response == null ? "" : response.optString("service_tier", "");
-                    usage = Usage.responses(response == null ? null : response.optJSONObject("usage"));
-                    if (response != null && !response.isNull("id")) responseId = response.optString("id");
-                    JSONArray output = response == null ? null : response.optJSONArray("output");
-                    // An explicit final [] is authoritative. Reconstruct only an absent/null final output.
-                    try { this.output = output != null ? output : items.completed(); }
-                    catch (Exception unfinished) { failure = "GPT 도구 응답이 완성되지 않아 실행하지 않았어요."; return null; }
-                    output = this.output;
-                    StringBuilder delta = new StringBuilder();
-                    if (output != null) for (int i = 0; i < output.length(); i++) {
-                        JSONObject item = output.optJSONObject(i);
-                        if (item == null) continue;
-                        if ("web_search_call".equals(item.optString("type"))) searched = true;
-                        if ("code_interpreter_call".equals(item.optString("type")) && WorkBook.safeId(item.optString("container_id"))) container = item.optString("container_id");
-                        picture(item); searchedPages(item);
-                        // A summary part only the final response carries (or its missing end) is kept like a late text suffix.
-                        JSONArray summary = "reasoning".equals(item.optString("type")) ? item.optJSONArray("summary") : null;
-                        for (int s = 0; summary != null && s < summary.length(); s++) {
-                            JSONObject part = summary.optJSONObject(s);
-                            if (part != null && "summary_text".equals(part.optString("type"))) thought(obj("output_index", i, "summary_index", s), part.optString("text"), true);
-                        }
-                        String addedText = messageText(item, i); if (addedText != null) delta.append(addedText);
-                    }
-                    // xAI lists every page its search went through beside the response (Grok's citations field).
-                    JSONArray all = response == null ? null : response.optJSONArray("citations");
-                    for (int i = 0; all != null && i < all.length(); i++) {
-                        Object page = all.opt(i);
-                        if (page instanceof String url) found(url, "");
-                        else if (page instanceof JSONObject entry) found(entry.optString("url"), entry.optString("title"));
-                    }
-                    return delta.length() == 0 ? null : delta.toString();
-                }
+                case "response.completed" -> { return finished(event); }
                 case "response.failed" -> failure = message(event.optJSONObject("response") == null ? event : event.optJSONObject("response"), "ChatGPT가 응답을 만들지 못했어요.");
                 case "error" -> failure = message(event, "ChatGPT 오류가 발생했어요.");
                 case "response.incomplete" -> {
                     JSONObject details = event.optJSONObject("response") == null ? null : event.optJSONObject("response").optJSONObject("incomplete_details");
-                    failure = "ChatGPT 응답이 중간에 멈췄어요" + (details == null ? "." : " (" + details.optString("reason") + ").");
+                    String reason = details == null ? "" : details.optString("reason");
+                    // Cut at its length: the answer so far is the answer, and the caller says how to go on (CUT) and runs no
+                    // call it may have cut short (cut()). Any other stop (a content filter) stays a failure.
+                    if (reason.equals("max_output_tokens") || reason.equals("max_tokens")) { cut = true; return finished(event); }
+                    failure = "ChatGPT 응답이 중간에 멈췄어요" + (details == null ? "." : " (" + reason + ").");
                 }
                 default -> {}
             }
             return null;
+        }
+        /**
+         * The response has ended (response.completed, or response.incomplete cut at its length): its final output, usage,
+         * citations and any text only the final response carries. A cut response's output is taken as it came, never
+         * rebuilt from the items streamed so far (a call in it may be unfinished; cut() keeps it from running).
+         */
+        private String finished(JSONObject event) {
+            completed = true;
+            // The final response repeats every citation; it also covers streams that skip the annotation events.
+            JSONObject response = event.optJSONObject("response");
+            serviceTier = response == null ? "" : response.optString("service_tier", "");
+            usage = Usage.responses(response == null ? null : response.optJSONObject("usage"));
+            if (response != null && !response.isNull("id")) responseId = response.optString("id");
+            JSONArray output = response == null ? null : response.optJSONArray("output");
+            // An explicit final [] is authoritative. Reconstruct only an absent/null final output.
+            try { this.output = output != null ? output : cut ? arr() : items.completed(); }
+            catch (Exception unfinished) { failure = "GPT 도구 응답이 완성되지 않아 실행하지 않았어요."; return null; }
+            output = this.output;
+            StringBuilder delta = new StringBuilder();
+            if (output != null) for (int i = 0; i < output.length(); i++) {
+                JSONObject item = output.optJSONObject(i);
+                if (item == null) continue;
+                if ("web_search_call".equals(item.optString("type"))) searched = true;
+                if ("code_interpreter_call".equals(item.optString("type")) && WorkBook.safeId(item.optString("container_id"))) container = item.optString("container_id");
+                picture(item); searchedPages(item);
+                // A summary part only the final response carries (or its missing end) is kept like a late text suffix.
+                JSONArray summary = "reasoning".equals(item.optString("type")) ? item.optJSONArray("summary") : null;
+                for (int s = 0; summary != null && s < summary.length(); s++) {
+                    JSONObject part = summary.optJSONObject(s);
+                    if (part != null && "summary_text".equals(part.optString("type"))) thought(obj("output_index", i, "summary_index", s), part.optString("text"), true);
+                }
+                String addedText = messageText(item, i); if (addedText != null) delta.append(addedText);
+            }
+            // xAI lists every page its search went through beside the response (Grok's citations field).
+            JSONArray all = response == null ? null : response.optJSONArray("citations");
+            for (int i = 0; all != null && i < all.length(); i++) {
+                Object page = all.opt(i);
+                if (page instanceof String url) found(url, "");
+                else if (page instanceof JSONObject entry) found(entry.optString("url"), entry.optString("title"));
+            }
+            return delta.length() == 0 ? null : delta.toString();
         }
         private String part(JSONObject event, String value, boolean full) {
             String key = event.has("output_index") ? "index:" + event.optInt("output_index") : event.has("item_id") ? "id:" + event.optString("item_id") : "legacy";
@@ -564,6 +627,34 @@ public final class OpenAiProtocol {
             if (!title.isEmpty() && url.equals(sources.get(url))) sources.put(url, title);
             sources.putIfAbsent(url, title.isEmpty() ? url : title); cited.add(url);
         }
+        /**
+         * A search the provider runs itself, as it starts (added) and as it is done: counted once, the stage while it runs,
+         * and its query when the item carries one (a web search's action.query, an X search's input {"query": …}). xAI sends
+         * no response.web_search_call.* or X search events, only these items; a reasoning item starting is 생각하는 중.
+         */
+        private void searchCall(JSONObject event, JSONObject item, boolean starts) {
+            String type = item.optString("type");
+            if (starts && "reasoning".equals(type)) { thinkingStage(); return; }
+            String kind;
+            if ("web_search_call".equals(type)) {
+                JSONObject action = item.optJSONObject("action"); String act = action == null ? "" : action.optString("type");
+                kind = act.equals("open_page") || act.equals("find_in_page") ? "page" : "web";
+                if (action != null && act.equals("search") && !action.optString("query").isBlank()) query = clipQuery(action.optString("query"));
+            } else if ("custom_tool_call".equals(type) && (item.optString("name").startsWith("x_") || item.optString("call_id").startsWith("xs_"))) {
+                kind = "x";
+                String input = item.optString("input");
+                if (!input.isBlank()) try { String q = new JSONObject(input).optString("query"); if (!q.isBlank()) query = clipQuery(q); } catch (Exception notJson) { /* the count stays */ }
+            } else return;
+            // One item, whichever of its ids each event carries: its place in the output first.
+            String key = event.has("output_index") ? "index:" + event.optInt("output_index") : !item.optString("id").isEmpty() ? "id:" + item.optString("id")
+                : !item.optString("call_id").isEmpty() ? "call:" + item.optString("call_id") : "n:" + searchCalls.size();
+            // Added says only that a search started; done may say it read a page instead.
+            if (starts) { searchCalls.putIfAbsent(key, kind); stage = kind.equals("x") ? "X 검색 중" : kind.equals("page") ? "웹 페이지 읽는 중" : "웹 검색 중"; }
+            else searchCalls.put(key, kind);
+        }
+        private static String clipQuery(String q) { String v = q.replaceAll("\\s+", " ").strip(); return v.length() <= 60 ? v : v.substring(0, 59) + "…"; }
+        /** Thinking, unless the answer is already being written (a late summary never takes the stage back). */
+        private void thinkingStage() { if (text.length() == 0) stage = "생각하는 중"; }
         /** The pages a web_search_call went through (action.sources, sent when asked for), kept after the cited ones. */
         private void searchedPages(JSONObject item) {
             if (!"web_search_call".equals(item.optString("type"))) return;
@@ -580,6 +671,8 @@ public final class OpenAiProtocol {
             sources.putIfAbsent(url, name.isEmpty() ? url : name);
         }
         public boolean completed() { return completed; }
+        /** Ended at its output limit: the text is the answer so far, and no function call of it is run (CUT says how to go on). */
+        public boolean cut() { return cut; }
         public boolean refused() { return refused; }
         public String failure() { return failure; }
         public String text() { return text.toString(); }
@@ -594,6 +687,14 @@ public final class OpenAiProtocol {
         /** Pictures made in this response, in order: {data, format}. */
         public JSONArray images() { JSONArray result = arr(); for (JSONObject image : images.values()) result.put(image); return result; }
         public String stage() { return stage; }
+        /** The events read so far (each one may have changed what the getters say). */
+        public int events() { return events; }
+        /** The provider's own searches so far, started or done: web searches, pages it opened, X searches, and the last query said ("" for none). */
+        public Searches searches() {
+            int web = 0, pages = 0, x = 0;
+            for (String kind : searchCalls.values()) switch (kind) { case "web" -> web++; case "page" -> pages++; default -> x++; }
+            return new Searches(web, pages, x, query);
+        }
         /** The code container this response ran in, or "". */
         public String container() { return container; }
         public String responseId() { return responseId; }
@@ -675,7 +776,10 @@ public final class OpenAiProtocol {
         if (status < 400 || status >= 500 || status == 401 || status == 429) return false;
         JSONObject error = body == null ? null : body.optJSONObject("error");
         String param = error == null ? "" : error.optString("param");
-        return param.startsWith("tools") || message(body, "").toLowerCase(Locale.ROOT).matches("(?s).*(web[ _]search|\\btools?\\b).*");
+        String lower = message(body, "").toLowerCase(Locale.ROOT);
+        // The clock of a persistent turn refused is the persistent choice's (Reasoning.rejected), not the search's.
+        if (lower.matches("(?s).*\\bclock\\b.*") && !lower.matches("(?s).*web[ _]search.*")) return false;
+        return param.startsWith("tools") || lower.matches("(?s).*(web[ _]search|\\btools?\\b).*");
     }
     /**
      * A failed request's reason for the user and for choosing what to drop: the parsed message, else the start of the raw
@@ -720,7 +824,7 @@ public final class OpenAiProtocol {
             for (int i = 0; i < plan.length(); i++) {
                 JSONObject model = plan.optJSONObject(i);
                 // GPT-5.6 and older models are not offered in any picker (core/ModelIds).
-                if (model == null || !"list".equals(model.optString("visibility")) || model.optString("slug").isBlank() || ModelIds.gptOld(model.optString("slug"))) continue;
+                if (model == null || !"list".equals(model.optString("visibility")) || model.optString("slug").isBlank() || ModelIds.gptUnlisted(model.optString("slug"))) continue;
                 result.put(modelMetadata(obj("id", model.optString("slug"), "name", modelName(model.optString("slug"), model.optString("display_name"))), model));
             }
             return result;
@@ -732,18 +836,72 @@ public final class OpenAiProtocol {
             JSONObject entry = data.optJSONObject(i);
             String id = entry == null ? "" : entry.optString("model", entry.optString("id"));
             // Keep general text models; audio, image, embedding and moderation endpoints cannot answer a Responses text request.
-            if ((id.startsWith("gpt-") || id.matches("o\\d.*")) && !id.matches(".*(audio|realtime|tts|transcribe|image|embedding|moderation|search|instruct).*") && !entry.optBoolean("hidden") && !ModelIds.gptOld(id) && !entries.containsKey(id)) {
+            // chatgpt-… and codex-… answer Responses too (준: "항상 모델 고르는 메뉴들을 보면 모델들이 다 누락되고 있어").
+            if ((id.startsWith("gpt-") || id.matches("o\\d.*") || id.startsWith("chatgpt-") || id.startsWith("codex-")) && !id.matches(".*(audio|realtime|tts|transcribe|image|embedding|moderation|search|instruct).*") && !entry.optBoolean("hidden") && !ModelIds.gptUnlisted(id) && !entries.containsKey(id)) {
                 ids.add(id); entries.put(id, entry);
             }
         }
-        ids.sort(java.util.Comparator.reverseOrder());
-        for (String id : ids) result.put(modelMetadata(obj("id", id, "name", modelName(id, entries.get(id).optString("displayName", entries.get(id).optString("display_name")))), entries.get(id)));
+        // Newest first by the number in the name (gpt-6.2 before gpt-6.1 before o5), not backwards by letters: that put every
+        // o-model before every GPT.
+        ids.sort(java.util.Comparator.comparingDouble((String id) -> -apiVersion(id)).thenComparing(java.util.Comparator.reverseOrder()));
+        for (String id : ids) {
+            String name = modelName(id, entries.get(id).optString("displayName", entries.get(id).optString("display_name")));
+            // An API key's list names nothing: "gpt-6-luna" reads "GPT-6 Luna" (OpenAiApiModels.name).
+            result.put(modelMetadata(obj("id", id, "name", name.equals(id) ? OpenAiApiModels.name(id) : name), entries.get(id)));
+        }
         return result;
+    }
+    /** gpt-6.2-sol → 6.2, o5-pro → 0.5 (after the GPTs), chatgpt-… / codex-… → 0. */
+    static double apiVersion(String id) {
+        java.util.regex.Matcher gpt = java.util.regex.Pattern.compile("^gpt-(\\d+(?:\\.\\d+)?)").matcher(id == null ? "" : id);
+        if (gpt.find()) return Double.parseDouble(gpt.group(1));
+        java.util.regex.Matcher o = java.util.regex.Pattern.compile("^o(\\d+)").matcher(id == null ? "" : id);
+        return o.find() ? Integer.parseInt(o.group(1)) / 10.0 : 0;
     }
     /** Account catalog remains authoritative; this only names a known ID when no useful label is supplied. */
     private static String modelName(String id, String advertised) {
         if (advertised != null && !advertised.isBlank() && !advertised.equals(id)) return advertised;
-        return switch (id == null ? "" : id) { case "gpt-6.1-terra" -> "GPT-6.1 Terra"; case "gpt-6.2-sol" -> "GPT-6.2 Sol"; case "gpt-6.2-astra" -> "GPT-6.2 Astra"; default -> id; };
+        return switch (id == null ? "" : id) { case "gpt-6.1-terra" -> "GPT-6.1 Terra"; case "gpt-6.2-sol" -> "GPT-6.2 Sol"; case "gpt-6.2-astra" -> "GPT-6.2 Astra"; case "gpt-6.3-astra" -> "GPT-6.3 Astra"; default -> id; };
+    }
+    /**
+     * The voice models either catalog offers, newest first ({id, name}), kept beside the text list for the voice pickers (준:
+     * "API모델들은 다 어디가고", "항상 모델 고르는 메뉴들을 보면 모델들이 다 누락되고 있어": models() leaves them out of the text
+     * pickers, and nothing kept them, so the voice menu only had two built-in names). GPT-Live (gpt-live-*) and the realtime
+     * talk models (OpenAiVoice.talkModel); a dated snapshot is folded into its model when that is listed too. Translate,
+     * transcribe and speech models have pickers of their own.
+     */
+    public static JSONArray voiceModels(JSONObject body) {
+        List<String[]> found = new ArrayList<>();
+        java.util.Set<String> ids = new java.util.LinkedHashSet<>();
+        JSONArray plan = body == null ? null : body.optJSONArray("models");
+        if (plan != null) for (int i = 0; i < plan.length(); i++) {
+            JSONObject model = plan.optJSONObject(i); if (model == null) continue;
+            String id = model.optString("slug");
+            if ("hide".equals(model.optString("visibility")) || !voiceTalk(id) || !ids.add(id)) continue;
+            found.add(new String[]{id, modelName(id, model.optString("display_name"))});
+        }
+        JSONArray data = body == null ? null : body.optJSONArray("data");
+        if (data != null) for (int i = 0; i < data.length(); i++) {
+            JSONObject entry = data.optJSONObject(i); if (entry == null) continue;
+            String id = entry.optString("id");
+            if (!voiceTalk(id) || !ids.add(id)) continue;
+            found.add(new String[]{id, OpenAiVoice.realtimeName(id)});
+        }
+        found.removeIf(m -> { java.util.regex.Matcher d = DATED.matcher(m[0]); return d.matches() && ids.contains(d.group(1)); });
+        found.sort(java.util.Comparator.comparing((String[] m) -> m[0].startsWith("gpt-live") ? 0 : 1).thenComparing(m -> -voiceVersion(m[0]))
+            .thenComparing(m -> m[0].contains("mini") ? 1 : 0).thenComparing(m -> m[0]));
+        JSONArray out = new JSONArray();
+        for (String[] m : found) out.put(obj("id", m[0], "name", m[1]));
+        return out;
+    }
+    private static final java.util.regex.Pattern DATED = java.util.regex.Pattern.compile("^(.*?)-\\d{4}-\\d{2}-\\d{2}$");
+    /** GPT-Live or a realtime talk model. */
+    static boolean voiceTalk(String id) { return id != null && (id.matches("^gpt-live[a-z0-9.-]*$") || OpenAiVoice.talkModel(id)); }
+    /** 2.1 → 2.1, gpt-realtime → 1, gpt-4o-realtime → 0.4: newer first. */
+    private static double voiceVersion(String id) {
+        java.util.regex.Matcher m = java.util.regex.Pattern.compile("-(\\d+(?:\\.\\d+)?)(?:-|$)").matcher(id.replaceFirst("^gpt-4o", "gpt"));
+        if (id.startsWith("gpt-4o")) return 0.4;
+        return m.find() ? Double.parseDouble(m.group(1)) : 1;
     }
     /** A catalog refresh must not silently move an existing selection to a new or available model. */
     public static String refreshedModel(String selected, JSONArray catalog) {

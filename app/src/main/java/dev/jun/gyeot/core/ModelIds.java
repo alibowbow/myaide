@@ -48,15 +48,25 @@ public final class ModelIds {
         int major = Integer.parseInt(version.group(1)), minor = version.group(2) == null ? 0 : Integer.parseInt(version.group(2));
         return major < 5 || major == 5 && minor <= 6;
     }
+    private static final java.util.regex.Pattern VOICE_ONLY = java.util.regex.Pattern.compile("(?i).*(?:^|[-_.])(?:live|realtime|audio|tts|transcribe|translate|speech)(?:[-_.]|$).*");
+    /**
+     * Whether a GPT id names a voice model (gpt-live-1.1, gpt-realtime-2.1, gpt-transcribe, gpt-…-tts …): it speaks over its own socket and
+     * cannot answer a text request, so no text picker offers it (준의 폰 기록: 음성조작의 판단 모델이 gpt-live-1.1이 되자 모든 명령이
+     * "gpt-live-1.1가 답하지 못했어요"). The voice settings choose these where they belong.
+     */
+    public static boolean voiceOnly(String id) { return id != null && id.startsWith("gpt-") && VOICE_ONLY.matcher(id).matches(); }
+    /** Whether no text picker offers this GPT id: GPT-5.6 and older, or a voice model. */
+    public static boolean gptUnlisted(String id) { return gptOld(id) || voiceOnly(id); }
     /** Whether engine's picker leaves this id out: a replaced or old Claude model, or GPT-5.6 and older. Engine as WorkBook or the browser ("gpt") names it. */
     public static boolean retired(String engine, String id) {
         if (WorkBook.CLAUDE.equals(engine)) return CLAUDE_REPLACED.containsKey(id) || claudeOld(id);
-        return (WorkBook.CHATGPT.equals(engine) || "gpt".equals(engine)) && gptOld(id);
+        return (WorkBook.gpt(engine) || "gpt".equals(engine)) && gptUnlisted(id);
     }
 
     /** The id to show and send for engine's saved id: NIM keeps a model NVIDIA lists, else Nemotron Ultra; a replaced or retired Claude or GPT id becomes its successor. */
     public static String current(String engine, String id) {
         if (id == null || id.isBlank()) return id == null ? "" : id;
+        if (WorkBook.ANTIGRAVITY.equals(engine) || WorkBook.GROQ.equals(engine)) return id;
         if (WorkBook.NIM.equals(engine)) return NimProtocol.listed(id) ? id : NimProtocol.MODEL;
         if (WorkBook.CLAUDE.equals(engine)) {
             if (CLAUDE_REPLACED.containsKey(id)) return CLAUDE_REPLACED.get(id);
@@ -64,7 +74,9 @@ public final class ModelIds {
             for (String[] kept : CLAUDE_KEPT) if (id.contains(kept[0])) return kept[1];
             return CLAUDE_KEPT[0][1];
         }
-        if ((WorkBook.CHATGPT.equals(engine) || "gpt".equals(engine)) && gptOld(id)) {
+        // A voice model saved for text (a picker that listed it before) is no choice: the AI's own default answers instead.
+        if ((WorkBook.gpt(engine) || "gpt".equals(engine)) && voiceOnly(id)) return "";
+        if ((WorkBook.gpt(engine) || "gpt".equals(engine)) && gptOld(id)) {
             for (String[] kept : GPT_KEPT) if (id.endsWith(kept[0]) || id.contains(kept[0] + "-")) return kept[1];
             return GPT_KEPT[0][1];
         }

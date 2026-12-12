@@ -1,0 +1,19 @@
+[{
+ "low": [],
+ "questions": 24,
+ "overall": 98,
+ "kinds": {
+  "date": 100,
+  "memory": 97,
+  "honest": 100,
+  "talk": 95,
+  "sense": 100,
+  "promise": 100,
+  "korean": 93
+ },
+ "judge": "nvidia/nemotron-3-ultra-550b-a55b",
+ "brain": "nvidia/nemotron-3-ultra-550b-a55b",
+ "when": "2026-11-29 14:39",
+ "version": "0.4.694",
+ "skipped": ["sense-whale"]
+}]

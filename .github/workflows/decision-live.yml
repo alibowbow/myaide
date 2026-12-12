@@ -1,0 +1,115 @@
+name: Free Decision API check
+on:
+  workflow_dispatch:
+  push:
+    branches: [codex/adaptive-decision-intelligence]
+    paths: [.github/workflows/decision-live.yml]
+permissions:
+  contents: read
+jobs:
+  live:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - name: Check for the test credential
+        env:
+          HAS_KEY: ${{ secrets.MYAIDE_LIVE_OPENROUTER_KEY != '' }}
+        run: |
+          if [ "$HAS_KEY" != true ]; then
+            echo "::error::Set MYAIDE_LIVE_OPENROUTER_KEY in repository Actions secrets and rerun this job."
+            exit 1
+          fi
+      - name: Verify the key with OpenRouter (no inference)
+        env:
+          MYAIDE_LIVE_OPENROUTER_KEY: ${{ secrets.MYAIDE_LIVE_OPENROUTER_KEY }}
+        run: |
+          python3 - <<'PYKEY'
+          import http.client, json, os
+          conn = http.client.HTTPSConnection('openrouter.ai', timeout=15)
+          conn.request('GET', '/api/v1/key', headers={'Authorization': 'Bearer ' + os.environ['MYAIDE_LIVE_OPENROUTER_KEY'].strip()})
+          response = conn.getresponse()
+          status = response.status
+          data = json.load(response).get('data') if status == 200 else None
+          conn.close()
+          print('OpenRouter account check HTTP', status)
+          assert status == 200 and isinstance(data, dict), 'API key authentication failed'
+          if data.get('is_management_key') or data.get('is_provisioning_key'):
+              raise SystemExit('This is an OpenRouter management key. Inference requires an ordinary API key.')
+          PYKEY
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Prepare the pinned Android and Gradle tools
+        run: |
+          python3 - <<'PY'
+          import sys
+          sys.path.insert(0, 'tools')
+          import build, browser_build
+          build.sdk()
+          browser_build.gradle_command(build.CACHE)
+          PY
+      - name: Run the authenticated free-model browser decision
+        id: live
+        env:
+          MYAIDE_LIVE_OPENROUTER_KEY: ${{ secrets.MYAIDE_LIVE_OPENROUTER_KEY }}
+        run: |
+          python3 tools/ui_verify.py --tests dev.jun.gyeot.AdaptiveDecisionTests.liveFreeDecisionWhenCredentialIsProvided
+      - name: Compare a rejected inference with a direct free API request
+        if: failure() && steps.live.outcome == 'failure'
+        env:
+          MYAIDE_LIVE_OPENROUTER_KEY: ${{ secrets.MYAIDE_LIVE_OPENROUTER_KEY }}
+        run: |
+          python3 - <<'PYPROBE'
+          import http.client, json, os
+          from decimal import Decimal
+          def api(method, path, payload=None):
+              conn = http.client.HTTPSConnection('openrouter.ai', timeout=30)
+              headers = {'Content-Type': 'application/json'}
+              if payload is not None:
+                  headers['Authorization'] = 'Bearer ' + os.environ['MYAIDE_LIVE_OPENROUTER_KEY'].strip()
+              conn.request(method, path, json.dumps(payload) if payload is not None else None, headers)
+              resp = conn.getresponse()
+              status = resp.status
+              try:
+                  data = json.load(resp)
+              finally:
+                  conn.close()
+              return status, data
+          status, catalog = api('GET', '/api/v1/models?output_modalities=all&endpoints=/api/alpha/decisions')
+          assert status == 200
+          def free(m):
+              p = m.get('pricing', {})
+              return (m['id'].endswith(':free') and 'prompt' in p and 'completion' in p and
+                      all(Decimal(str(v)) == 0 for v in p.values() if v is not None))
+          model = next(m['id'] for m in catalog['data'] if free(m))
+          status, result = api('POST', '/api/alpha/decisions', {
+              'model': model, 'state': 'A library lists hours and events. The user needs opening times.',
+              'questions': {'link': {'type': 'choice', 'instructions': 'Select the matching link.',
+                                     'criteria': {'hours': 'Opening hours', 'events': 'Upcoming events'}}}})
+          correct = result.get('answers', {}).get('link', {}).get('choice') == 'hours'
+          print('Independent inference HTTP', status, 'correct', correct)
+          PYPROBE
+      - name: Report only the allowlisted test result
+        if: always() && steps.live.outcome != 'skipped'
+        run: |
+          python3 - <<'PY'
+          import re
+          from pathlib import Path
+          from xml.etree.ElementTree import parse
+          result = Path('build/ui-verification/results/TEST-dev.jun.gyeot.AdaptiveDecisionTests.xml')
+          suite = parse(result).getroot()
+          assert suite.get('tests') == '1' and suite.get('skipped') == '0', 'Live test did not execute'
+          evidence = re.search(r'LIVE_DECISION verified [a-z0-9._:/-]+ openrouter click book-hours cost_usd=(?:unknown|[0-9.eE+-]+)', suite.findtext('system-out', ''))
+          if not evidence:
+              failure = re.search(r'LIVE_DECISION refused HTTP [0-9]{1,3} (?:privacy_policy|rate_limit|invalid_key|endpoint|provider_refusal)', suite.findtext('system-out',''))
+              if failure: print(failure.group(0))
+          assert evidence, 'Live result missing'
+          print(evidence.group(0))
+          PY

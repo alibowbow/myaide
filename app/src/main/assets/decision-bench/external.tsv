@@ -1,0 +1,42 @@
+# Published decision-model results the router reads as a prior (AdaptiveDecisionRouter, DecisionEvidence): each counts as a number of pseudo-trials (DecisionTaskTypes.priorTrials) beside this phone's own trials and real outcomes, so the phone's measurements outweigh it once there are about as many of them.
+# index	model as published	OpenRouter id (empty: not on OpenRouter, kept as published)	score 0-100	trials	where it ran	run date	read from
+# aim_browser: AIMultiple AIM-Decision browser benchmark, 50 tasks on nine practice sites (Books/Quotes to Scrape, Wikipedia, Web Scraper, Scrape This Site, ScrapingCourse, ScrapeMe, web-scraping.dev, TestPages), each run once, in the open runtime browser-use/jev-ultrafast (page as text + a numbered list of visible controls; the model picks an operation and a target, as DecisionBrowser asks). A task passes only if the final page passes every condition. Score = tasks completed / 50.
+# hf: the leaderboard file of https://huggingface.co/datasets/AIMultiple/aimultiple-decision-models-browser (leaderboard.jsonl, CC BY-NC-ND 4.0; only these numbers are taken), read 2026-12-10. page: later runs on https://aimultiple.com/decision-models and /system-one as web search quotes them (aimultiple.com itself is not reachable from the build cloud), read 2026-12-10.
+# where it ran: empty when the source does not say. Ids are filled only where OpenRouter lists that exact model and version (list of 2026-12-10); "provider" rows ran on the maker's own API (GPT-6 Luna Decisions: 22/50 there, 1/50 through OpenRouter, so a result is the route it ran on).
+aim_browser	Drex Max	nace-ai/drex-max	86	50	openrouter	2026-10-29	hf
+aim_browser	SubQ Snap		82	50	provider	2026-10-13	hf
+aim_browser	Kev-27B		80	50	gpu	2026-10-02	hf
+aim_browser	MATILDA JEV v1.5		80	50	gpu	2026-10-15	hf
+aim_browser	d1.2-ultra	liquid/d1.2-ultra	80	50			page
+aim_browser	GLiDE v1.2		78	50	provider	2026-10-29	hf
+aim_browser	SubQ Snap 1.1		78	50	provider	2026-10-29	hf
+aim_browser	pplx-decider-v1.1-27b		78	50	openrouter	2026-10-09	hf
+aim_browser	d1-ultra	liquid/d1-ultra	76	50	openrouter	2026-10-16	hf
+aim_browser	Mammoth 1	baseten/mammoth-1	76	50			page
+aim_browser	Decider V1.3	perplexity/pplx-decider-v1.3:free	74	50			page
+aim_browser	Decider V1.2	perplexity/pplx-decider-v1.2	72	50	openrouter	2026-10-18	hf
+aim_browser	Mercury Decide		72	50	openrouter	2026-10-09	hf
+aim_browser	d1.3-ultra	liquid/d1.3-ultra	68	50			page
+aim_browser	Jev 1.14	typesafe/jev-1.14	68	50	openrouter	2026-10-16	hf
+aim_browser	Gemini Decision 1	google/gemini-decision-1	66	50			page
+aim_browser	Clef	cloudflare/clef	58	50	provider	2026-10-02	hf
+aim_browser	d1		56	50	openrouter	2026-10-09	hf
+aim_browser	Microsoft-Decision-1	microsoft/microsoft-decision-1	46	50	openrouter	2026-10-12	hf
+aim_browser	Drex v1.5	nace-ai/drex-v1.5	44	50	openrouter	2026-10-12	hf
+aim_browser	Drex v2.0	nace-ai/drex-v2.0	44	50	openrouter	2026-10-13	hf
+aim_browser	GPT-6 Luna Decisions	openai/gpt-6-luna-decisions	44	50	provider	2026-10-09	hf
+aim_browser	Decider Flash V1.2	perplexity/pplx-decider-flash-v1.2	42	50	openrouter	2026-10-18	hf
+aim_browser	Classify-1	scaledown/classify-1	34	50	openrouter	2026-10-18	hf
+aim_browser	Jev 1.13	typesafe/jev-1.13	34	50	provider	2026-09-22	hf
+aim_browser	Clef-Flash	cloudflare/clef-flash	32	50	provider	2026-10-02	hf
+aim_browser	Clef-Omni	cloudflare/clef-omni	22	50	openrouter	2026-10-12	hf
+aim_browser	Solar Decide	upstage/solar-decide	20	50	openrouter	2026-09-30	hf
+aim_browser	Span-02	respan/span-02	18	50	openrouter	2026-10-18	hf
+aim_browser	Kev-4B	jaredpalmer/kev-4b	16	50	openrouter	2026-09-29	hf
+aim_browser	Solar Decide Flash	upstage/solar-decide-flash	4	50	openrouter	2026-10-09	hf
+# For scale, the two general LLMs AIMultiple ran on the same tasks (not decision models, not routed here): GPT-6 Astra 94 (47/50, $10.53 for 50 tasks, 15.5 s a try), Gemini 3.8 Flash 86 (43/50, $1.08, 13.2 s); Drex Max 86 cost $0.05 and 5.9 s.
+# aim_classification: AIMultiple AIM-Decision classification accuracy (three tasks, 2,471 questions since 2026-11-12). The top four as 준's screenshot of a summary listed them (cut off after four); Gemini Decision 1's 58.4 also on aimultiple.com's home page as search quotes it.
+aim_classification	d1.3-ultra	liquid/d1.3-ultra	60.9				page
+aim_classification	Bison 1	baseten/bison-1	60.1				page
+aim_classification	Gemini Decision 1	google/gemini-decision-1	58.4				page
+aim_classification	Jev 1.14	typesafe/jev-1.14	56.6				page

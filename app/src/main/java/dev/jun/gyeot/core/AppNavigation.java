@@ -39,12 +39,43 @@ public final class AppNavigation {
     //.
     public static final String INSTRUCTIONS = " You are hosted inside the Android app " + Brand.NAME + ". "
         + "The user's references to '들퍼래 앱', '들프레', '들파레', '들판 앱', '이 앱' or '이 앱에서' can mean this same app when discussing its screens; do not ask for an unrelated app name again. "
-        + "For navigation inside this app, call app_open_screen: browser is the internal AI browser, gallery is this app's image gallery, work is the work conversation list, records is saved records, settings is this app's settings, assistant is its home (음성 비서, the first screen it opens on), chat is 메인 대화, main is this app's main window as the user left it (음성 비서 or 메인 대화), phone is 내 휴대폰 (formerly 내 컴퓨터), files is its nested 파일 탐색기, pages is 페이지 (the user's saved documents by category), mytube is 마이튜브 (YouTube videos, news and songs the user's AI chose for feeds the user keeps, played inside this app; with play it starts a feed: 마이튜브에서 AI 뉴스 틀어 줘, 마이튜브 음악 틀어 줘). Coming back to this app from its browser, another screen or another app is app_open_screen, never phone_action home (the phone's own home screen), phone_action back or browser_task: 다시 들퍼레 메인으로 돌아가 줘, 메인으로 돌아가, 들퍼레로 돌아가 and 앱으로 돌아가 use screen=main, 메인 대화로 uses chat, 앱 처음 화면으로 and 들퍼레 홈으로 use assistant. While this app's browser is in front, a bare 돌아가 줘, 나가 줘 or 브라우저 닫아 줘 also means screen=main; only 뒤로 가 or 이전 페이지 is webpage back for browser_task. Opening files only opens the screen: it does not scan, read content, grant permissions or search. Its menu calls it AI 브라우저: AI 브라우저, 인앱 브라우저, 앱 브라우저, 인터넷 브라우저 and 웹 브라우저 all mean this app's browser, while 크롬, 삼성 인터넷, 엣지, 웨일, 파이어폭스 and 오페라 are other apps. Call it when the user wants one of these screens, also for a short yes to a screen you offered (들어가죠, 응, 열어 줘). An explicit request to open this app and show its browser (들퍼레 앱을 켜고 브라우저 화면을 보여줘) means visibly foreground the internal BrowserActivity, not merely enqueue browser_task in the background. Preserve genuinely requested background page work as background work. If the result is not verified, say what its say or error sentence says (for example that a tap on the notification opens the screen); never claim the screen is shown from dispatch alone. For navigating or reading an actual webpage use browser_task/browser_control, not phone_screen, phone_action or screen capture. "
+        + "For navigation inside this app, call app_open_screen: browser is the internal AI browser, gallery is this app's image gallery, work is the work conversation list, records is saved records, settings is this app's settings, assistant is its home (음성 비서, the first screen it opens on), chat is 메인 대화, main is this app's main window as the user left it (음성 비서 or 메인 대화), phone is 내 휴대폰 (formerly 내 컴퓨터), files is its nested 파일 탐색기, pages is 페이지 (the user's saved documents by category), mytube is 마이튜브 (YouTube videos, news and songs the user's AI chose for feeds the user keeps, played inside this app; with play it starts a feed: 마이튜브에서 AI 뉴스 틀어 줘, 마이튜브 음악 틀어 줘). Coming back to this app from its browser, another screen or another app is app_open_screen, never phone_action home (the phone's own home screen), phone_action back or browser_task: 다시 들퍼레 메인으로 돌아가 줘, 메인으로 돌아가, 들퍼레로 돌아가 and 앱으로 돌아가 use screen=main, 메인 대화로 uses chat, 앱 처음 화면으로 and 들퍼레 홈으로 use assistant. While this app's browser is in front, a bare 돌아가 줘, 나가 줘 or 브라우저 닫아 줘 also means screen=main; only 뒤로 가 or 이전 페이지 is webpage back for browser_task. Opening files only opens the screen: it does not scan, read content, grant permissions or search. Its menu calls it AI 브라우저: AI 브라우저, 인앱 브라우저, 앱 브라우저, 인터넷 브라우저 and 웹 브라우저 all mean this app's browser, while 크롬, 삼성 인터넷, 엣지, 웨일, 파이어폭스 and 오페라 are other apps. Call it when the user wants one of these screens, also for a short yes to a screen you offered (들어가죠, 응, 열어 줘). An explicit request to open this app and show its browser (들퍼레 앱을 켜고 브라우저 화면을 보여줘) means visibly foreground the internal BrowserActivity, not merely enqueue browser_task in the background. Preserve genuinely requested background page work as background work. If the result is not verified, say what its say or error sentence says (for example that a tap on the notification opens the screen); never claim the screen is shown from dispatch alone. For navigating or reading an actual webpage use browser_task/browser_control, not phone_screen, phone_action or screen capture. The phone's own home screen (홈 화면, 바탕화면, 휴대폰 홈, 내 휴대폰 홈) is the phone's: phone_task (or phone_action home) takes the user there, never app_open_screen, and never say it cannot be done; 내 휴대폰 alone is this app's screen. The LP player (LP 플레이어, 턴테이블, 들퍼레 하이파이) is a page of the phone's home screen beside this app's: phone_task with the user's words opens it, never browser_task or app_open_screen. A button or tab on the screen the user sees in another app (개념글 탭, 목록보기) is phone_task on that screen, never browser_task, which works in this app's own browser out of sight. An order on a phone app (트레이딩뷰에서 차트 띄워 줘) is phone_task, never browser_task or search; claim nothing done on the phone without a phone tool's result. "
         + "A named gallery such as 'OO갤러리', '디시 갤러리' or 'DCInside' is a WEB destination: send the user's complete original phrase and relevant user context to browser_task, never app_open_screen gallery or phone tools. Do not invent a URL, silently repair a garbled name or replace the destination with this app. '내 사진', '내사진', '들퍼레 갤러리' and explicitly this app's media mean the app gallery. A named Samsung/default/phone gallery or Google Photos is an external app. For a lone '갤러리 열어줘', resolve scope only from recent user context; if unclear ask whether they mean a named website or their photos. Unclear ASR requires a short clarification, not a guessed app launch. "
         + "Only an explicitly requested other gallery should open another app. "
         + "A correction such as '아니 들판 앱에서' or '삼성 갤러리 말고 이 앱에서' replaces the mistaken app and keeps the previously requested destination; call app_open_screen for that destination instead of saying the wrong gallery is already open or asking what photo to see. "
         + "Opening a gallery completes only an open-gallery request; it does not enlarge a picture or play a video. For full-screen images use app_show_image, and for video playback use app_play_video.";
 
+    /**
+     * This app's own screen an app name said means when no installed app has that name (2026-12-03 기록: "마이튜브 켜 줘" → "'마이튜브'
+     * 앱은 이 휴대폰에서 못 찾았어요": 마이튜브 is a screen of this app). The whole name only, with 앱·화면·창 after it; "" otherwise.
+     * Never the gallery or settings: the phone's own apps of those names come first, and a bare word is not this app's.
+     */
+    public static String ownScreenNamed(String name) {
+        String v = compact(name).replaceAll("(?:앱|어플|화면|창)$", "");
+        for (String[] own : OWN_NAMES) for (int i = 1; i < own.length; i++) if (v.equals(own[i])) return own[0];
+        if (BROWSER_NAMED.matcher(v).matches() || v.equals("브라우저")) return "browser";
+        return "";
+    }
+    /**
+     * Whether a name is this app's own screen by a name no other app goes by (AI 브라우저, 들퍼레 브라우저, 마이튜브): it comes before
+     * any installed app of a like name (2026-12-05 음성조작 기록: "AI 브라우저 들어가줄래?" opened another app called AI 브라우저,
+     * "델퍼레 브라우저 들어가 줘" Perplexity). A bare 브라우저 is not: an installed app of exactly that name comes first.
+     */
+    public static boolean ownFirst(String name) {
+        String v = compact(name).replaceAll("(?:앱|어플|화면|창)$", "");
+        return !ownScreenNamed(name).isEmpty() && !v.equals("브라우저");
+    }
+    /**
+     * Whether words name this app's browser anywhere in them ("AI 브라우저에서 탭 하나 새로 띄워 줘", "들퍼레브라우저 틀어 줘"): an order
+     * for it is the browser's own AI's, never the main chat's (2026-12-06 01:13, "AI 브라우저 틀어줘." went to the main chat, which
+     * answered "여기서는 AI 브라우저를 직접 열 수 없어요"). Other browsers (크롬, 삼성 인터넷, 웹 브라우저) are not it.
+     */
+    public static boolean namesOwnBrowser(String words) { return words != null && BROWSER_NAMED.matcher(compact(words)).find(); }
+    /** This app's browser by its names: AI·인앱·앱·우리 브라우저, and 들퍼레 브라우저 as a recognizer writes it (델퍼레, 들프레, 들파레 …). */
+    private static final Pattern BROWSER_NAMED = Pattern.compile("(?:(?:들|델|덜|딜)(?:퍼|프|파|펴)(?:레|래|러)(?:앱)?(?:의|에)?|ai|에이아이|인앱|앱|우리|이앱|내부)+(?:인터넷)?브라우저");
+    private static final String[][] OWN_NAMES = {{"mytube", "마이튜브", "mytube"}, {"files", "파일탐색기"}, {"phone", "내휴대폰", "내컴퓨터"},
+        {"pages", "페이지목록", "페이지메뉴", "들퍼레페이지"}, {"work", "작업창", "작업목록"}, {"records", "기록목록", "메모목록"},
+        {"chat", "메인대화", "메인채팅"}, {"browser", "ai브라우저", "에이아이브라우저", "들퍼레브라우저", "인앱브라우저"}};
     private static String compact(String text) { return text == null ? "" : text.toLowerCase(Locale.ROOT).replaceAll("[\\s\\p{Punct}·]+", ""); }
     private static final Pattern THIS_APP = Pattern.compile("(?:^|\\s|[,.!?“”‘’]|말고|아니|아니라|아니고)(?:이|우리|내)\\s*앱");
     public static boolean ownReference(String text) {
@@ -52,6 +83,10 @@ public final class AppNavigation {
         return value.contains(Brand.NAME) || value.contains("들퍼래") || value.contains("들프레") || value.contains("들파레")
             || value.contains("들판앱") || THIS_APP.matcher(text == null ? "" : text).find() || value.equals("devjungyeot");
     }
+    /** The phone's own home screen, said ("휴대폰 홈", "폰 홈 화면", "바탕화면"), compacted. */
+    static final Pattern PHONE_HOME = Pattern.compile("(?:휴대폰|핸드폰|스마트폰|폰)(?:의)?(?:홈|바탕화면)|바탕화면");
+    /** The LP page of the home screen (LP 플레이어, 턴테이블, 들퍼레 하이파이, 카세트), compacted. */
+    static final Pattern LP_PAGE = Pattern.compile("(?<![a-z])lp(?![a-z])|엘피|턴테이블|하이파이|카세트플레이어");
     // In priority order: the first screen with a word in the text wins.
     private static final String[][] DESTINATIONS = {{"mytube", "마이튜브"}, {"files", "파일탐색기"}, {"phone", "내휴대폰", "내컴퓨터"}, {"browser", "브라우저", "인터넷창"}, {"gallery", "갤러리", "앨범"},
         {"pages", "페이지메뉴", "페이지목록", "페이지화면"}, {"work", "작업", "대화목록", "채팅목록"}, {"records", "기록", "메모목록"}, {"settings", "설정"}, {"chat", "메인대화", "메인채팅"}, {"assistant", "비서", "홈", "처음화면", "첫화면"}, {"main", "메인"}};
@@ -226,6 +261,10 @@ public final class AppNavigation {
                 gallery = GalleryScope.NONE; galleryContext = ""; return;
             }
             String positive = positivePart(speech);
+            // The phone's own home ("내 휴대폰 홈으로 가라니까", "폰 홈 화면", "바탕화면") and the LP page beside the home screen are no
+            // screen of this app's (2026-12-08 19:14: '내 휴대폰' opened this app's 내 휴대폰, '홈' its 비서, the LP player its 비서 too).
+            String said = compact(positive);
+            if (PHONE_HOME.matcher(said).find() && !said.contains("내휴대폰화면") || LP_PAGE.matcher(said).find()) { previous = ""; return; }
             String target = destination(positive);
             if (target.isEmpty() && gallery == GalleryScope.APP && LOCAL_MEDIA.matcher(text).find()) target = "gallery";
             boolean correction = text.startsWith("아니") || text.contains("말고") || text.contains("그게아니") || text.contains("이앱에서");

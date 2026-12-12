@@ -135,8 +135,36 @@ public record Usage(Long input, Long cacheRead, Long cacheWrite, Long output, Lo
         if (saved == null || saved.isBlank()) return "";
         try { return foot(new JSONObject(saved)); } catch (Exception broken) { return ""; }
     }
-    /** As above, for one kept as an object (a 작업창 answer); null is nothing known. */
-    public static String foot(JSONObject saved) { return saved == null ? "" : foot(saved.optLong("first"), of(saved)); }
+    /**
+     * As above, for one kept as an object (a 작업창 answer); null is nothing known. When another model answered because the
+     * chosen one could not (core/Fallback), its note comes first: "Claude 한도 → GPT-6.1 Terra로 답했어요 · 첫 글자 1.1초 · …".
+     */
+    public static String foot(JSONObject saved) {
+        if (saved == null) return "";
+        String line = foot(saved.optLong("first"), of(saved)), via = via(saved);
+        return via.isEmpty() ? line : line.isEmpty() ? via : via + " · " + line;
+    }
+    /** The note of a kept answer another model gave (core/Fallback.note), or "". */
+    public static String via(JSONObject saved) { return saved == null ? "" : saved.optString("via").strip(); }
+    /** The same for one kept as a JSON string (메인 대화's usage column). */
+    public static String via(String saved) {
+        if (saved == null || saved.isBlank()) return "";
+        try { return via(new JSONObject(saved)); } catch (Exception broken) { return ""; }
+    }
+    /**
+     * The short line a kept 메인 대화 answer says about how it came, shown under it: what was left out or done instead ("모델
+     * 기본값으로 답했어요", "표준 속도로 답했어요", an answer cut at its length and how to go on), "" when nothing.
+     */
+    public static String note(String saved) {
+        if (saved == null || saved.isBlank()) return "";
+        try { return new JSONObject(saved).optString("note").strip(); } catch (Exception broken) { return ""; }
+    }
+    /** Notes joined by a space, blank ones and repeats left out. */
+    public static String joinNotes(String... notes) {
+        java.util.LinkedHashSet<String> kept = new java.util.LinkedHashSet<>();
+        for (String note : notes) if (note != null && !note.isBlank()) kept.add(note.strip());
+        return String.join(" ", kept);
+    }
     /** "첫 글자 1.1초 · 12.4k 토큰 · 캐시 78%": only the parts that are known; "" when none is. first is in milliseconds, 0 unknown. */
     public static String foot(long first, Usage usage) {
         StringBuilder line = new StringBuilder();

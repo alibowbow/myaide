@@ -28,7 +28,7 @@ public final class Gallery {
     public static final int LIMIT = 1000, ALBUM_NAME = 30;
     public static final String DATE = "date", KIND = "kind", THREAD = "thread", ALBUM = "album", FAVORITE = "favorite";
     public static final String[] VIEWS = {DATE, KIND, THREAD, ALBUM, FAVORITE};
-    public static final String[] VIEW_NAMES = {"날짜별", "종류별", "대화별", "앨범", "★ 즐겨찾기"};
+    public static final String[] VIEW_NAMES = {"날짜별", "종류별", "대화별", "앨범", "♥ 즐겨찾기"};
     public static final String PHOTO_EDIT = "사진 편집", OTHER = "일러스트·기타", NO_ALBUM = "앨범 없음";
     /** Kinds by what was asked for, first match wins; words that are part of many others (산, 개, 새, 방) are left out on purpose. */
     private static final String[][] KINDS = {

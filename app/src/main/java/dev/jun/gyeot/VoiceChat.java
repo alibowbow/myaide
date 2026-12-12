@@ -79,6 +79,8 @@ final class VoiceChat {
     private final VoiceChatLog log = new VoiceChatLog();
     private final Map<String, StringBuilder> answers = new HashMap<>();
     private volatile WebSocketClient socket;
+    /** The session as first sent (with the tuned turn-taking), kept to send the plain one once if a server refuses it. */
+    private volatile String plainSession; private volatile boolean plainSent;
     private volatile Microphone mic;
     private volatile Speaker speaker;
     /** The realtime conversation's sound route, as a call's (GPT-Live's call keeps its own). */
@@ -182,7 +184,8 @@ final class VoiceChat {
     private VoiceCredentials.Credential credential() throws Exception {
         VoiceCredentials.Credential found = VoiceCredentials.get(store, kind, rejected);
         if (found != null) return found;
-        throw new Missing(kind == RealtimeVoice.Kind.GPT ? "GPT 음성 대화는 Codex 로그인(ChatGPT 구독)으로 해요. 음성 대화 설정에서 Codex로 로그인해 주세요."
+        throw new Missing(kind == RealtimeVoice.Kind.GPT && store.gptVoiceOnApi() ? VoiceCredentials.assistantMissing(store, kind)
+            : kind == RealtimeVoice.Kind.GPT ? "GPT 음성 대화는 Codex 로그인(ChatGPT 구독)으로 해요. 음성 대화 설정에서 Codex로 로그인해 주세요."
             : "Grok 음성 대화는 Grok 구독 로그인이나 xAI API 키로 해요. 음성 대화 설정에서 연결해 주세요.");
     }
     private void connect() {
@@ -190,7 +193,7 @@ final class VoiceChat {
         try {
             String handOff = target.handOff();
             // GPT's newest voices: a GPT-Live call with the Codex sign-in (the ChatGPT plan); no other key opens it.
-            boolean onLive = live = kind == RealtimeVoice.Kind.GPT && RealtimeVoice.live(chosen) && store.codexImages.connected();
+            boolean onLive = live = kind == RealtimeVoice.Kind.GPT && RealtimeVoice.live(chosen) && store.gptLiveOpens();
             String instructions = target.instructions() + RealtimeVoice.screenNote(onLive);
             if (onLive) {
                 connectLive(instructions + (handOff.isEmpty() ? "" : "\n\nOn this voice, hand anything the instructions above say to give to " + handOff
@@ -200,8 +203,9 @@ final class VoiceChat {
             org.json.JSONArray tools = target.tools(); tools.put(RealtimeVoice.screenTool());
             VoiceCredentials.Credential credential = credential(); signedIn = credential.signIn();
             String token = credential.token();
-            WebSocketClient client = new WebSocketClient(URI.create(kind.url()), new Draft_6455(), Map.of("Authorization", "Bearer " + token), 15_000) {
+            WebSocketClient client = new WebSocketClient(URI.create(store.realtimeUrl(kind)), new Draft_6455(), Map.of("Authorization", "Bearer " + token), 15_000) {
                 @Override public void onOpen(ServerHandshake handshake) {
+                    plainSession = RealtimeVoice.session(kind, instructions, voice, tools, false).toString(); plainSent = false;
                     send(RealtimeVoice.session(kind, instructions, voice, tools).toString());
                     // A server that takes the session without saying so still hears the user.
                     main.postDelayed(() -> { if (!ended && !ready) ready(); }, READY_MS);
@@ -374,6 +378,11 @@ final class VoiceChat {
             }
             case ERROR -> {
                 if (RealtimeVoice.harmless(e)) return;
+                // A server that does not take the tuned turn-taking: the plain session once, before giving up.
+                String why = (e.status() + " " + e.text()).toLowerCase(java.util.Locale.ROOT);
+                if (!ready && !plainSent && plainSession != null && why.matches("(?s).*(turn_detection|silence_duration|prefix_padding|threshold|eagerness|transcri|unknown|unrecognized|invalid).*")) {
+                    plainSent = true; WebSocketClient open = socket; if (open != null) try { open.send(plainSession); return; } catch (Exception lost) { /* falls through */ }
+                }
                 if (live && !ready) { liveFailed("서버 오류 · " + RealtimeVoice.masked(e.text())); return; }
                 if (!ready) { end(kind.label + " 음성 대화를 시작하지 못했어요: " + e.text()); return; }
                 wordsBy = NOTE; words = e.text().isBlank() ? "음성 연결에 문제가 생겼어요" : e.text(); changed();

@@ -10,7 +10,15 @@ abstract class WorkTools {
     abstract JSONArray declarations();
     abstract JSONObject run(String name, Object arguments);
     String instructions() { return ""; }
-    /** The function rounds a main-chat reply may take with these tools; 0 for the usual (OpenAiClient.MAIN_ROUNDS). */
+    /**
+     * What these tools tell the model that the user can change between two messages of one conversation (a 작업창 room's
+     * GitHub repository and whether it may change it): a model that keeps its own conversation and is sent only the new
+     * messages (Antigravity, TeamModels.antigravity) starts it again with the whole room when this changes, as for a new model.
+     * 준: "깃헙 저장소 선택없음으로 대화하다가 중간에 저장소를 설정했는데 인식을 못하고 저장소를 알려달라고해" — agy still had
+     * the first turn's "No GitHub repository is selected … ask which one to use".
+     */
+    String setup() { return ""; }
+    /** A ceiling of function rounds these tools set for a main-chat reply; 0 for none (only a stuck loop ends one: WorkBudget.stuck). */
     int rounds() { return 0; }
     boolean write() { return false; }
     boolean inspectMerge(JSONArray turns) { return false; }
@@ -31,9 +39,9 @@ abstract class WorkTools {
     final JSONArray openAi() { return GitHubFunctions.openAi(declarations()); }
     final JSONArray claude() { return GitHubFunctions.claude(declarations()); }
     final JSONObject gemini() { return GitHubFunctions.gemini(declarations()); }
-    static String stage(String name) { if (dev.jun.gyeot.core.FolderTools.is(name)) return dev.jun.gyeot.core.FolderTools.stage(name); if (dev.jun.gyeot.core.PageTools.is(name)) return dev.jun.gyeot.core.PageTools.stage(name); if (dev.jun.gyeot.core.MediaTools.is(name)) return dev.jun.gyeot.core.MediaTools.stage(name); if (dev.jun.gyeot.core.GoogleDrive.is(name)) return dev.jun.gyeot.core.GoogleDrive.stage(name); if (dev.jun.gyeot.core.CalendarQuery.is(name)) return dev.jun.gyeot.core.CalendarQuery.stage(name); return dev.jun.gyeot.core.BrowserWorkJobs.RUN.equals(name) ? "브라우저에서 작업하는 중" : TeamPlan.TOOL.equals(name) ? "에이전트 팀에 작업을 나누는 중" : TeamPlan.APPLY_FILES.equals(name) ? "팀 파일 제안을 브랜치에 반영하는 중" : TeamPlan.SUBMIT_FILES.equals(name) ? "팀 파일 제안을 보관하는 중" : GitHubFunctions.stage(name); }
+    static String stage(String name) { if (dev.jun.gyeot.core.PythonTools.is(name)) return dev.jun.gyeot.core.PythonTools.stage(name); if (dev.jun.gyeot.core.ProjectTools.is(name)) return dev.jun.gyeot.core.ProjectTools.stage(name); if (dev.jun.gyeot.core.FolderTools.is(name)) return dev.jun.gyeot.core.FolderTools.stage(name); if (dev.jun.gyeot.core.PageTools.is(name)) return dev.jun.gyeot.core.PageTools.stage(name); if (dev.jun.gyeot.core.MediaTools.is(name)) return dev.jun.gyeot.core.MediaTools.stage(name); if (dev.jun.gyeot.core.GoogleDrive.is(name)) return dev.jun.gyeot.core.GoogleDrive.stage(name); if (dev.jun.gyeot.core.CalendarQuery.is(name)) return dev.jun.gyeot.core.CalendarQuery.stage(name); return dev.jun.gyeot.core.BrowserWorkJobs.RUN.equals(name) ? "브라우저에서 작업하는 중" : dev.jun.gyeot.core.TeamCrew.TOOL.equals(name) ? "에이전트 팀과 일하는 중" : dev.jun.gyeot.core.TeamCrew.EXPLORE_TOOL.equals(name) ? "저장소를 나눠 찾는 중" : TeamPlan.APPLY_FILES.equals(name) ? "팀 파일 제안을 브랜치에 반영하는 중" : TeamPlan.SUBMIT_FILES.equals(name) ? "팀 파일 제안을 보관하는 중" : GitHubFunctions.stage(name); }
     /** Tools with effects outside the phone (and the user's usage), and changes to the user's 페이지: journaled before they run and never repeated in a turn. */
-    static boolean startsWork(String name) { return dev.jun.gyeot.core.PageTools.effect(name) || dev.jun.gyeot.core.MediaTools.is(name) || dev.jun.gyeot.core.GoogleDrive.effect(name) || dev.jun.gyeot.core.CalendarQuery.ADD.equals(name) || dev.jun.gyeot.core.BrowserWorkJobs.RUN.equals(name) || TeamPlan.TOOL.equals(name) || TeamPlan.APPLY_FILES.equals(name) || TeamPlan.SUBMIT_FILES.equals(name) || GitHubFunctions.changes(name); }
+    static boolean startsWork(String name) { return dev.jun.gyeot.core.PageTools.effect(name) || dev.jun.gyeot.core.ProjectTools.effect(name) || dev.jun.gyeot.core.MediaTools.is(name) || dev.jun.gyeot.core.GoogleDrive.effect(name) || dev.jun.gyeot.core.CalendarQuery.ADD.equals(name) || dev.jun.gyeot.core.BrowserWorkJobs.RUN.equals(name) || dev.jun.gyeot.core.TeamCrew.TOOL.equals(name) || TeamPlan.APPLY_FILES.equals(name) || TeamPlan.SUBMIT_FILES.equals(name) || GitHubFunctions.changes(name); }
     static WorkTools combine(WorkTools primary, WorkTools extra) {
         if (extra == null) return primary;
         if (primary == null) return extra;
@@ -52,6 +60,7 @@ abstract class WorkTools {
                 return GitHubFunctions.failure("현재 팀에 허용되지 않은 도구입니다.");
             }
             String instructions() { return primary.instructions() + extra.instructions(); }
+            String setup() { return primary.setup() + extra.setup(); }
             int rounds() { return Math.max(primary.rounds(), extra.rounds()); }
             boolean write() { return primary.write(); }
             boolean inspectMerge(JSONArray turns) { return primary.inspectMerge(turns); }

@@ -31,12 +31,19 @@ public final class PhoneDecisionRisk {
         JSONObject current = evidence.optJSONObject("current");
         return "tap".equals(action) && navigationControl(target, current == null ? "" : current.optString("app"), current != null && current.optBoolean("composer"));
     }
+    private static final Pattern SEARCH_BAR = Pattern.compile(".{0,40}검색(?:하기)?|search.{0,40}");
+    /** One picture of a set ("사진 3", "이미지 2/30", "Photo 4 of 12"): opening it to look presses nothing. */
+    private static final Pattern PICTURE_ITEM = Pattern.compile("(?:사진|이미지|photo|image)\\d{1,3}(?:/\\d{1,4}|of\\d{1,4})?");
     /** Navigation labels a tap may press without the user's words: back, close a menu, more, tabs and the like. */
     private static final Set<String> NAVIGATION = Set.of("back", "navigateup", "navigate up", "forward", "home", "menu", "moreoptions", "more options", "more", "refresh", "close",
         "뒤로", "뒤로가기", "이전화면", "앞으로", "홈", "메뉴", "새로고침", "목록", "더보기", "옵션더보기", "닫기", "메뉴닫기", "접기", "펼치기", "맨위로", "처음으로",
         "검색", "탐색", "피드", "쇼츠", "보관함", "라이브러리", "알림", "채팅", "채팅방", "친구", "프로필", "내정보", "인기", "최신", "전체", "뉴스", "지도", "오픈채팅", "홈화면", "설정",
         "재생", "일시정지", "전체화면", "search", "explore", "library", "notifications", "chats", "friends", "profile", "shorts", "subscriptions", "feed", "trending",
-        "latest", "popular", "all", "news", "maps", "settings", "play", "pause", "fullscreen", "full screen");
+        "latest", "popular", "all", "news", "maps", "settings", "play", "pause", "fullscreen", "full screen",
+        // A place's or a post's sections (2026-12-08 19:36, 네이버 지도: "사진 좀 둘러봐줘" was stopped as "읽기만 요청하셔서"):
+        // looking through them presses nothing.
+        "사진", "사진전체", "전체사진", "리뷰", "방문자리뷰", "블로그리뷰", "후기", "정보", "주변", "소식", "이미지", "동영상", "영상", "다음사진", "이전사진",
+        "photos", "photo", "reviews", "review", "info", "about", "nearby", "images", "videos");
     // Labels that can submit, pay, delete, change state, contact someone or confirm a dialog stay strict.
     private static final Pattern CONSEQUENTIAL_EN = Regex.unicode(
         "(?i)\\b(?:send|submit|post|publish|share|buy|purchase|order|checkout|pay|payment|donat\\w*|transfer|withdraw|deposit|delete|remove|erase|clear|reset|wipe|"
@@ -78,6 +85,38 @@ public final class PhoneDecisionRisk {
         }
         return AutomationGate.forbiddenLabel(target.optString("label")) || AutomationGate.forbiddenLabel(target.optString("field_label"));
     }
+    // What a deletion the user asked for never reaches on the phone, beyond AutomationGate.deletionOnly's account, wipe and
+    // "delete all": an app's data or storage, the phone or a memory card ("데이터 삭제" in an app's info clears all it has).
+    private static final Pattern PHONE_WIPE = Regex.unicode("(?i)데이터|저장\\s*공간|기기|디바이스|휴대폰|핸드폰|스마트폰|(?<![가-힣])폰(?![가-힣])|sd\\s*카드|메모리"
+        + "|(?<![A-Za-z0-9])(?:data|storage|device|phone|sd|memory)(?![A-Za-z0-9])");
+    /**
+     * A tap on a control that only deletes an item ("삭제", "대화 삭제", "휴지통으로 이동", "Delete", "Remove") when the user's own
+     * words ask to delete (AutomationGate.requestsDeletion) and ask for no money, account or wipe (requestsForbiddenStep), as
+     * the browser lets one run (BrowserDecisionEvidence.deletionAsked): "스팸 문자 지워 줘", "이 사진 삭제해 줘". Never a banking
+     * app's notification or a quick-settings tile, never a row that also shows a price or another forbidden part, never "모두
+     * 삭제", an account, a reset, an app's data or the phone's storage. A deletion nobody asked for stays forbidden.
+     */
+    public static boolean deletionAsked(JSONObject evidence, String userWords) {
+        if (evidence == null || !"tap".equals(evidence.optString("action")) || !AutomationGate.requestsDeletion(userWords) || AutomationGate.requestsForbiddenStep(userWords)) return false;
+        JSONObject target = evidence.optJSONObject("target");
+        if (target == null || target.optBoolean("editable") || target.optBoolean("password") || target.optBoolean("missing")) return false;
+        if ("tile".equals(target.optString("system_ui")) || AutomationGate.bankingApp(target.optString("notification_app"))) return false;
+        JSONArray parts = target.optJSONArray("parts");
+        if (target.optBoolean("list_item") && parts != null && parts.length() > 1) {
+            boolean deletes = false;
+            for (int i = 0; i < parts.length(); i++) {
+                String part = parts.optString(i);
+                if (!AutomationGate.forbiddenRowPart(part)) continue;
+                if (!deletesOnly(part)) return false;
+                deletes = true;
+            }
+            return deletes;
+        }
+        String label = target.optString("label"), field = target.optString("field_label");
+        if (!field.isBlank() && AutomationGate.forbiddenLabel(field) && !deletesOnly(field)) return false;
+        return label.isBlank() ? deletesOnly(field) : !AutomationGate.forbiddenLabel(label) || deletesOnly(label);
+    }
+    private static boolean deletesOnly(String label) { return AutomationGate.deletionOnly(label) && !PHONE_WIPE.matcher(label).find(); }
     /** A tab (PhoneService: a tab view, a bottom navigation or tab-layout item, a node whose role description is a tab). */
     private static boolean tab(JSONObject target) { return target.optBoolean("tab") || "tab".equals(target.optString("role")); }
     /** A tab, or a read-navigation label, whose label names a forbidden step only through section names (선물하기, 충전, 대여, 소장,
@@ -153,11 +192,17 @@ public final class PhoneDecisionRisk {
         if (label.isEmpty()) return false;
         String lower = label.toLowerCase(Locale.ROOT), compact = lower.replaceAll("\\s+", "");
         if (NAVIGATION.contains(lower) || NAVIGATION.contains(compact)) return true;
+        if (PICTURE_ITEM.matcher(compact).matches()) return true;
+        // A search bar that opens the app's search screen ("장소, 버스, 지하철, 주소 검색", "Search YouTube Music"); 폰월드 1라운드:
+        // it was a turn of its own for the model in every 네이버 지도 길안내.
+        if (SEARCH_BAR.matcher(compact).matches() && !rowAction(label) && !CONSEQUENTIAL_EN.matcher(label.replaceAll("(?i)^search\\b", "")).find()) return true;
         // A label that opens a read screen ("결제 내역", "주문 조회", "Order history", "선물하기 내역") is navigation too (L1).
         if (AutomationGate.readNavigationLabel(label) || AutomationGate.sectionReadLabel(label)) return true;
         if (forbiddenTarget(target)) return false;
         JSONArray parts = target.optJSONArray("parts");
         if (parts == null || parts.length() == 0) parts = new JSONArray().put(label);
+        // YouTube's own 댓글 button opens the comment section to read; pressing it writes nothing (준, 2026-12-11).
+        if (youtubeCommentsOpener(target, parts, app)) return true;
         boolean record = target.optBoolean("list_item") && record(parts);
         if (!record && AutomationGate.moneyText(label)) return false;
         // A tab switches sections; its section name (선물하기, 충전 …) is no action, any other action word in its label is.
@@ -171,12 +216,69 @@ public final class PhoneDecisionRisk {
         }
         return true;
     }
+    /**
+     * The button that opens YouTube's comment section, in YouTube's own app: its first text is 댓글 or Comments with at most a
+     * count and 보기 ("댓글 1.2천개", "View 12 comments"), and the rest is a count or the top comment's preview, never a control
+     * of its own (답글, 좋아요 …) or a price. "댓글 추가…" (the box to write one) and "댓글 등록" are not it.
+     */
+    static boolean youtubeCommentsOpener(JSONObject target, JSONArray parts, String app) {
+        if (target == null || parts == null || parts.length() == 0 || !YouTubeComments.youtubeApp(app) || target.optBoolean("editable")) return false;
+        if (!YouTubeComments.openerLabel(parts.optString(0))) return false;
+        for (int i = 1; i < parts.length(); i++) {
+            String part = parts.optString(i);
+            if (YouTubeComments.openerLabel(part)) continue;
+            if (AutomationGate.moneyText(part) || rowAction(part) || AutomationGate.actionLike(part) && YouTubeComments.writes(part)) return false;
+        }
+        return true;
+    }
     /** Completion needs goal- or answer-relevant text actually visible now, not just an app on screen. */
     public static boolean completionEvidence(JSONObject evidence) {
         if (evidence == null || evidence.optString("goal").isBlank()) return false;
         JSONObject current = evidence.optJSONObject("current");
         JSONArray matches = current == null ? null : current.optJSONArray("visible_matches");
         return current != null && current.optBoolean("observed") && !current.optString("snapshot_id").isBlank() && matches != null && matches.length() > 0;
+    }
+    /** Well-known sites a read may open without being named: portals, search, encyclopedias, video and maps. */
+    private static final Set<String> KNOWN_SITES = Set.of("naver.com", "daum.net", "google.com", "google.co.kr", "youtube.com", "youtu.be", "wikipedia.org", "namu.wiki",
+        "kakao.com", "nate.com", "bing.com", "duckduckgo.com", "wikimedia.org", "wiktionary.org", "britannica.com", "map.naver.com", "maps.google.com", "weather.com", "kma.go.kr");
+    /**
+     * An address a read-only request may open: one of the well-known sites (KNOWN_SITES, any subdomain), or a site the owner's own
+     * words name (its host, its domain or the name in it: "example.com", "github"). Anything else is an address the model was told by what it read.
+     */
+    public static boolean knownAddress(String address, String ownerWords) {
+        java.util.regex.Matcher parsed = java.util.regex.Pattern.compile("(?i)^(?:[a-z][a-z0-9+.-]*://)?(?:[^/?#@]*@)?([^/?#:\\s]+)").matcher(address == null ? "" : address.strip());
+        if (!parsed.find()) return false;
+        String host = parsed.group(1).toLowerCase(Locale.ROOT);
+        if (host.isEmpty() || !host.contains(".")) return false;
+        // A form, a script, a short link, a page anyone can make or a redirect under a well-known host stores or forwards what the
+        // address carries for whoever made it (검토: docs.google.com/forms/…/formResponse?entry.1=<the notifications>).
+        if (!collects(address, host)) for (String site : KNOWN_SITES) if (host.equals(site) || host.endsWith("." + site)) return true;
+        String words = ownerWords == null ? "" : ownerWords.toLowerCase(Locale.ROOT);
+        if (words.isBlank()) return false;
+        JSONObject visit = VoiceWords.initialSiteAction(ownerWords);
+        if (visit != null && !collects(address, host) && BrowserReadNavigation.safeHref(address)
+                && host.equals(java.net.URI.create(visit.optString("url")).getHost())) return true;
+        String bare = host.startsWith("www.") ? host.substring(4) : host;
+        if (words.contains(bare)) return true;
+        String[] parts = bare.split("\\.");
+        if (parts.length >= 2) { String domain = parts[parts.length - 2] + "." + parts[parts.length - 1]; if (parts[parts.length - 2].length() >= 3 && words.contains(parts[parts.length - 2])) return true; if (words.contains(domain)) return true; }
+        return false;
+    }
+    /** Hosts under well-known sites whose pages anyone makes, or that pass an address on (forms, scripts, short links, sites). */
+    private static final Set<String> MADE_BY_ANYONE = Set.of("script.google.com", "script.googleusercontent.com", "forms.gle", "goo.gl", "sites.google.com",
+        "form.naver.com", "naver.me", "me2.do", "kko.to", "open.kakao.com", "forms.office.com", "app.box.com", "bit.ly", "t.co", "tinyurl.com", "googleusercontent.com",
+        "blogspot.com", "firebaseapp.com", "web.app", "appspot.com", "pages.dev", "github.io", "glitch.me", "repl.co");
+    /** Whether address is a page someone else made under a well-known host, a form's answer, or a redirect to another address. */
+    static boolean collects(String address, String host) {
+        for (String made : MADE_BY_ANYONE) if (host.equals(made) || host.endsWith("." + made)) return true;
+        String rest = address == null ? "" : address.replaceFirst("(?i)^(?:[a-z][a-z0-9+.-]*://)?[^/?#]*", "");
+        String path = rest.replaceFirst("[?#].*$", "").toLowerCase(Locale.ROOT);
+        if (host.endsWith("docs.google.com") && path.startsWith("/forms")) return true;
+        if (path.matches("/(?:url|link|out|redirect|redir|r|away|go|outlink)(?:/.*)?") ) return true;
+        // A parameter that is itself an address: the page goes on to it with whatever it carries.
+        String query = rest.contains("?") ? rest.substring(rest.indexOf('?') + 1) : "";
+        try { query = java.net.URLDecoder.decode(query, java.nio.charset.StandardCharsets.UTF_8); } catch (IllegalArgumentException broken) { }
+        return query.matches("(?is).*(?:^|[&=])\\s*(?:https?:)?//[a-z0-9.-]+\\.[a-z]{2,}.*");
     }
     /** Called only on the actual local argument. Unknown destinations stay consequential. */
     public static boolean publicReadUrl(String address) {
@@ -185,6 +287,9 @@ public final class PhoneDecisionRisk {
             String value = address.strip(); if (!value.matches("(?i)^[a-z][a-z0-9+.-]*://.*")) value = "https://" + value;
             java.net.URI uri = new java.net.URI(value);
             String host = uri.getHost(), path = uri.getRawPath();
+            if ("/news/articleList.html".equals(path) && "view_type=sm".equals(uri.getRawQuery())
+                    || "/news/articleView.html".equals(path) && uri.getRawQuery() != null && uri.getRawQuery().matches("idxno=[0-9]{1,12}"))
+                return BrowserReadNavigation.safeHref(value);
             if (!"https".equalsIgnoreCase(uri.getScheme()) || host == null || uri.getRawUserInfo() != null
                 || uri.getRawQuery() != null || uri.getRawFragment() != null || (uri.getPort() != -1 && uri.getPort() != 443)) return false;
             if (path != null && !path.equals(uri.normalize().getRawPath())) return false;

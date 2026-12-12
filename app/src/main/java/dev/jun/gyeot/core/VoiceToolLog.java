@@ -33,7 +33,7 @@ public final class VoiceToolLog {
             }
             case "phone_apps" -> { if (!a.optString("query").isBlank()) line.append(' ').append(clip(a.optString("query"), SHORT)); }
             case "browser_control" -> line.append(' ').append(clip(a.optString("action"), 12));
-            case "torch" -> line.append(a.optBoolean("on") ? " on" : " off");
+            case "torch", "video_fullscreen" -> line.append(a.optBoolean("on", !"torch".equals(tool)) ? " on" : " off");
             case "device_alarm", "device_timer" -> { if (a.optBoolean("confirmed")) line.append(" confirmed"); }
             default -> {
                 for (String key : ENUMS) if (a.has(key) && a.optString(key).matches("[a-z_]{1,20}")) { line.append(' ').append(a.optString(key)); break; }
@@ -69,7 +69,7 @@ public final class VoiceToolLog {
     /** The tools this app built itself: phone_*, browser_*, app_*, the system actions, the phone-log clear and the screen look. */
     static boolean own(String tool) {
         return tool.startsWith("phone_") || tool.startsWith("browser_") || tool.startsWith("app_") || DeviceActions.NAMES.contains(tool)
-            || PhoneLogActions.FUNCTION.equals(tool) || ScreenView.FUNCTION.equals(tool);
+            || PhoneLogActions.FUNCTION.equals(tool) || ScreenView.FUNCTION.equals(tool) || NowPlaying.FUNCTION.equals(tool);
     }
     private static String detail(String tool, JSONObject r) {
         // A screen of this app opened for the call, whichever tool asked (app_open_screen, a misrouted browser_task, a picture).
@@ -77,17 +77,23 @@ public final class VoiceToolLog {
         if (r.optBoolean("tap_to_open")) return "알림으로 열기";
         switch (tool) {
             case "phone_screen" -> {
-                JSONArray elements = r.optJSONArray("elements");
-                if (elements == null) return "";
+                // The reading as sent to the model: elements as an array, or as its lines (PhoneScreenText.compact).
+                if (!r.has("elements")) return "";
                 String app = r.optString("app_label", r.optString("app"));
-                return (app.isBlank() ? "" : clip(app, SHORT) + " · ") + "요소 " + elements.length() + "개";
+                return (app.isBlank() ? "" : clip(app, SHORT) + " · ") + "요소 " + PhoneScreenText.count(r) + "개";
             }
             case "phone_apps" -> { JSONArray apps = r.optJSONArray("apps"); return apps == null ? "" : "앱 " + apps.length() + "개"; }
             case "phone_action" -> {
                 StringBuilder out = new StringBuilder();
-                if (r.optBoolean("reread")) out.append("다시 읽고 실행");
+                // Found again on a fresh read (how: same_node, same, similar), or Enter run as a tap on the search key.
+                JSONObject rebound = r.optJSONObject("rebound");
+                String how = rebound == null ? "" : rebound.optString("how");
+                if (how.matches("[a-z_]{1,16}")) out.append("다시 찾아 실행 · ").append(how);
+                else if (r.optBoolean("reread")) out.append("다시 읽고 실행");
+                if ("press_enter".equals(r.optString("as"))) out.append(out.length() > 0 ? " · " : "").append("엔터 대신 검색 버튼");
+                else if ("search_key".equals(r.optString("pressed"))) out.append(out.length() > 0 ? " · " : "").append("엔터를 안 받아 검색 버튼");
                 JSONObject after = r.optJSONObject("screen_after");
-                if (after != null && after.optBoolean("ok", after.optJSONArray("elements") != null)) {
+                if (after != null && after.optBoolean("ok", after.has("elements"))) {
                     if (out.length() > 0) out.append(" · ");
                     String app = after.optString("app_label", after.optString("app"));
                     out.append("뒤 화면 ").append(app.isBlank() ? "읽음" : clip(app, SHORT));
@@ -99,6 +105,13 @@ public final class VoiceToolLog {
                 if (r.optBoolean("duplicate_request")) return "같은 요청";
                 if (r.optBoolean("accepted")) return "접수";
                 return "";
+            }
+            // What plays, by its app and state ("YouTube · 재생 중"): never its title, which goes only to the model.
+            case "media", NowPlaying.FUNCTION -> {
+                String app = clip(r.optString("app"), SHORT), state = switch (r.optString("state")) {
+                    case NowPlaying.PLAYING -> "재생 중"; case NowPlaying.BUFFERING -> "불러오는 중"; case NowPlaying.PAUSED -> "일시정지"; case NowPlaying.STOPPED -> "멈춤"; case NowPlaying.NONE -> "재생 없음"; default -> ""; };
+                String route = r.optString("route").matches("[a-z_]{1,24}") ? r.optString("route") : "";
+                return String.join(" · ", java.util.stream.Stream.of(app, state, "session".equals(route) ? "" : route).filter(part -> !part.isEmpty()).toList());
             }
             default -> { return DeviceActions.NAMES.contains(tool) && r.optString("route").matches("[a-z_]{1,24}") ? r.optString("route") : ""; }
         }

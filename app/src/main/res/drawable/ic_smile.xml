@@ -1,0 +1,6 @@
+<!-- A face with a smile, for the avatar's 표정 tab. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="24dp" android:height="24dp" android:viewportWidth="24" android:viewportHeight="24">
+    <path android:fillColor="@android:color/transparent" android:strokeColor="#FFFFFFFF" android:strokeWidth="1.8" android:pathData="M12,3.5a8.5,8.5 0,1 0,0.01,0Z"/>
+    <path android:fillColor="@android:color/transparent" android:strokeColor="#FFFFFFFF" android:strokeWidth="1.8" android:strokeLineCap="round" android:pathData="M8.4,14.2C9.3,15.6 10.6,16.3 12,16.3C13.4,16.3 14.7,15.6 15.6,14.2"/>
+    <path android:fillColor="#FFFFFFFF" android:pathData="M9.2,10m-1.15,0a1.15,1.15 0,1 0,2.3,0a1.15,1.15 0,1 0,-2.3,0 M14.8,10m-1.15,0a1.15,1.15 0,1 0,2.3,0a1.15,1.15 0,1 0,-2.3,0"/>
+</vector>

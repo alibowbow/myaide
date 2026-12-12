@@ -1,4 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <item name="swipe_delete" type="id"/>
+    <item name="day_earlier" type="id"/>
+    <item name="day_later" type="id"/>
 </resources>

@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 들퍼레 자판 (JunKeyboard): 한국어와 영어 한 자판, 한/영 키로 바꾼다. 설정은 앱의 설정 → 휴대폰 → 들퍼레 자판. -->
+<input-method xmlns:android="http://schemas.android.com/apk/res/android"
+    android:settingsActivity="dev.jun.gyeot.MainActivity"
+    android:supportsSwitchingToNextInputMethod="true">
+    <subtype android:label="한국어" android:imeSubtypeLocale="ko_KR" android:imeSubtypeMode="keyboard" android:languageTag="ko-KR" />
+    <subtype android:label="English" android:imeSubtypeLocale="en_US" android:imeSubtypeMode="keyboard" android:languageTag="en-US" />
+</input-method>

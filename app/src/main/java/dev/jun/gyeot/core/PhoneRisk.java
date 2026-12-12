@@ -21,14 +21,27 @@ public final class PhoneRisk {
      */
     public record Finding(Level level, String title, String detail, String action) {}
 
-    /** The phone's own settings. encryption: 1 on, 0 off, -1 unknown. patch: "YYYY-MM-DD" or "". */
-    public record Device(boolean lock, String patch, long now, boolean adb, boolean developer, boolean rooted, int encryption, String release) {}
+    /**
+     * The phone's own settings. encryption: 1 on, 0 off, -1 unknown. patch: "YYYY-MM-DD" or "". wirelessAdb: 무선 디버깅, 1 on, 0 off,
+     * -1 unknown (Android may keep it from apps).
+     */
+    public record Device(boolean lock, String patch, long now, boolean adb, boolean developer, boolean rooted, int encryption, String release, int wirelessAdb) {
+        public Device(boolean lock, String patch, long now, boolean adb, boolean developer, boolean rooted, int encryption, String release) {
+            this(lock, patch, now, adb, developer, rooted, encryption, release, -1);
+        }
+    }
     /**
      * One installed app. installer: the package that installed it, "" when unknown (a file, adb). granted: the permissions
-     * it holds, by their short names (READ_SMS). self: this app.
+     * it holds, by their short names (READ_SMS). self: this app. overlay: allowed to draw over other apps. installs: allowed to
+     * install other apps (출처를 알 수 없는 앱 설치). installed, updated: when, in ms (0 unknown).
      */
     public record App(String id, String label, boolean system, String installer, boolean launcher, boolean accessibility, boolean admin,
-                      boolean notifications, Set<String> granted, boolean self, boolean permissionsRead) {
+                      boolean notifications, Set<String> granted, boolean self, boolean permissionsRead, boolean overlay, boolean installs,
+                      long installed, long updated) {
+        public App(String id,String label,boolean system,String installer,boolean launcher,boolean accessibility,
+                   boolean admin,boolean notifications,Set<String> granted,boolean self,boolean permissionsRead) {
+            this(id,label,system,installer,launcher,accessibility,admin,notifications,granted,self,permissionsRead,false,false,0,0);
+        }
         public App(String id,String label,boolean system,String installer,boolean launcher,boolean accessibility,
                    boolean admin,boolean notifications,Set<String> granted,boolean self) {
             this(id,label,system,installer,launcher,accessibility,admin,notifications,granted,self,true);
@@ -64,8 +77,13 @@ public final class PhoneRisk {
         if (d.rooted()) out.add(new Finding(Level.DANGER, "루팅된 흔적이 있어요", "관리자 권한(su) 파일이나 시험용 서명이 보여요. 앱이 서로의 데이터를 볼 수 있는 상태일 수 있어요. 직접 한 것이 아니라면 초기화를 권해요.", ""));
         else out.add(new Finding(Level.OK, "루팅 흔적이 없어요", "", ""));
         if (d.adb()) out.add(new Finding(Level.CAUTION, "USB 디버깅이 켜져 있어요", "컴퓨터에 연결하면 휴대폰을 조작할 수 있어요. 개발할 때만 켜 두세요.", "settings:android.settings.APPLICATION_DEVELOPMENT_SETTINGS"));
-        else if (d.developer()) out.add(new Finding(Level.INFO, "개발자 옵션이 켜져 있어요", "USB·무선 디버깅 허용 상태를 직접 확인하세요.", "settings:android.settings.APPLICATION_DEVELOPMENT_SETTINGS"));
-        else out.add(new Finding(Level.INFO, "개발자 옵션 · 직접 확인", "Android가 디버깅 설정의 실제 상태를 숨길 수 있어요. USB·무선 디버깅을 확인하세요.", "settings:android.settings.APPLICATION_DEVELOPMENT_SETTINGS"));
+        if (d.wirelessAdb() == 1) out.add(new Finding(Level.CAUTION, "무선 디버깅이 켜져 있어요", "같은 Wi-Fi의 기기가 연결하면 휴대폰을 조작할 수 있어요. 개발자 옵션 → 무선 디버깅을 끄세요.", "settings:android.settings.APPLICATION_DEVELOPMENT_SETTINGS"));
+        if (!d.adb() && d.wirelessAdb() != 1) {
+            // The owner keeps developer options on for settings such as the animation scale: only the debugging inside is a door.
+            if (d.developer()) out.add(new Finding(Level.INFO, "개발자 옵션이 켜져 있어요", (d.wirelessAdb() == 0 ? "USB·무선 디버깅은 꺼져 있어요. " : "USB 디버깅은 꺼져 있어요. 무선 디버깅은 직접 확인하세요. ")
+                + "애니메이션 배율처럼 쓰는 설정이 있으면 그대로 두세요.", "settings:android.settings.APPLICATION_DEVELOPMENT_SETTINGS"));
+            else out.add(new Finding(Level.INFO, "개발자 옵션 · 직접 확인", "Android가 디버깅 설정의 실제 상태를 숨길 수 있어요. USB·무선 디버깅을 확인하세요.", "settings:android.settings.APPLICATION_DEVELOPMENT_SETTINGS"));
+        }
         if (d.encryption() == 0) out.add(new Finding(Level.CAUTION, "저장 공간 암호화가 꺼져 있어요", "휴대폰을 잃어버리면 파일을 꺼내 볼 수 있어요.", "settings:android.settings.SECURITY_SETTINGS"));
         else if (d.encryption() == 1) out.add(new Finding(Level.OK, "저장 공간이 암호화돼 있어요", "", ""));
         return out;
@@ -128,6 +146,22 @@ public final class PhoneRisk {
         if (app.admin()) out.add("기기 관리자 권한이 있어요");
         if (app.notifications()) out.add("알림 내용을 읽을 수 있어요");
         for (String permission : MESSAGES) if (app.granted().contains(permission)) { out.add("문자 발신·수신·읽기 또는 통화 기록 권한이 있어요"); break; }
+        return out;
+    }
+
+    /**
+     * The apps allowed to install other apps (출처를 알 수 없는 앱 설치): the door a link in a text uses, a browser or a messenger
+     * downloading the installer and opening it. One finding per app, its action "install:<package>" that app's own switch. Not
+     * this app (it installs its own updates), not the stores, and not a system app with nothing to open (2026-12-09 02:39: Samsung's
+     * IMS 서비스, the phone's calling service, stood here as a door, and 준 asked whether it came from outside: it has no screen to
+     * open a link or a file from; Chrome, Samsung Internet and 내 파일 are system apps too and stay).
+     */
+    public static List<Finding> installSources(List<App> apps) {
+        List<Finding> out = new ArrayList<>();
+        for (App app : apps) {
+            if (!app.installs() || app.self() || STORES.contains(app.id()) || (app.system() && !app.launcher())) continue;
+            out.add(new Finding(Level.CAUTION, "다른 앱 설치 허용 · " + app.label(), "문자·메신저 링크로 받은 악성 앱이 이 경로로 설치돼요. 지금 설치할 앱이 없으면 꺼 두세요.", "install:" + app.id()));
+        }
         return out;
     }
 

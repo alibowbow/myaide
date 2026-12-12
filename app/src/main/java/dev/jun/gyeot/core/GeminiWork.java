@@ -56,7 +56,7 @@ public final class GeminiWork {
             String id = model.optString("name").replaceFirst("^models/", "");
             JSONArray methods = model.optJSONArray("supportedGenerationMethods");
             boolean generates = methods == null || methods.toString().contains("\"generateContent\"");
-            if (!generates || !(ALIAS.matcher(id).matches() || numbered(id) != null)) continue;
+            if (!generates || !(ALIAS.matcher(id).matches() || numbered(id) != null || other(id))) continue;
             String name = model.optString("displayName").strip();
             kept.add(obj("id", id, "name", name.isEmpty() || ALIAS.matcher(id).matches() ? label(id) : name));
         }
@@ -75,6 +75,15 @@ public final class GeminiWork {
         if (result.length() == 0) for (String[] model : DEFAULT_MODELS) result.put(obj("id", model[0], "name", model[1]));
         return result;
     }
+    /**
+     * Any other text model the key lists (준: "항상 모델 고르는 메뉴들을 보면 모델들이 다 누락되고 있어": only the plain
+     * numbered names were kept, so a dated preview, a -001 release or an -exp model never showed): a Gemini id that writes
+     * text, not one of the special kinds (speech, live audio, pictures, video, embeddings …). Gemma is not offered here: it
+     * refuses the system instruction every 작업창 request carries (GeminiLight uses it for light work on its own).
+     */
+    private static final Pattern OTHER = Pattern.compile("^gemini-[a-z0-9.-]+$");
+    private static final Pattern NOT_TEXT = Pattern.compile("live|tts|image|imagen|veo|embedding|audio|transcribe|translate|robotics|computer-use|nano-banana|aqa|vision-only");
+    private static boolean other(String id) { return id != null && OTHER.matcher(id).matches() && !NOT_TEXT.matcher(id).find(); }
     /** A numbered model that can answer, with its version, family and preview mark as groups; else null. */
     private static Matcher numbered(String id) {
         Matcher versioned = VERSIONED.matcher(id == null ? "" : id);
@@ -85,8 +94,11 @@ public final class GeminiWork {
         Matcher alias = ALIAS.matcher(id);
         if (alias.matches()) return 1_000_000 - tier(alias.group(1));
         Matcher versioned = numbered(id);
-        if (versioned == null) return 0;
-        return Double.parseDouble(versioned.group(1)) * 1000 - tier(versioned.group(2)) * 10 - (versioned.group(3) == null ? 0 : 1);
+        if (versioned != null) return Double.parseDouble(versioned.group(1)) * 1000 - tier(versioned.group(2)) * 10 - (versioned.group(3) == null ? 0 : 1);
+        // The other ones beside their version, after its plain releases: "gemini-3.8-flash-preview-09-2026", "gemini-2.0-flash-001".
+        Matcher named = NAMED.matcher(id);
+        if (named.matches()) return Double.parseDouble(named.group(1)) * 1000 - tier(named.group(2)) * 10 - 5;
+        return 0;
     }
     private static int tier(String kind) { return kind.equals("flash") ? 0 : kind.equals("flash-lite") ? 2 : 1; }
     /** "Gemini Flash 최신", "Gemini 3.8 Flash", "Gemini 4 Argon", "Gemini 3.8 Flash-Lite (미리보기)": a model id as people read it. */
@@ -347,6 +359,8 @@ public final class GeminiWork {
         public String stage() { return stage; }
         public String failure() { return failure; }
         public boolean finished() { return !finish.isEmpty(); }
+        /** Stopped at its output limit (MAX_TOKENS): the text is the answer so far, to keep with how to go on. A safety stop is not this. */
+        public boolean cut() { return "MAX_TOKENS".equals(finish); }
         /** The model that answered, e.g. "gemini-3.8-flash" behind "gemini-flash-latest"; "" when not told. */
         public String version() { return version; }
         public String note() { return note; }
