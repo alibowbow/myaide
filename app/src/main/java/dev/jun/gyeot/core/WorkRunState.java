@@ -73,6 +73,34 @@ public final class WorkRunState {
         if (run != null) touch(run, nowMs);
     }
 
+    /** 지속 추론 요청을 시작한다. 이전 라운드의 서버 확인 상태는 이월하지 않는다. */
+    public synchronized void beginPersistentResponse(String id, Object token, long nowMs) {
+        Run run = active(id, token);
+        if (run == null) return;
+        touch(run, nowMs);
+        run.persistentWaiting = true;
+        run.persistentReported = false;
+        run.lastProgressAtMs = run.lastActivityAtMs;
+    }
+
+    /** 응답 내용은 저장하지 않고 실제 진척과 서버의 지속 추론 설정 반환 여부만 기록한다. */
+    public synchronized void persistentSignal(String id, Object token, boolean advanced, boolean reported, long nowMs) {
+        Run run = active(id, token);
+        if (run == null || !run.persistentWaiting || (!advanced && !reported)) return;
+        touch(run, nowMs);
+        run.persistentReported |= reported;
+        if (advanced) run.lastProgressAtMs = Math.max(run.lastProgressAtMs, nowMs);
+    }
+
+    /** 도구 실행·추가 지시·재시도·다음 요청으로 넘어갈 때 현재 응답의 대기 상태를 해제한다. */
+    public synchronized void endPersistentResponse(String id, Object token, long nowMs) {
+        Run run = active(id, token);
+        if (run == null || !run.persistentWaiting) return;
+        touch(run, nowMs);
+        run.persistentWaiting = false;
+        run.persistentReported = false;
+    }
+
     /** Completes a run, freezing its elapsed duration. Duplicate finish callbacks are ignored. */
     public synchronized void finish(String id, String label, long nowMs) { finish(id, null, label, nowMs); }
 
@@ -83,6 +111,8 @@ public final class WorkRunState {
         String clean = cleanLabel(label);
         append(run, clean.isEmpty() ? FINISHED : clean, run.lastActivityAtMs);
         run.finishedAtMs = run.lastActivityAtMs;
+        run.persistentWaiting = false;
+        run.persistentReported = false;
         run.running = false;
     }
 
@@ -93,13 +123,21 @@ public final class WorkRunState {
         long end = run.running ? Math.max(nowMs, run.lastActivityAtMs) : run.finishedAtMs;
         long elapsed = end - run.startedAtMs;
         long inactive = end - run.lastActivityAtMs;
-        boolean stalled = run.running && inactive > stallAfterMs;
+        // 지속 추론에서는 연결 유지 신호가 반복되어도 실제 진척 대기 시간을 초기화하지 않는다.
+        long progressIdle = run.persistentWaiting ? Math.max(0L, end - run.lastProgressAtMs) : inactive;
+        boolean stalled = run.running && progressIdle > stallAfterMs;
         String summary = run.label + " · 경과 " + duration(elapsed);
         if (run.running) {
-            summary += " · 마지막 활동 " + (inactive < 1_000L ? "방금" : duration(inactive) + " 전");
-            if (stalled) summary += " · 응답 지연";
+            if (run.persistentWaiting) {
+                summary += run.persistentReported ? " · 지속 추론 서버 설정 확인" : " · 지속 추론 적용 미확인";
+                summary += " · 진척 대기 " + duration(progressIdle);
+                if (stalled) summary += inactive <= stallAfterMs ? " · 연결 활동 있음, 응답 지연" : " · 연결 응답 지연";
+            } else {
+                summary += " · 마지막 활동 " + (inactive < 1_000L ? "방금" : duration(inactive) + " 전");
+                if (stalled) summary += " · 응답 지연";
+            }
         }
-        return new Snapshot(run, elapsed, inactive, stalled, summary);
+        return new Snapshot(run, elapsed, inactive, progressIdle, stalled, summary);
     }
 
     private Run active(String id, Object token) {
@@ -167,6 +205,8 @@ public final class WorkRunState {
         final Object token;
         final long startedAtMs;
         long lastActivityAtMs, finishedAtMs = -1L;
+        long lastProgressAtMs;
+        boolean persistentWaiting, persistentReported;
         boolean running = true;
         String label = STARTED;
         final ArrayList<Event> events = new ArrayList<>();
@@ -193,16 +233,22 @@ public final class WorkRunState {
     public static final class Snapshot {
         public final String id, label, summary;
         public final boolean running, stalled;
+        public final boolean persistentWaiting, persistentReported;
+        /** 지속 추론 응답 중에는 실제 진척 이후 시간, 나머지는 마지막 활동 이후 시간. */
+        public final long progressIdleMs;
         /** finishedAtMs is -1 while running; all other times are monotonic milliseconds. */
         public final long startedAtMs, lastActivityAtMs, finishedAtMs, elapsedMs, inactiveMs;
         public final List<Event> events;
 
-        private Snapshot(Run run, long elapsedMs, long inactiveMs, boolean stalled, String summary) {
+        private Snapshot(Run run, long elapsedMs, long inactiveMs, long progressIdleMs, boolean stalled, String summary) {
             id = run.id;
             label = run.label;
             this.summary = summary;
             running = run.running;
             this.stalled = stalled;
+            persistentWaiting = run.persistentWaiting;
+            persistentReported = run.persistentReported;
+            this.progressIdleMs = progressIdleMs;
             startedAtMs = run.startedAtMs;
             lastActivityAtMs = run.lastActivityAtMs;
             finishedAtMs = run.finishedAtMs;
