@@ -182,7 +182,10 @@ final class WorkClient {
                 : OpenAiProtocol.workRequest(model, instructions, input, search && !inspectMerge, inspectMerge ? null : codeMode, images && !inspectMerge, functions.length() > 0 ? functions : null, level);
             if (!plans && required != null) request.put("tool_choice", WorkPlans.ANY_TOOL.equals(required) ? "required" : new JSONObject().put("type", "function").put("name", required));
             GptSpeed.apply(request, account.describe().optString("mode"), model, account.models(), speed);
+            boolean persistentRound = OpenAiProtocol.persistent(request);
             budget.beforeRequest(request.toString().length(), onActivity);
+            if (persistentRound) onStage.accept(rounds == 0
+                ? "지속 추론 요청 중" : "지속 추론 이어가는 중 · 도구 작업 " + rounds + "회");
             byte[] body = request.toString().getBytes(StandardCharsets.UTF_8);
             Map<String, String> headers = new LinkedHashMap<>();
             headers.put("Authorization", "Bearer " + bearer.of(account));
@@ -207,7 +210,15 @@ final class WorkClient {
                     String tool = OpenAiProtocol.refusedTool(json.optJSONObject("error"), request);
                     if (!tool.isEmpty()) lower += " " + tool;
                     // The level refused before any work: once more at the model's own default, said in the note.
-                    if (!level.isEmpty() && Reasoning.rejected(response.status, json)) { level = ""; notes.add(Reasoning.DEFAULT); continue; }
+                    if (!level.isEmpty() && Reasoning.rejected(response.status, json)) {
+                        level = "";
+                        if (persistentRound) {
+                            String notice = "지속 추론 요청이 거절되어 이번 작업은 기본 추론으로 전환했어요.";
+                            if (!notes.contains(notice)) notes.add(notice);
+                            onStage.accept("지속 추론 거절 · 기본 추론으로 전환하는 중");
+                        } else notes.add(Reasoning.DEFAULT);
+                        continue;
+                    }
                     // A tool the connection does not support at all is dropped quietly and remembered; any other refusal is noted.
                     boolean unsupported = OpenAiProtocol.unsupported(message);
                     if (!plans && !mutationAttempted && functions.length() > 0 && (response.status == 400 || response.status == 422)
@@ -277,6 +288,11 @@ final class WorkClient {
             JSONArray output = stream.output(); externalWork |= hasHostedAction(output); String roundText = stream.text(); List<Integer> roundCuts = stream.cuts();
             // Cut at its output limit: what it wrote is the answer so far, with how to go on; a call it may have cut short never runs.
             if (stream.cut()) {
+                // 호환 명령은 일부만 도착해도 JSON으로 해석될 수 있다. 완료되지 않은 명령은 실행하지 않는다.
+                if (plans) {
+                    if (!mergeReceipt.isBlank()) return mergeResult(mergeReceipt, written, sources, pictures, notes).counted(used, limits);
+                    throw new IllegalStateException("출력 한도로 작업 명령이 중간에 끊겼어요. 이번 명령은 실행하지 않았고 이전 작업은 반복하지 않았어요.");
+                }
                 if (roundText.isBlank() && written.length() == 0) throw new IllegalStateException("ChatGPT가 출력 한도를 생각에 다 써서 답을 쓰지 못했어요. 생각 깊이를 낮추거나 ‘이어서 써 줘’라고 보내 주세요.");
                 if (!notes.contains(OpenAiProtocol.CUT)) notes.add(OpenAiProtocol.CUT);
                 JSONArray kept = new JSONArray();
@@ -290,10 +306,14 @@ final class WorkClient {
                 plans = true; formatDiagnostic = stream.diagnostic();
                 onStage.accept("연결에 맞는 작업 방식으로 전환하는 중"); continue;
             }
+            if (plans && stream.refused()) output = new JSONArray();
             if (plans && !stream.refused()) {
                 if (roundText.isBlank() && !mergeReceipt.isBlank()) return mergeResult(mergeReceipt, written, sources, pictures, notes).counted(used, limits);
                 try {
-                    WorkPlans.Reply reply = WorkPlans.reply(roundText, functions, required);
+                    // 지속 추론의 불투명 상태와 검증된 로컬 명령만 다음 라운드에 연결한다.
+                    WorkPlans.Reply reply = persistentRound
+                        ? WorkPlans.persistentReply(roundText, functions, required, output)
+                        : WorkPlans.reply(roundText, functions, required);
                     output = reply.output(); roundText = reply.text(); roundCuts = java.util.List.of(); repairCommand = false;
                 } catch (IllegalStateException invalid) {
                     if (!mergeReceipt.isBlank()) return mergeResult(mergeReceipt, written, sources, pictures, notes).counted(used, limits);
@@ -329,7 +349,7 @@ final class WorkClient {
                 continuationRequests++;
                 continuingPlan = true;
                 // 원래 도구 결과는 input에 그대로 유지한다. 형식 호환 모드에서도 가짜 사용자 승인을 넣지 않는다.
-                if (plans || output.length() == 0)
+                if ((plans && !persistentRound) || output.length() == 0)
                     input.put(new JSONObject().put("role", "assistant").put("content", GitHubFunctions.clip(roundText)));
                 else WorkSteering.append(input, output);
                 for (int i = 0; i < stream.sources().length(); i++) sources.put(stream.sources().opt(i));
@@ -426,7 +446,7 @@ final class WorkClient {
                 input.put(new JSONObject().put("type", "function_call_output").put("call_id", id).put("output", GitHubFunctions.clip(result.toString())));
             }
             if (written.length() > 0) onText.accept("\n\n");
-            onStage.accept("생각하는 중");
+            onStage.accept(persistentRound ? "도구 결과 반영 중 · 지속 추론 이어가기" : "생각하는 중");
         }
     }
     /** 실행 예고만 있는 답변을 좁게 식별한다. 짧은 정상 답변이나 설명을 길이만으로 재요청하지 않는다. */
