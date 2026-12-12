@@ -389,7 +389,15 @@ final class WorkClient {
                     mutationAttempted |= WorkTools.startsWork(name);
                     result = github.run(name, call.optString("arguments"));
                     JSONObject inspected = inspectMerge ? github.mergeInspectionResult() : null;
-                    if (GitHubFunctions.MERGE.equals(name) || inspected != null) {
+                    // 승인된 목록의 중간 결과도 다음 라운드의 도구 이력에 남긴다.
+                    // 다음 대상은 모델이 아니라 GitHubRunner.advance가 정한다.
+                    boolean nextMerge = inspectMerge && GitHubFunctions.MERGE.equals(name)
+                        && result.optBoolean("ok") && result.optBoolean("merged")
+                        && result.optInt("next_pr") > 0 && github.mergeNeedsAction();
+                    if (nextMerge) {
+                        progressOnly = 0;
+                        onStage.accept("PR #" + result.optInt("number") + " 병합 확인 · 다음 PR #" + result.optInt("next_pr") + " 검토 중");
+                    } else if (GitHubFunctions.MERGE.equals(name) || inspected != null) {
                         mergeReceipt = GitHubFunctions.mergeReceipt(GitHubFunctions.MERGE.equals(name) ? result : inspected);
                         onText.accept(mergeReceipt);
                         return new Result(mergeReceipt, sources, new JSONArray(), "", String.join(" ", notes), pictures, written.toString().strip()).counted(used, limits);
