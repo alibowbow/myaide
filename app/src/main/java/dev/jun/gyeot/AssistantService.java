@@ -1963,7 +1963,11 @@ public final class AssistantService extends Service {
                 WorkLedger ledger = new WorkLedger(tools, (tool, target, outcome) ->
                     saveWorkCheckpoint(id, run, draft.toString(), tool, target, outcome, control));
                 JSONObject submittedModels = checkpoint == null ? null : checkpoint.optJSONObject(ScopedModels.KEY);
-                String submittedSpeed = WorkBook.CHATGPT.equals(engine) && submittedModels != null ? ScopedModels.frozen(store, submittedModels).speed(model) : "standard";
+                // 전송 시점에 고른 모델과 계정의 속도만 사용한다. 대기 중 설정을 바꿔도 기존 요청에는 적용하지 않는다.
+                String submittedSpeed = WorkBook.gpt(engine) && submittedModels != null
+                    ? ScopedModels.frozen(store, submittedModels).speedFor(engine, model) : "standard";
+                String submittedSpeedEpoch = "fast".equals(submittedSpeed) && submittedModels != null
+                    ? submittedModels.optString(ScopedModels.speedConsentKey(engine)) : "";
                 // 생각 깊이 자동: a free model rates the request (core/EffortJudge, at most 1.5초); the level chosen by hand when it cannot.
                 String leadEffort = effort;
                 if (!recovering && roomModels != null && roomModels.autoEffort()) {
@@ -1972,7 +1976,7 @@ public final class AssistantService extends Service {
                     if (verdict != null) { leadEffort = verdict.level(); notes.add(verdict.note(WorkBook.CHATGPT.equals(engine) || WorkBook.OPENAI.equals(engine) ? dev.jun.gyeot.core.Reasoning.gptLabel(leadEffort) : dev.jun.gyeot.core.Reasoning.label(leadEffort))); }
                     onStage.accept("생각하는 중");
                 }
-                JSONObject lead = obj("freshAgyContext", recovering, "strictModel", !thread.optString("mainOrigin").isBlank(), "id", "lead", "name", WorkBook.author(engine), "engine", engine, "model", model, "effort", leadEffort, "speed", submittedSpeed, "speedConsentEpoch", submittedModels == null ? "" : submittedModels.optString("speedConsentEpoch"));
+                JSONObject lead = obj("freshAgyContext", recovering, "strictModel", !thread.optString("mainOrigin").isBlank(), "id", "lead", "name", WorkBook.author(engine), "engine", engine, "model", model, "effort", leadEffort, "speed", submittedSpeed, "speedConsentEpoch", submittedSpeedEpoch);
                 JSONArray switches = new JSONArray();
                 // The conversation the lead answers: the room's, then (after its team's reports came) its answer and the app's notice.
                 java.util.concurrent.atomic.AtomicReference<JSONArray> talk = new java.util.concurrent.atomic.AtomicReference<>(turns);

@@ -108,6 +108,9 @@ final class ModelPopover {
      */
     private boolean autoDepth;
     ModelPopover autoDepth() { autoDepth = true; return this; }
+    // 같은 팝업을 사용하는 음성조작·키보드·브라우저에는 작업창의 속도 설정을 노출하지 않는다.
+    private boolean workModes;
+    ModelPopover workModes() { workModes = true; return this; }
     /** What the 생각 깊이 row says when 자동 is on. */
     static final String AUTO_DEPTH = "자동";
 
@@ -249,6 +252,25 @@ final class ModelPopover {
             depthRow[0] = row("생각 깊이", depthWord, true, () -> openSide(depthRow[0], this::depth));
             card.addView(depthRow[0]);
         }
+        // Astra의 지속 추론과 처리 속도는 서로 다른 설정이다. 현재 작업창에서 각각 직접 선택한다.
+        if (workModes && WorkBook.gpt(engine) && Reasoning.persistentModel(current)) {
+            if (profile.efforts.contains(Reasoning.PERSISTENT)) {
+                boolean persistent = !selection.autoEffort() && Reasoning.PERSISTENT.equals(selection.effort(engine, current));
+                card.addView(row("Persistent", persistent ? "기본으로 전환" : "지속 추론", false, persistent, () -> {
+                    if (!engine.equals(selection.engine()) || !current.equals(selection.model(engine))) {
+                        dismiss(); store.error("선택한 모델이 바뀌었어요. 모델 메뉴를 다시 열어 주세요."); return;
+                    }
+                    set(engine, current, persistent ? "" : Reasoning.PERSISTENT);
+                }));
+            }
+            LinearLayout speedBox = ui.column();
+            speedBox.setPadding(ui.dp(12), 0, ui.dp(12), ui.dp(4));
+            GptSpeedUi.addWork(context, ui, speedBox, store, selection, engine, current, () -> {
+                dismiss(); changed.run();
+            });
+            card.addView(speedBox);
+            card.addView(divider());
+        }
         View[] aiRow = new View[1];
         aiRow[0] = row("다른 AI", WorkBook.author(engine), true, () -> openSide(aiRow[0], this::engines));
         card.addView(aiRow[0]);
@@ -317,7 +339,7 @@ final class ModelPopover {
         return WorkBook.CLAUDE.equals(engine) && profile.efforts.contains("medium") ? "medium" : "";
     }
     /** Levels from the lightest to the deepest, whatever order a provider lists them in. */
-    private static final List<String> ORDER = List.of("none", "minimal", "low", "medium", "high", "xhigh", "max", "ultra");
+    private static final List<String> ORDER = List.of("none", "minimal", "low", "medium", "high", "xhigh", "max", "ultra", Reasoning.PERSISTENT);
     /**
      * 생각 깊이 in a side card beside the main one (openSide, as claude.ai has it): each level with 추천 on the recommended one and a check on
      * the chosen one, lightest first. Claude's page is claude.ai's: 최대 says what it costs, and Ultracode is a switch under

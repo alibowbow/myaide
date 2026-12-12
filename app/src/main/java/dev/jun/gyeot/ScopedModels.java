@@ -519,21 +519,46 @@ final class ScopedModels {
         try { return ModelIds.current(engine, new TeamRoster(store).selected(engine)); } catch (Exception unavailable) { return ""; }
     }
     String effort(String engine, String model) { if (store.scopedModelsUnavailable) return ""; JSONObject e = snapshot().optJSONObject("efforts"); return new TeamRoster(store).profile(engine, model).normalize(e == null ? "" : e.optString(engine + ":" + model)); }
-    String speed(String model) {
-        JSONObject saved = snapshot(); JSONObject speeds = saved.optJSONObject("speeds");
+    // 구독과 API 키는 같은 모델 이름을 사용해도 다른 연결이다. 속도와 동의를 공유하지 않는다.
+    private static String speedsKey(String engine) {
+        return WorkBook.OPENAI.equals(engine) ? "openaiApiSpeeds" : "speeds";
+    }
+    static String speedConsentKey(String engine) {
+        return WorkBook.OPENAI.equals(engine) ? "openaiApiSpeedConsentEpoch" : "speedConsentEpoch";
+    }
+    // 기존 ChatGPT 설정 및 호출부와의 호환을 유지한다.
+    String speed(String model) { return speedFor(WorkBook.CHATGPT, model); }
+    String speedFor(String engine, String model) {
+        if (!WorkBook.gpt(engine) || model == null || model.isBlank() || store.scopedModelsUnavailable) return "standard";
+        JSONObject saved = snapshot();
+        JSONObject speeds = saved.optJSONObject(speedsKey(engine));
         String value = GptSpeed.normalize(speeds == null ? "standard" : speeds.optString(model, "standard"));
-        // Fast chosen under another GPT connection goes at standard speed, for a turn already sent too: never stopped for it
-        // (준: "제약덩어리 앱"). The client says when an answer went at standard speed though Fast was chosen.
-        if ("fast".equals(value) && !store.openai.speedEpoch().equals(saved.optString("speedConsentEpoch"))) return "standard";
+        if ("fast".equals(value) && !store.gpt(engine).speedEpoch().equals(saved.optString(speedConsentKey(engine)))) return "standard";
         return value;
     }
     void speed(String model, String value) {
+        speedFor(WorkBook.CHATGPT, model, value, store.openai.speedEpoch());
+    }
+    void speedFor(String engine, String model, String value, String consentEpoch) {
+        if (!WorkBook.gpt(engine) || model == null || model.isBlank())
+            throw new IllegalArgumentException("GPT 모델을 먼저 골라 주세요.");
+        OpenAiAccount account = store.gpt(engine);
         String speed = GptSpeed.normalize(value);
-        if (model == null || model.isBlank() || ("fast".equals(speed) && !GptSpeed.supported(store.openai.describe().optString("mode"), model, store.openai.models())))
+        if (consentEpoch == null || consentEpoch.isBlank() || !consentEpoch.equals(account.speedEpoch()))
+            throw new IllegalStateException("GPT 연결이 바뀌었어요. 모델 설정을 다시 열어 주세요.");
+        if ("fast".equals(speed) && (!account.connected() || !GptSpeed.supported(account.describe().optString("mode"), model, account.models())))
             throw new IllegalArgumentException("이 연결과 모델에서 Fast 지원을 확인하지 못했어요.");
-        change(s -> { JSONObject speeds = s.optJSONObject("speeds");
-            if (speeds == null || !store.openai.speedEpoch().equals(s.optString("speedConsentEpoch"))) { speeds = obj(); put(s, "speeds", speeds); }
-            put(s, "speedConsentEpoch", store.openai.speedEpoch()); put(speeds, model, speed); });
+        String key = speedsKey(engine), epochKey = speedConsentKey(engine);
+        change(s -> {
+            if (!consentEpoch.equals(account.speedEpoch()))
+                throw new IllegalStateException("GPT 연결이 바뀌어 속도 설정을 저장하지 않았어요.");
+            JSONObject speeds = s.optJSONObject(key);
+            if (speeds == null || !consentEpoch.equals(s.optString(epochKey))) {
+                speeds = obj(); put(s, key, speeds);
+            }
+            put(s, epochKey, consentEpoch);
+            put(speeds, model, speed);
+        });
     }
     String effectiveEffort(String engine, String model) { return new TeamRoster(store).profile(engine, model).resolve(effort(engine, model)); }
     void chooseEngine(String engine) { if (!TeamPlan.ENGINES.contains(engine)) throw new IllegalArgumentException("AI를 선택해 주세요."); change(s -> put(s, "engine", engine)); }

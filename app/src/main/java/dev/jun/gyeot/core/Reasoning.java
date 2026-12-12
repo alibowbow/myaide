@@ -84,7 +84,7 @@ public final class Reasoning {
             case "xhigh" -> "Extra High";
             case "max" -> "Max";
             case "ultra" -> "Ultra";
-            case PERSISTENT -> "24시간";
+            case PERSISTENT -> "Persistent";
             default -> "기본";
         };
     }
@@ -105,7 +105,7 @@ public final class Reasoning {
             case "xhigh" -> "Extra high · 매우 높음";
             case "max" -> "Max · 최대";
             case "ultra" -> "Ultra · 최고";
-            case PERSISTENT -> "Persistent · 24시간 지속";
+            case PERSISTENT -> "Persistent · 지속 추론";
             default -> "모델 기본값";
         };
     }

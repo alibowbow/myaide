@@ -3424,7 +3424,7 @@ public final class MainActivity extends Activity {
         String model = selection.model(engine);
         if (model.isBlank()) return new String[]{"모델 고르기", ""};
         Reasoning.Profile profile = engineProfile(engine, model); String effort = selection.effort(engine, model);
-        String name = modelLabel(engine, model) + (WorkBook.CHATGPT.equals(engine) && "fast".equals(selection.speed(model)) ? " Fast" : "");
+        String name = modelLabel(engine, model) + (WorkBook.gpt(engine) && "fast".equals(selection.speedFor(engine, model)) ? " Fast" : "");
         if (profile.efforts.isEmpty()) return new String[]{name, ""};
         // 생각 깊이 자동 (core/EffortJudge): a free model picks the level per request.
         if (selection.autoEffort()) return new String[]{name, ModelPopover.AUTO_DEPTH};
@@ -3441,7 +3441,7 @@ public final class MainActivity extends Activity {
             @Override public String effortLabel(String engine, String effort) { return effortWord(engine, effort); }
             @Override public String effortHint(String effort, String fallback) { return MainActivity.effortHint(effort, fallback); }
             @Override public String team() { return teamUi().word(); }
-        }, engine -> chooseEngine(selection, engine), this::pickWorkModel, () -> teamUi().show(anchor), () -> { lastEngines = ""; updateComposer(); store.changed(); }).autoDepth().show(anchor);
+        }, engine -> chooseEngine(selection, engine), this::pickWorkModel, () -> teamUi().show(anchor), () -> { lastEngines = ""; updateComposer(); store.changed(); }).autoDepth().workModes().show(anchor);
     }
     private void pickWorkProvider() {
         ScopedModels selection = workModels();
@@ -3488,7 +3488,7 @@ public final class MainActivity extends Activity {
         if (model.isBlank()) return "모델 고르기";
         Reasoning.Profile profile = engineProfile(engine, model);
         String effort = selection.effort(engine, model);
-        return modelLabel(engine, model) + (WorkBook.CHATGPT.equals(engine) && "fast".equals(selection.speed(model)) ? " · Fast 요청" : "") + (profile.efforts.isEmpty() ? "" : " · " + (effort.isEmpty() ? "기본" + (profile.defaultEffort.isEmpty() ? "" : "(" + (WorkBook.gpt(engine) ? Reasoning.gptShortLabel(profile.defaultEffort) : effortName(profile.defaultEffort)) + ")") : (WorkBook.gpt(engine) ? Reasoning.gptShortLabel(effort) : effortName(effort))));
+        return modelLabel(engine, model) + (WorkBook.gpt(engine) && "fast".equals(selection.speedFor(engine, model)) ? " · Fast 요청" : "") + (profile.efforts.isEmpty() ? "" : " · " + (effort.isEmpty() ? "기본" + (profile.defaultEffort.isEmpty() ? "" : "(" + (WorkBook.gpt(engine) ? Reasoning.gptShortLabel(profile.defaultEffort) : effortName(profile.defaultEffort)) + ")") : (WorkBook.gpt(engine) ? Reasoning.gptShortLabel(effort) : effortName(effort))));
     }
     /**
      * A model's name from the engine's catalog, without the "Claude " or "Gemini " the capsule already says. A Gemini model
@@ -3504,7 +3504,8 @@ public final class MainActivity extends Activity {
     static String effortName(String effort) {
         return switch (effort) {
             case "none" -> "추론 끔"; case "minimal" -> "최소"; case "low" -> "낮음"; case "medium" -> "보통"; case "high" -> "높음";
-            case "xhigh" -> "매우 높음"; case "max" -> "최대"; case "ultra" -> "최고"; default -> "기본";
+            case "xhigh" -> "매우 높음"; case "max" -> "최대"; case "ultra" -> "최고";
+            case Reasoning.PERSISTENT -> "Persistent"; default -> "기본";
         };
     }
     /** What a thinking level means for the answer; "" is the model's own choice, usually fallback. */
@@ -3517,6 +3518,7 @@ public final class MainActivity extends Activity {
             case "high" -> "깊게 생각해요. 어려운 문제에 좋지만 조금 느려요.";
             case "xhigh" -> "아주 깊게 생각해요. 느리고 사용량이 늘어요.";
             case "max", "ultra" -> "할 수 있는 만큼 오래 생각해요. 가장 느리고 사용량이 많아요.";
+            case Reasoning.PERSISTENT -> "복잡한 작업을 위해 지속 추론을 요청해요. 작업 시간과 사용량이 늘어날 수 있어요.";
             default -> fallback.isEmpty() ? "모델이 알아서 깊이를 정해요." : "기본으로 두면 ‘" + effortName(fallback) + "’ 깊이로 생각해요.";
         };
     }
@@ -3589,20 +3591,48 @@ public final class MainActivity extends Activity {
             TextView currentName = ui.text(modelLabel(engine, current), 16, 650, TEXT); currentName.setPadding(0, ui.dp(4), 0, 0); currentWords.addView(currentName);
             selected.addView(currentWords, new LinearLayout.LayoutParams(0, -2, 1)); selected.addView(ui.text("✓", 19, 700, ACCENT)); sheet.body.addView(selected);
             Reasoning.Profile profile = engineProfile(engine, current);
+            boolean astraWork = !recording && WorkBook.gpt(engine) && Reasoning.persistentModel(current);
             if (!current.isBlank() && !profile.efforts.isEmpty()) {
-                TextView heading = ui.text("생각 깊이", 12, 600, MUTED); heading.setPadding(ui.dp(2), ui.dp(14), 0, ui.dp(8)); sheet.body.addView(heading);
-                String[] values = profile.values(), names = new String[values.length]; String saved = selection.effort(engine, current); int chosen = 0;
-                for (int i = 0; i < values.length; i++) { names[i] = i == 0 ? (WorkBook.GEMINI.equals(engine) ? "기본 · " + (WorkBook.gpt(engine) ? Reasoning.gptShortLabel(profile.defaultEffort) : effortName(profile.defaultEffort)) : "기본") : (WorkBook.gpt(engine) ? Reasoning.gptShortLabel(values[i]) : effortName(values[i])); if (values[i].equals(saved)) chosen = i; }
+                TextView heading = ui.text(astraWork ? "추론 모드 · 생각 깊이" : "생각 깊이", 12, 600, MUTED);
+                heading.setPadding(ui.dp(2), ui.dp(14), 0, ui.dp(8)); sheet.body.addView(heading);
+                String[] values = profile.values(), names = new String[values.length + (astraWork ? 1 : 0)];
+                String saved = selection.effort(engine, current); int chosen = 0;
+                for (int i = 0; i < values.length; i++) {
+                    names[i] = i == 0 ? (WorkBook.GEMINI.equals(engine) ? "기본 · " + (WorkBook.gpt(engine) ? Reasoning.gptShortLabel(profile.defaultEffort) : effortName(profile.defaultEffort)) : "기본") : (WorkBook.gpt(engine) ? Reasoning.gptShortLabel(values[i]) : effortName(values[i]));
+                    if (values[i].equals(saved)) chosen = i;
+                }
+                if (astraWork) {
+                    names[values.length] = ModelPopover.AUTO_DEPTH;
+                    if (selection.autoEffort()) chosen = values.length;
+                }
                 sheet.body.addView(ui.pills(names, chosen, index -> {
-                    if (values[index].equals(selection.effort(engine, current))) return;
-                    try { selection.effort(engine, current, values[index]); } catch (Exception e) { store.error(e.getMessage()); }
+                    try {
+                        if (astraWork && index == values.length) {
+                            if (selection.autoEffort()) return;
+                            selection.autoEffort(true);
+                        } else {
+                            boolean wasAuto = astraWork && selection.autoEffort();
+                            if (!wasAuto && values[index].equals(selection.effort(engine, current))) return;
+                            selection.effort(engine, current, values[index]);
+                            if (wasAuto) selection.autoEffort(false);
+                        }
+                    } catch (Exception e) { store.error(e.getMessage()); }
                     fill[0].run();
                 }));
+                if (astraWork && profile.efforts.contains(Reasoning.PERSISTENT)) {
+                    TextView hint = ui.text("Persistent는 지속 추론 모드예요. Fast는 별도로 선택하는 처리 속도예요.", 12, 450, MUTED);
+                    hint.setPadding(ui.dp(2), ui.dp(8), ui.dp(2), ui.dp(4));
+                    sheet.body.addView(hint);
+                }
             }
-            if (WorkBook.CHATGPT.equals(engine) && !current.isBlank()) GptSpeedUi.add(this, ui, sheet.body, store.openai, current, selection.speed(current), value -> {
-                try { selection.speed(current, value); } catch (Exception e) { store.error(e.getMessage()); }
-                fill[0].run();
-            });
+            if (astraWork) {
+                GptSpeedUi.addWork(this, ui, sheet.body, store, selection, engine, current, fill[0]);
+            } else if (WorkBook.CHATGPT.equals(engine) && !current.isBlank()) {
+                GptSpeedUi.add(this, ui, sheet.body, store.openai, current, selection.speed(current), value -> {
+                    try { selection.speed(current, value); } catch (Exception e) { store.error(e.getMessage()); }
+                    fill[0].run();
+                });
+            }
             String query = search.getText().toString().strip().toLowerCase(Locale.ROOT);
             TextView listTitle = ui.text(query.isEmpty() ? "모든 모델" : "검색 결과", 12, 600, MUTED); listTitle.setPadding(ui.dp(2), ui.dp(18), 0, ui.dp(8)); sheet.body.addView(listTitle);
             LinearLayout list = ui.group(); int found = 0;
