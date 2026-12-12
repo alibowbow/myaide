@@ -184,7 +184,23 @@ final class Engine3dWorkTools extends WorkTools {
         } catch (IllegalArgumentException bad) {
             return GitHubFunctions.failure(bad.getMessage() == null ? "3D 촬영 설정을 확인해 주세요." : bad.getMessage());
         } catch (Exception invalid) { return GitHubFunctions.failure("3D 촬영 인수를 읽지 못했어요."); }
-        try { return render(shot); }
+        try {
+            if (shot.colabNotebook) {
+                check();
+                if (!ManagedSharedStorage.isTree(SharedOutputFolder.selectedTree(app)))
+                    throw new IOException("Colab 노트북은 들퍼레 내장 공유 폴더를 선택한 뒤 준비해 주세요.");
+                stage.accept("Colab 보조 작업 · 고정된 3D 작품 소스 확인 중");
+                Map<String, byte[]> modules = sources(shot);
+                check();
+                stage.accept("Colab 보조 작업 · 휴대폰에 노트북 저장 및 검증 중");
+                JSONObject prepared = Engine3dColab.prepare(app, shot, modules, this::check);
+                check();
+                stage.accept("Colab 노트북 준비 완료 · 업로드 및 런타임 연결 전");
+                return prepared;
+            }
+            // 휴대폰 촬영 실패 시에도 외부 전송이나 유료 런타임 실행을 자동으로 시작하지 않는다.
+            return render(shot);
+        }
         catch (CancellationException stopped) { throw stopped; }
         catch (InterruptedException stopped) {
             Thread.currentThread().interrupt();
@@ -192,15 +208,20 @@ final class Engine3dWorkTools extends WorkTools {
         } catch (Exception failed) {
             check();
             String reason = failed instanceof IOException || failed instanceof IllegalStateException
-                    ? failed.getMessage() : "휴대폰 그래픽 장치와 영상 인코더의 호환성을 확인해 주세요.";
-            if (reason == null || reason.isBlank()) reason = "장면 준비 또는 영상 저장에 실패했어요.";
+                    ? failed.getMessage() : (shot.colabNotebook
+                            ? "작품 소스와 들퍼레 폴더의 저장 권한을 확인해 주세요."
+                            : "휴대폰 그래픽 장치와 영상 인코더의 호환성을 확인해 주세요.");
+            if (reason == null || reason.isBlank()) reason = "장면 준비 또는 파일 저장에 실패했어요.";
             if (reason.length() > 400) reason = reason.substring(0, 400);
-            return GitHubFunctions.failure("3D 촬영을 완료하지 못했어요. " + reason);
+            return GitHubFunctions.failure((shot.colabNotebook
+                    ? "Colab 노트북을 준비하지 못했어요. " : "휴대폰 3D 촬영을 완료하지 못했어요. ") + reason);
         }
     }
 
     private JSONObject render(Engine3dShot.Shot shot) throws Exception {
         check();
+        if (shot.colabNotebook || shot.seconds > Engine3dShot.MAX_SECONDS)
+            throw new IllegalArgumentException("휴대폰 촬영은 한 번에 15초 이내의 구간만 지원해요.");
         // 긴 촬영 뒤 저장 위치가 없다는 것을 알게 되지 않도록 먼저 확인한다.
         Uri tree = SharedOutputFolder.selectedTree(app);
         Map<String, byte[]> modules = sources(shot);
