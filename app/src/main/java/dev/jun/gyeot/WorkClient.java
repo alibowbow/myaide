@@ -11,6 +11,7 @@ import dev.jun.gyeot.core.GptSpeed;
 import dev.jun.gyeot.core.Usage;
 import dev.jun.gyeot.core.WorkBook;
 import dev.jun.gyeot.core.WorkSteering;
+import dev.jun.gyeot.core.WorkInterrupt;
 import dev.jun.gyeot.core.WorkPlans;
 import java.io.BufferedReader;
 import java.io.ByteArrayOutputStream;
@@ -256,8 +257,14 @@ final class WorkClient {
                     }
                     throw new IllegalStateException(OpenAiProtocol.explain(response.status, message));
                 }
-                // Commands and the first-read capability probe are not displayed as ordinary assistant prose.
-                stream = read(response, plans || inspectMerge || !mergeReceipt.isBlank() ? text -> {} : onText, staged, heard);
+                // 서버가 이미 실행했을 수 있는 도구가 있는 요청에는 중간 지시용 중단을 제공하지 않는다.
+                onActivity.run();
+                Runnable abort = cancel == null ? null : cancel.get();
+                if (abort == dev.jun.gyeot.core.RequestAbort.STOPPED || Thread.currentThread().isInterrupted())
+                    throw new java.util.concurrent.CancellationException("작업을 멈췄어요.");
+                WorkInterrupt interrupt = canSteerResponse(request) ? steering.interrupt() : null;
+                stream = readSteerable(response, plans || inspectMerge || !mergeReceipt.isBlank() ? text -> {} : onText,
+                    staged, heard, interrupt, abort);
             } catch (java.util.concurrent.CancellationException stopped) { throw stopped; }
             catch (Exception failed) {
                 if (!mergeReceipt.isBlank()) {
@@ -268,7 +275,7 @@ final class WorkClient {
                 // The round broke off before it ended (준's "read interrupted by close() on another thread"): its calls never ran.
                 onActivity.run(); // a stop ends the turn here, never a resend
                 String why = dev.jun.gyeot.core.StreamDrop.why(failed, sentAt, heardAt[0], System.nanoTime(), dev.jun.gyeot.core.DirectHttps.preferred(java.net.URI.create(OpenAiProtocol.RESPONSES).getHost()));
-                boolean stoppedNow = cancel.get() == dev.jun.gyeot.core.RequestAbort.STOPPED || Thread.currentThread().isInterrupted();
+                boolean stoppedNow = (cancel != null && cancel.get() == dev.jun.gyeot.core.RequestAbort.STOPPED) || Thread.currentThread().isInterrupted();
                 if (!dev.jun.gyeot.core.StreamDrop.again(failed, drops, hosted[0], stoppedNow))
                     throw new IllegalStateException(dev.jun.gyeot.core.StreamDrop.failed("ChatGPT", why, drops, hosted[0]), failed);
                 drops++;
@@ -278,7 +285,20 @@ final class WorkClient {
                 try { Thread.sleep(dev.jun.gyeot.core.StreamDrop.pauseMs(drops)); }
                 catch (InterruptedException stopped) { Thread.currentThread().interrupt(); throw new java.util.concurrent.CancellationException("작업을 멈췄어요."); }
                 continue;
-            } finally { cancel.set(null); }
+            } finally {
+                if (cancel != null) cancel.updateAndGet(action -> action == dev.jun.gyeot.core.RequestAbort.STOPPED ? action : null);
+            }
+            if (stream == null) {
+                // 이번 응답의 미완성 본문·명령만 폐기한다. 확정한 도구 결과와 중복 방지 기록은 그대로 둔다.
+                onActivity.run();
+                if (generation != account.workFormatGeneration() || Thread.currentThread().isInterrupted()
+                        || (cancel != null && cancel.get() == dev.jun.gyeot.core.RequestAbort.STOPPED) || !steering.pending())
+                    throw new java.util.concurrent.CancellationException("작업을 멈췄어요.");
+                if (shown.length() > shownBefore) shown.setLength(shownBefore);
+                steering.interrupted(shown.toString());
+                onStage.accept("현재 응답을 멈추고 추가 지시를 반영하는 중");
+                continue;
+            }
             drops = 0;
             used = Usage.sum(used, stream.usage());
             String speedNotice = GptSpeed.receivedTier(speed, new JSONObject().put("service_tier", stream.serviceTier()));
@@ -494,6 +514,38 @@ final class WorkClient {
             else throw new IllegalStateException("ChatGPT가 현재 연결에 없는 도구를 요청했어요. 연결 설정을 확인한 뒤 다시 보내 주세요.");
         }
         return calls;
+    }
+    /** 로컬 함수는 응답이 끝난 뒤에만 실행한다. 서버 시계 외의 원격 도구 또는 알 수 없는 형식은 제외한다. */
+    static boolean canSteerResponse(JSONObject request) {
+        if (request == null || request.optBoolean("background")) return false;
+        if (!request.has("tools")) return true;
+        JSONArray tools = request.optJSONArray("tools");
+        if (tools == null) return false;
+        for (int i = 0; i < tools.length(); i++) {
+            JSONObject tool = tools.optJSONObject(i);
+            if (tool == null) return false;
+            String type = tool.optString("type");
+            if (!"function".equals(type) && !"clock".equals(type)) return false;
+        }
+        return true;
+    }
+    /** null은 사용자가 현재 요청에 명시적으로 중간 지시를 보낸 경우뿐이다. 다음 연결의 취소 핸들을 다시 읽지 않는다. */
+    private static OpenAiProtocol.Stream readSteerable(OpenAiAccount.Http.Exchange response, Consumer<String> onText,
+            Consumer<String> onStage, Runnable onActivity, WorkInterrupt interrupt, Runnable abort) throws Exception {
+        if (interrupt == null || abort == null) return read(response, onText, onStage, onActivity);
+        WorkInterrupt.Ticket ticket = interrupt.open(abort);
+        OpenAiProtocol.Stream result;
+        try {
+            result = read(response, onText, onStage, onActivity);
+        } catch (Exception failure) {
+            if (failure instanceof java.util.concurrent.CancellationException || ticket == null || !ticket.requested()
+                    || !(failure instanceof java.io.IOException || dev.jun.gyeot.core.StreamDrop.dropped(failure))) throw failure;
+            return null;
+        } finally {
+            interrupt.end(ticket);
+        }
+        // 마지막 이벤트와 지시가 경합해도 중단된 응답에서 도구를 실행하지 않는다.
+        return ticket != null && ticket.requested() ? null : result;
     }
     private static OpenAiProtocol.Stream read(OpenAiAccount.Http.Exchange response, Consumer<String> onText, Consumer<String> onStage, Runnable onActivity) throws Exception {
         return read(response, onText, onStage, onActivity, "ChatGPT");
