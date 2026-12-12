@@ -1699,13 +1699,14 @@ public final class AssistantService extends Service {
         if (picture) generations.execute(task);
         else if (!works.execute(control, task)) throw new java.util.concurrent.RejectedExecutionException("작업창 대기열이 가득 찼어요.");
     }
-    // 일반 작업창에서 사용자가 직접 보낸 실행에만 주는 메모리 한정 허용이다.
-    // 모델 입력, 외부 자료, 세션 협업 알림, 이전 대화의 PR 링크로는 만들 수 없다.
+    // 모든 작업창에서 사용자가 직접 시작한 실행에 동일한 저장소·브랜치 허용 정책을 적용한다.
+    // 과거에 메인 대화에서 만들어진 방도 새 직접 요청은 일반 작업창과 동일하게 처리한다.
+    // 모델 입력, 외부 자료, 세션 협업 알림, 이전 대화의 PR 링크로는 권한을 만들 수 없다.
     private record WorkMergePermission(String epoch, String repo, String base, String run, String authority) {}
 
     private WorkMergePermission captureWorkMergePermission(JSONObject room) {
         try {
-            if (room == null || !room.optString("mainOrigin").isBlank() || !store.githubWrite()
+            if (room == null || !store.githubWrite()
                     || !store.settings.getBoolean("githubCoding", true)) return null;
             String epoch = store.settings.getString("githubAutoMergeGrant", "");
             if (epoch == null || epoch.isBlank()) return null;
@@ -1714,7 +1715,12 @@ public final class AssistantService extends Service {
             JSONObject checkpoint = dev.jun.gyeot.core.WorkCheckpoint.get(room);
             if (repo.isBlank() || base == null || base.isBlank() || checkpoint == null || checkpoint.optBoolean("readOnly")) return null;
             String run = checkpoint.optString("run"), words = WorkBook.authority(room);
-            if (run.isBlank() || !GitHubRunner.workChangeAllowsAutoMerge(words)) return null;
+            // 방에 남은 과거 위임 표시는 현재 직접 요청의 권한을 제한하지 않는다.
+            // 반대로 현재 위임·예약·음성 실행에는 일반 작업창의 허용을 물려주지 않는다.
+            if (run.isBlank() || run.equals(room.optString("mainOriginRun"))
+                    || run.equals(room.optString("scheduleRun")) || VoiceWork.ownsRun(room, run)
+                    || !WorkBook.RUNNING.equals(room.optString("state"))
+                    || !GitHubRunner.workChangeAllowsAutoMerge(words)) return null;
             return new WorkMergePermission(epoch, repo, base, run, words);
         } catch (RuntimeException unavailable) { return null; }
     }
@@ -2020,10 +2026,12 @@ public final class AssistantService extends Service {
                         if (destroying || workRuns.get(id) != control || !store.workCode())
                             throw new java.util.concurrent.CancellationException("3D 촬영을 멈췄어요.");
                     }, onStage, madeMedia::add);
-                // 같은 저장소의 일반 작업창만 협업한다. 자동 복구·예약·위임에는 새 협업 권한을 주지 않는다.
-                // 모델 교체와 팀 후속 응답에서도 실행별로 같은 예약·협업 채널을 유지한다.
+                // 사용자가 직접 실행한 모든 작업창에 같은 협업·병합 경로를 연결한다.
+                // 방의 생성 경로와 현재 실행의 위임 여부를 구분한다.
+                // 자동 복구·예약·위임에는 새 권한을 발급하지 않고 세션별 허용을 분리한다.
                 if (!recovering && !scheduled && !mainDelegated && !voiceDelegated
-                        && thread.optString("mainOrigin").isBlank() && !run.isBlank()) {
+                        && !run.isBlank() && (thread.optString("mainOrigin").isBlank()
+                            || submittedMerge != null && submittedMerge.run().equals(run))) {
                     coordination = WorkRepoSessions.join(repos, github,
                         () -> control.stopped || destroying || workRuns.get(id) != control);
                     if (coordination != null && submittedMerge != null && submittedMerge.run().equals(run)
