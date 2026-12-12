@@ -152,6 +152,31 @@ final class GitHubRunner extends WorkTools {
     /** The repository is the one on the conversation's own picker (a 작업창 room): what the user asks about is looked for there first. */
     private boolean chosen;
     GitHubRunner chosen() { chosen = true; return this; }
+
+    /** 설정의 사전 허용을 좁히는 조건이다. 이 함수의 결과만으로 권한을 발급하지 않는다.
+     * WorkBook.authority가 표시한 현재 실행의 사용자 지시만 받는다. 명시적인 병합 요청은
+     * 기존 MergeTask 경로에서 따로 처리하고, 애매한 표현은 자동 병합에서 제외한다. */
+    static boolean workChangeAllowsAutoMerge(String authority) {
+        if (authority == null || authority.isBlank() || authority.length() > 4000) return false;
+        String prefix = dev.jun.gyeot.core.AutomationGate.AUTHORITY_LINE;
+        StringBuilder original = new StringBuilder();
+        for (String line : authority.split("\n")) {
+            if (line.isBlank()) continue;
+            if (!line.startsWith(prefix)) return false;
+            original.append(line.substring(prefix.length()).strip()).append(' ');
+        }
+        String text = java.text.Normalizer.normalize(original.toString(), java.text.Normalizer.Form.NFKC)
+            .strip().toLowerCase(java.util.Locale.ROOT);
+        if (text.isBlank() || text.matches("(?s).*[?`\"“”‘’<>].*") || text.contains("://")) return false;
+        String compact = text.replaceAll("[\\s\\p{Z}]+", "");
+        if (compact.matches("(?s).*(?:병합|머지|풀리퀘스트|풀리퀘|보류|금지|취소|철회|중단|중지|멈춰|기다려|나중에|아직|하지마|하지말|하지않|하지는|말고|말아|하지말아|안해|안돼|하면안|건드리지|하지않기|제외하고|먼저물어|물어봐|허락|승인|확인받|확인후|확인하고나서|검토후|검토만|리뷰만|분석만|읽기만|설명만|계획만|제안만|코드만|까지만|될까|가능해|어떻게|방법을|예시로|라면|경우에만).*")) return false;
+        if (text.matches("(?s).*(?:\\bpr(?![a-z0-9_])|pull\\s*request|\\bmerge|\\b(?:no|not|never|don.t|dont|without|only|unless|until|if|when|after|wait|hold|stop|cancel|skip|review|explain|plan|example|suggest|could|would|can|should)\\b).*")) return false;
+        // 단순 계속 요청, 상태 확인, 자료 문구에 들어 있던 동사는 변경 지시가 아니다.
+        String end = compact.replaceFirst("[.!~。]+$", "");
+        if (end.matches("(?s).*(?:수정|변경|개선|구현|추가|적용|업데이트|업뎃|리팩터링|수리|복구|최적화|정리|교체|제거)(?:해줘|해주세요|해주라|해주세용|해줄래|하자|해|부탁해|부탁드립니다)$")) return true;
+        if (end.matches("(?s).*(?:고쳐|바꿔|넣어|만들어|없애|붙여|연결해|바로잡아|구현해|수정해|추가해|개선해)(?:줘|주세요|주라|주세용)$")) return true;
+        return text.matches("(?:please\\s+)?(?:fix|implement|add|update|refactor|improve|change|replace|remove|restore)\\s+[^\\r\\n]{2,1000}");
+    }
     String instructions() {
         String scope = mergeInspectionOutcome != null && !mergeTask.exact()
             ? " Report this lookup result to the user: " + mergeInspectionOutcome.optString("error") : mergeTask.guidance();
