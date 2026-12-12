@@ -107,9 +107,12 @@ final class TeamModels {
             WorkTools tools, String container, String cacheKey, WorkClient.Painter painter, Consumer<String> text, Consumer<String> stage,
             Runnable activity, GenerationPool.Control control, WorkSteering steering) throws Exception {
         String engine = profile.optString("engine"), model = profile.optString("model"), effort = profile.optString("effort");
-        // Fast chosen under another GPT connection than this one: the turn goes at standard speed and says so, never stopped.
+        // 구독과 API 키는 서로 다른 연결이다. 요청을 보낸 계정에서 동의한 속도만 사용한다.
         String speed = profile.optString("speed", "standard"), slower = "";
-        if (!GptSpeed.consented(profile, store.openai.speedEpoch())) { speed = "standard"; slower = GptSpeed.STANDARD; }
+        if (WorkBook.gpt(engine) && !GptSpeed.consented(profile, store.gpt(engine).speedEpoch())) {
+            speed = "standard";
+            slower = GptSpeed.STANDARD;
+        }
         Runnable guard = () -> { control.check(); check(engine); activity.run(); };
         guard.run();
         // The connection this turn goes out on, and the time to its first piece of answer (the answer's foot shows it).
@@ -125,8 +128,8 @@ final class TeamModels {
                 case WorkBook.NIM -> NimClient.work(store.nim, nimGeneration, model, day, turns, context, tools, pieces, stage, guard, control.request, steering);
                 case WorkBook.ANTIGRAVITY -> antigravity(model, effort, profile.optBoolean("freshAgyContext"), cacheKey, day, turns, context, tools, pieces, stage, guard, control.request, steering);
                 case WorkBook.GROQ -> groq(model, effort, day, turns, context, pieces, stage, guard, control.request);
-                // OpenAI API: the same Responses API on the key, which takes code_interpreter (ChatGPT's plan refuses it), at standard speed.
-                case WorkBook.OPENAI -> WorkClient.run(store.openaiApi, model, day, turns, context, search, code, draw, tools, container, effort, painter, pieces, stage, guard, control.request, steering, "standard");
+                // API 키에서도 사용자가 해당 연결에 명시적으로 선택한 속도를 전달한다. 지원 여부는 WorkClient에서 다시 확인한다.
+                case WorkBook.OPENAI -> WorkClient.run(store.openaiApi, model, day, turns, context, search, code, draw, tools, container, effort, painter, pieces, stage, guard, control.request, steering, speed).noted(slower);
                 default -> WorkClient.run(store.openai, model, day, turns, context, search, code, draw, tools, container, effort, painter, pieces, stage, guard, control.request, steering, speed).noted(slower);
             };
         } catch (dev.jun.gyeot.core.ModelLimit refused) {
