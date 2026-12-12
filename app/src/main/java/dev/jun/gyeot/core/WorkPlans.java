@@ -23,10 +23,17 @@ public final class WorkPlans {
                 : "This first step must use " + required + " to read current repository data, not merge. ")
             + "Available command declarations: " + functions;
         JSONObject request = OpenAiProtocol.request(model, instructions + format, "", false, effort);
+        // store=false 연결에서도 지속 추론의 다음 도구 라운드에 필요한 불투명 상태를 받는다.
+        boolean persistent = OpenAiProtocol.persistent(request);
+        if (persistent) request.put("include", arr("reasoning.encrypted_content"));
         JSONArray messages = arr();
         for (int i = 0; i < input.length(); i++) {
             JSONObject item = input.optJSONObject(i); if (item == null) continue;
             String type = item.optString("type");
+            if ("reasoning".equals(type)) {
+                if (persistent) appendEncrypted(messages, item);
+                continue;
+            }
             if ("function_call".equals(type)) messages.put(obj("role", "assistant", "content",
                 obj("tool", item.optString("name"), "args", new JSONObject(item.optString("arguments", "{}")), "message", "").toString()));
             else if ("function_call_output".equals(type)) messages.put(obj("role", "user", "content",
@@ -40,11 +47,33 @@ public final class WorkPlans {
                     if (text.length() > 0) messages.put(obj("role", "assistant", "content", text.toString()));
                 } else messages.put(item);
             }
-            // Native reasoning/hosted-tool items are omitted; original user files and actual local results remain.
+            // 원래 사용자 첨부와 실제 도구 결과는 유지한다. 서버 도구를 로컬 명령으로 바꾸지 않는다.
         }
         return request.put("input", messages);
     }
+    /** 서버의 불투명한 암호화 상태만 같은 실행의 다음 요청에 전달한다. 본문·로그·명령에는 넣지 않는다. */
+    private static void appendEncrypted(JSONArray target, JSONObject item) {
+        if (item == null || !"reasoning".equals(item.optString("type"))) return;
+        if (!(item.opt("encrypted_content") instanceof String encrypted) || encrypted.isBlank()) return;
+        if (!(item.opt("id") instanceof String id) || id.isBlank()) return;
+        target.put(obj("type", "reasoning", "id", id, "encrypted_content", encrypted, "summary", arr()));
+    }
     public record Reply(JSONArray output, String text) {}
+    /** 호환 응답의 실제 명령을 먼저 검증한다. 서버 원본의 미검증 함수 호출은 절대로 실행 목록에 넣지 않는다. */
+    public static Reply persistentReply(String raw, JSONArray functions, String required, JSONArray providerOutput) {
+        Reply checked = reply(raw, functions, required);
+        JSONArray output = arr();
+        java.util.Set<String> ids = new java.util.HashSet<>();
+        for (int i = 0; providerOutput != null && i < providerOutput.length(); i++) {
+            JSONObject item = providerOutput.optJSONObject(i);
+            if (item == null || !"reasoning".equals(item.optString("type"))
+                    || !(item.opt("encrypted_content") instanceof String encrypted) || encrypted.isBlank()
+                    || !(item.opt("id") instanceof String id) || id.isBlank() || !ids.add(id)) continue;
+            appendEncrypted(output, item);
+        }
+        for (int i = 0; i < checked.output().length(); i++) output.put(checked.output().opt(i));
+        return new Reply(output, checked.text());
+    }
     public static Reply reply(String raw, JSONArray functions, String required) {
         try {
             if (raw == null || raw.length() > 400_000) throw new IllegalArgumentException();
