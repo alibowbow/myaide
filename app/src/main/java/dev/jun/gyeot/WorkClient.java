@@ -11,6 +11,7 @@ import dev.jun.gyeot.core.GptSpeed;
 import dev.jun.gyeot.core.Usage;
 import dev.jun.gyeot.core.WorkBook;
 import dev.jun.gyeot.core.WorkSteering;
+import dev.jun.gyeot.core.WorkInterrupt;
 import dev.jun.gyeot.core.WorkPlans;
 import java.io.BufferedReader;
 import java.io.ByteArrayOutputStream;
@@ -186,7 +187,10 @@ final class WorkClient {
             GptSpeed.apply(request, account.describe().optString("mode"), model, account.models(), speed);
             // 일반 함수 호출과 JSON 명령 호환 모드 모두 공개 요약만 선택적으로 요청한다.
             boolean requestedSummary = summaryPreview.prepare(request, level);
+            boolean persistentRound = OpenAiProtocol.persistent(request);
             budget.beforeRequest(request.toString().length(), onActivity);
+            if (persistentRound) onStage.accept(rounds == 0
+                ? "지속 추론 요청 중" : "지속 추론 이어가는 중 · 도구 작업 " + rounds + "회");
             byte[] body = request.toString().getBytes(StandardCharsets.UTF_8);
             Map<String, String> headers = new LinkedHashMap<>();
             headers.put("Authorization", "Bearer " + bearer.of(account));
@@ -197,7 +201,8 @@ final class WorkClient {
             long sentAt = System.nanoTime(); long[] heardAt = {0}; int shownBefore = shown.length(); boolean[] hosted = {false};
             Runnable heard = () -> { heardAt[0] = System.nanoTime(); onActivity.run(); };
             Consumer<String> staged = stage -> { if ("코드 실행 중".equals(stage) || "그림 그리는 중".equals(stage) || "GitHub 작업 중".equals(stage)) hosted[0] = true; onStage.accept(stage); };
-            try (OpenAiAccount.Http.Exchange response = opener.open("POST", OpenAiProtocol.RESPONSES, headers, body, OpenAiProtocol.readMs(request, 300_000), cancel)) {
+            try (PersistentProgress progress = persistentRound ? new PersistentProgress(steering) : null;
+                    OpenAiAccount.Http.Exchange response = opener.open("POST", OpenAiProtocol.RESPONSES, headers, body, OpenAiProtocol.readMs(request, 300_000), cancel)) {
                 Limits seen = Limits.headers(response.headers, System.currentTimeMillis()); if (!seen.empty()) limits = seen;
                 if (response.status == 401 && !refreshed && account.usesPlan()) { refreshed = true; account.expire(); continue; }
                 if (response.status >= 300) {
@@ -205,11 +210,15 @@ final class WorkClient {
                     String detail = OpenAiAccount.Http.read(response.body, 64 * 1024);
                     JSONObject json; try { json = new JSONObject(detail); } catch (Exception e) { json = new JSONObject(); }
                     String message = OpenAiProtocol.failure(json, detail), lower = message.toLowerCase(Locale.ROOT);
-                    // 요약 옵션만 거절된 HTTP 요청은 같은 라운드에서 한 번만 요약 없이 보낸다.
-                    // 이미 실행한 도구나 이전 라운드는 되풀이하지 않는다.
+                    // 상세 요약의 값만 거절되면 같은 추론 설정에서 자동 요약으로 한 번만 전환한다.
+                    // 요약 자체가 거절되면 제외한다. 완료된 도구와 이전 라운드는 재실행하지 않는다.
+                    if (requestedSummary && summaryPreview.fallbackToAuto(response.status, json)) {
+                        onStage.accept("상세 요약을 지원하지 않아 자동 요약으로 전환하는 중");
+                        continue;
+                    }
                     if (requestedSummary && OpenAiProtocol.summaryRefused(response.status, json)) {
                         summaryPreview.disable();
-                        onStage.accept("추론 요약을 지원하지 않아 일반 답변으로 진행하는 중");
+                        onStage.accept("공개 추론 요약만 제외하고 같은 추론 설정으로 다시 요청하는 중");
                         continue;
                     }
                     // Fast refused before any work: once more at standard speed, said in the note (the saved choice stays).
@@ -218,7 +227,17 @@ final class WorkClient {
                     String tool = OpenAiProtocol.refusedTool(json.optJSONObject("error"), request);
                     if (!tool.isEmpty()) lower += " " + tool;
                     // The level refused before any work: once more at the model's own default, said in the note.
-                    if (!level.isEmpty() && Reasoning.rejected(response.status, json)) { level = ""; notes.add(Reasoning.DEFAULT); continue; }
+                    boolean clockRefused = persistentRound && "clock".equals(tool)
+                        && (response.status == 400 || response.status == 422) && OpenAiProtocol.unsupported(message);
+                    if (!level.isEmpty() && (clockRefused || Reasoning.rejected(response.status, json))) {
+                        level = "";
+                        if (persistentRound) {
+                            String notice = "지속 추론 요청이 거절되어 이번 작업은 기본 추론으로 전환했어요.";
+                            if (!notes.contains(notice)) notes.add(notice);
+                            onStage.accept("지속 추론 거절 · 기본 추론으로 전환하는 중");
+                        } else notes.add(Reasoning.DEFAULT);
+                        continue;
+                    }
                     // A tool the connection does not support at all is dropped quietly and remembered; any other refusal is noted.
                     boolean unsupported = OpenAiProtocol.unsupported(message);
                     if (!plans && !mutationAttempted && functions.length() > 0 && (response.status == 400 || response.status == 422)
@@ -256,11 +275,16 @@ final class WorkClient {
                     }
                     throw new IllegalStateException(OpenAiProtocol.explain(response.status, message));
                 }
-                // Commands and the first-read capability probe are not displayed as ordinary assistant prose.
-                stream = read(response, plans || inspectMerge || !mergeReceipt.isBlank() ? text -> {} : onText, staged, heard,
-                    "ChatGPT", requestedSummary ? summaryPreview : null);
-                // 마지막 빈 줄 없이 끝난 이벤트에서 추가된 공개 요약도 전달한다.
-                if (requestedSummary) { onActivity.run(); summaryPreview.accept(stream); }
+                // 공개 요약과 실제 진행 상태를 같은 스트림에서 각각 전달한다.
+                onActivity.run();
+                Runnable abort = cancel == null ? null : cancel.get();
+                if (abort == dev.jun.gyeot.core.RequestAbort.STOPPED || Thread.currentThread().isInterrupted())
+                    throw new java.util.concurrent.CancellationException("작업을 멈췄어요.");
+                Consumer<OpenAiProtocol.Stream> watch = progress;
+                if (requestedSummary) watch = watch == null ? summaryPreview : watch.andThen(summaryPreview);
+                WorkInterrupt interrupt = canSteerResponse(request) ? steering.interrupt() : null;
+                stream = readSteerable(response, plans || inspectMerge || !mergeReceipt.isBlank() ? text -> {} : onText,
+                    staged, heard, interrupt, abort, watch);
             } catch (java.util.concurrent.CancellationException stopped) { throw stopped; }
             catch (Exception failed) {
                 if (!mergeReceipt.isBlank()) {
@@ -271,7 +295,7 @@ final class WorkClient {
                 // The round broke off before it ended (준's "read interrupted by close() on another thread"): its calls never ran.
                 onActivity.run(); // a stop ends the turn here, never a resend
                 String why = dev.jun.gyeot.core.StreamDrop.why(failed, sentAt, heardAt[0], System.nanoTime(), dev.jun.gyeot.core.DirectHttps.preferred(java.net.URI.create(OpenAiProtocol.RESPONSES).getHost()));
-                boolean stoppedNow = cancel.get() == dev.jun.gyeot.core.RequestAbort.STOPPED || Thread.currentThread().isInterrupted();
+                boolean stoppedNow = (cancel != null && cancel.get() == dev.jun.gyeot.core.RequestAbort.STOPPED) || Thread.currentThread().isInterrupted();
                 if (!dev.jun.gyeot.core.StreamDrop.again(failed, drops, hosted[0], stoppedNow))
                     throw new IllegalStateException(dev.jun.gyeot.core.StreamDrop.failed("ChatGPT", why, drops, hosted[0]), failed);
                 drops++;
@@ -282,7 +306,21 @@ final class WorkClient {
                 try { Thread.sleep(dev.jun.gyeot.core.StreamDrop.pauseMs(drops)); }
                 catch (InterruptedException stopped) { Thread.currentThread().interrupt(); throw new java.util.concurrent.CancellationException("작업을 멈췄어요."); }
                 continue;
-            } finally { cancel.set(null); }
+            } finally {
+                if (cancel != null) cancel.updateAndGet(action -> action == dev.jun.gyeot.core.RequestAbort.STOPPED ? action : null);
+            }
+            if (stream == null) {
+                // 추가 지시로 중단한 응답만 폐기한다. 이전 도구 결과와 중복 방지 기록은 유지한다.
+                onActivity.run();
+                if (generation != account.workFormatGeneration() || Thread.currentThread().isInterrupted()
+                        || (cancel != null && cancel.get() == dev.jun.gyeot.core.RequestAbort.STOPPED) || !steering.pending())
+                    throw new java.util.concurrent.CancellationException("작업을 멈췄어요.");
+                if (requestedSummary) summaryPreview.rollback();
+                if (shown.length() > shownBefore) shown.setLength(shownBefore);
+                steering.interrupted(shown.toString());
+                onStage.accept("현재 응답을 멈추고 추가 지시를 반영하는 중");
+                continue;
+            }
             drops = 0;
             used = Usage.sum(used, stream.usage());
             String speedNotice = GptSpeed.receivedTier(speed, new JSONObject().put("service_tier", stream.serviceTier()));
@@ -292,6 +330,11 @@ final class WorkClient {
             JSONArray output = stream.output(); externalWork |= hasHostedAction(output); String roundText = stream.text(); List<Integer> roundCuts = stream.cuts();
             // Cut at its output limit: what it wrote is the answer so far, with how to go on; a call it may have cut short never runs.
             if (stream.cut()) {
+                // 일부만 도착한 호환 명령은 유효한 JSON으로 보이더라도 실행하지 않는다.
+                if (plans) {
+                    if (!mergeReceipt.isBlank()) return mergeResult(mergeReceipt, written, sources, pictures, notes).counted(used, limits);
+                    throw new IllegalStateException("출력 한도로 작업 명령이 중간에 끊겼어요. 이번 명령은 실행하지 않았고 이전 작업은 반복하지 않았어요.");
+                }
                 if (roundText.isBlank() && written.length() == 0) throw new IllegalStateException("ChatGPT가 출력 한도를 생각에 다 써서 답을 쓰지 못했어요. 생각 깊이를 낮추거나 ‘이어서 써 줘’라고 보내 주세요.");
                 if (!notes.contains(OpenAiProtocol.CUT)) notes.add(OpenAiProtocol.CUT);
                 JSONArray kept = new JSONArray();
@@ -305,10 +348,13 @@ final class WorkClient {
                 plans = true; formatDiagnostic = stream.diagnostic();
                 onStage.accept("연결에 맞는 작업 방식으로 전환하는 중"); continue;
             }
+            if (plans && stream.refused()) output = new JSONArray();
             if (plans && !stream.refused()) {
                 if (roundText.isBlank() && !mergeReceipt.isBlank()) return mergeResult(mergeReceipt, written, sources, pictures, notes).counted(used, limits);
                 try {
-                    WorkPlans.Reply reply = WorkPlans.reply(roundText, functions, required);
+                    WorkPlans.Reply reply = persistentRound
+                        ? WorkPlans.persistentReply(roundText, functions, required, output)
+                        : WorkPlans.reply(roundText, functions, required);
                     output = reply.output(); roundText = reply.text(); roundCuts = java.util.List.of(); repairCommand = false;
                 } catch (IllegalStateException invalid) {
                     if (!mergeReceipt.isBlank()) return mergeResult(mergeReceipt, written, sources, pictures, notes).counted(used, limits);
@@ -344,7 +390,7 @@ final class WorkClient {
                 continuationRequests++;
                 continuingPlan = true;
                 // 원래 도구 결과는 input에 그대로 유지한다. 형식 호환 모드에서도 가짜 사용자 승인을 넣지 않는다.
-                if (plans || output.length() == 0)
+                if ((plans && !persistentRound) || output.length() == 0)
                     input.put(new JSONObject().put("role", "assistant").put("content", GitHubFunctions.clip(roundText)));
                 else WorkSteering.append(input, output);
                 for (int i = 0; i < stream.sources().length(); i++) sources.put(stream.sources().opt(i));
@@ -441,7 +487,7 @@ final class WorkClient {
                 input.put(new JSONObject().put("type", "function_call_output").put("call_id", id).put("output", GitHubFunctions.clip(result.toString())));
             }
             if (written.length() > 0) onText.accept("\n\n");
-            onStage.accept("생각하는 중");
+            onStage.accept(persistentRound ? "도구 결과 반영 중 · 지속 추론 이어가기" : "생각하는 중");
         }
     }
     /**
@@ -453,13 +499,29 @@ final class WorkClient {
         static final int LIMIT = 12000;
         private final Consumer<String> display;
         private boolean enabled, started;
+        private boolean preferDetailed = true;
         private String visible = "", before = "";
         SummaryPreview(Consumer<String> display) { this.display = display; enabled = display != null; }
         boolean prepare(JSONObject request, String level) throws Exception {
             before = visible; started = false;
             JSONObject reasoning = request.optJSONObject("reasoning");
             if (!enabled || reasoning == null || level == null || level.isBlank() || "none".equals(level)) return false;
-            reasoning.put("summary", "auto");
+            reasoning.put("summary", preferDetailed ? "detailed" : "auto");
+            return true;
+        }
+        // 공개 요약의 상세도만 조정한다. 추론 강도, 지속 추론, 도구 설정은 바꾸지 않는다.
+        boolean fallbackToAuto(int status, JSONObject body) {
+            if (!enabled || !preferDetailed || !OpenAiProtocol.summaryRefused(status, body)) return false;
+            JSONObject error = body == null ? null : body.optJSONObject("error");
+            String code = error == null ? "" : error.optString("code");
+            String message = OpenAiProtocol.message(body, "").toLowerCase(Locale.ROOT);
+            if (message.contains("verif") || message.contains("permission") || message.contains("organization")) return false;
+            boolean rejectedValue = "unsupported_value".equals(code) || "invalid_value".equals(code)
+                    || message.contains("unsupported value") || message.contains("invalid value")
+                    || message.contains("supported values") || message.contains("not supported")
+                    || message.contains("does not support") || message.contains("must be one of");
+            if (!rejectedValue || (!message.contains("detailed") && !message.contains("auto"))) return false;
+            preferDetailed = false;
             return true;
         }
         @Override public void accept(OpenAiProtocol.Stream stream) {
@@ -533,6 +595,63 @@ final class WorkClient {
         }
         return calls;
     }
+    /** 로컬 함수는 응답 종료 뒤에만 실행한다. 원격 실행 가능성이 있는 도구는 추가 지시로 자동 중단하지 않는다. */
+    static boolean canSteerResponse(JSONObject request) {
+        if (request == null || request.optBoolean("background")) return false;
+        if (!request.has("tools")) return true;
+        JSONArray tools = request.optJSONArray("tools");
+        if (tools == null) return false;
+        for (int i = 0; i < tools.length(); i++) {
+            JSONObject tool = tools.optJSONObject(i);
+            if (tool == null) return false;
+            String type = tool.optString("type");
+            if (!"function".equals(type) && !"clock".equals(type)) return false;
+        }
+        return true;
+    }
+    /** null은 현재 응답에 대한 추가 지시로 읽기를 중단했을 때만 반환한다. */
+    private static OpenAiProtocol.Stream readSteerable(OpenAiAccount.Http.Exchange response, Consumer<String> onText,
+            Consumer<String> onStage, Runnable onActivity, WorkInterrupt interrupt, Runnable abort,
+            Consumer<OpenAiProtocol.Stream> watch) throws Exception {
+        if (interrupt == null || abort == null) return read(response, onText, onStage, onActivity, "ChatGPT", watch);
+        WorkInterrupt.Ticket ticket = interrupt.open(abort);
+        OpenAiProtocol.Stream result;
+        try {
+            result = read(response, onText, onStage, onActivity, "ChatGPT", watch);
+        } catch (Exception failure) {
+            if (failure instanceof java.util.concurrent.CancellationException || ticket == null || !ticket.requested()
+                    || !(failure instanceof java.io.IOException || dev.jun.gyeot.core.StreamDrop.dropped(failure))) throw failure;
+            return null;
+        } finally {
+            interrupt.end(ticket);
+        }
+        return ticket != null && ticket.requested() ? null : result;
+    }
+    /** 요청별로 진행 신호와 서버의 모드 확인 신호를 분리하며 모든 종료 경로에서 대기 상태를 정리한다. */
+    static final class PersistentProgress implements Consumer<OpenAiProtocol.Stream>, AutoCloseable {
+        private final WorkSteering steering;
+        private long version;
+        private boolean reported, closed;
+        PersistentProgress(WorkSteering steering) {
+            this.steering = steering;
+            steering.beginPersistentResponse();
+        }
+        @Override public void accept(OpenAiProtocol.Stream stream) {
+            if (closed || stream == null) return;
+            long next = stream.workProgressVersion();
+            boolean advanced = next > version;
+            boolean confirmed = stream.persistentReported();
+            if (!advanced && (!confirmed || reported)) return;
+            version = Math.max(version, next);
+            reported |= confirmed;
+            steering.persistentSignal(advanced, reported);
+        }
+        @Override public void close() {
+            if (closed) return;
+            closed = true;
+            steering.endPersistentResponse();
+        }
+    }
     private static OpenAiProtocol.Stream read(OpenAiAccount.Http.Exchange response, Consumer<String> onText, Consumer<String> onStage, Runnable onActivity) throws Exception {
         return read(response, onText, onStage, onActivity, "ChatGPT");
     }
@@ -556,6 +675,8 @@ final class WorkClient {
         }
         // The last event may come without the blank line that ends it: it passes the guard like every line before it.
         String tail = stream.finish(); if (tail != null && !tail.isEmpty()) { onActivity.run(); onText.accept(tail); }
+        // 마지막 빈 줄이 없는 이벤트도 공개 요약과 진행 신호에 빠짐없이 전달한다.
+        if (watch != null && stream.events() != seen) watch.accept(stream);
         if (stream.failure() != null) throw new IllegalStateException(stream.failure().replace("ChatGPT", provider).replace("GPT 도구", provider + " 도구"));
         if (!stream.completed()) throw new dev.jun.gyeot.core.StreamDrop.Ended(provider + " 응답이 끝나기 전에 연결이 끊겼어요. 다시 보내 주세요.");
         return stream;

@@ -552,7 +552,7 @@ def compile_app():
 
 
 def test_work_repo_sessions(jars):
-    """컴파일한 앱의 실제 협업·병합 클래스를 사용한다. GitHub에 연결하거나 APK를 설치하지 않는다."""
+    """컴파일한 앱의 협업·병합 및 지속 추론 클래스를 검사한다. 실제 계정이나 네트워크를 사용하지 않는다."""
     compiled = ROOT / 'app' / 'build' / 'intermediates' / 'javac' / 'debug'
     found = [p.parents[3] for p in compiled.glob('**/dev/jun/gyeot/WorkRepoSessions.class')
              if (p.parent / 'GitHubRunner.class').is_file() and (p.parent / 'WorkTools.class').is_file()]
@@ -562,9 +562,11 @@ def test_work_repo_sessions(jars):
     output.mkdir(parents=True, exist_ok=True)
     classpath = os.pathsep.join(map(str, (found[0], *jars)))
     javac(['-encoding', 'UTF-8', '-d', output, '-cp', classpath,
-           ROOT / 'tools' / 'WorkRepoSessionsRegression.java'])
-    run(['java', '-ea', '-Dstdout.encoding=UTF-8', '-cp', str(output) + os.pathsep + classpath,
-         'dev.jun.gyeot.WorkRepoSessionsRegression'])
+           ROOT / 'tools' / 'WorkRepoSessionsRegression.java',
+           ROOT / 'tools' / 'WorkPersistentStreamRegression.java'])
+    for regression in ('WorkRepoSessionsRegression', 'WorkPersistentStreamRegression'):
+        run(['java', '-ea', '-Dstdout.encoding=UTF-8', '-cp', str(output) + os.pathsep + classpath,
+             'dev.jun.gyeot.' + regression])
 
 
 def build(android, tools, jars):

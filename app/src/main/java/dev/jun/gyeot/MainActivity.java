@@ -2917,8 +2917,8 @@ public final class MainActivity extends Activity {
             workSummaryHead.setFocusable(true);
             workSummaryHead.setVisibility(View.GONE);
             workSummaryBody = ui.text("", 13.5f, 400, TEXT);
-            workSummaryBody.setPadding(ui.dp(12), ui.dp(10), ui.dp(12), ui.dp(14));
-            workSummaryBody.setLineSpacing(ui.dp(5), 1);
+            workSummaryBody.setPadding(ui.dp(12), ui.dp(6), ui.dp(12), ui.dp(8));
+            workSummaryBody.setLineSpacing(ui.dp(2), 1);
             workSummaryBody.setTextIsSelectable(true);
             workSummaryBody.setVisibility(View.GONE);
             workSummaryHead.setOnClickListener(v -> {
@@ -2972,9 +2972,13 @@ public final class MainActivity extends Activity {
         if (pending > 0) {
             boolean liveDelivery = dev.jun.gyeot.core.WorkQueue.canSteer(thread, thread.optString("activeEngine"));
             dev.jun.gyeot.core.WorkInterrupt interrupt = store.workInterrupts.get(id);
-            boolean immediate = liveDelivery && interrupt != null && interrupt.available();
-            boolean interrupting = liveDelivery && interrupt != null && interrupt.requested();
             boolean recovering = checkpoint != null && checkpoint.optBoolean("readOnly");
+            String expectedRun = checkpoint == null ? "" : checkpoint.optString("run");
+            String expectedTicket = interrupt == null ? "" : interrupt.token();
+            boolean interrupting = !recovering && liveDelivery && interrupt != null && interrupt.requested();
+            boolean immediate = !recovering && !interrupting && liveDelivery && WorkBook.RUNNING.equals(thread.optString("state"))
+                && interrupt != null && interrupt.available() && !expectedRun.isBlank()
+                && expectedTicket != null && !expectedTicket.isBlank();
             add(ui.text("추가 지시 " + pending + "개 · " + (recovering ? "복구 중 보관" : interrupting ? "지금 전달 중" : liveDelivery ? "다음 단계에서 바로 전달" : "다음 작업으로 실행 대기"), 13, 600, TEXT), 12);
             JSONArray queue = thread.optJSONArray("pendingInstructions");
             for (int q = 0; q < queue.length(); q++) {
@@ -2983,10 +2987,9 @@ public final class MainActivity extends Activity {
                 add(ui.text((q + 1) + ". " + WorkBook.author(item.optString("engine")) + " · " + (text.isBlank() ? "첨부 지시" : text.substring(0, Math.min(160, text.length()))), 13, 400, MUTED), 6);
             }
             if (immediate) {
-                String expectedRun = checkpoint == null ? "" : checkpoint.optString("run"), expectedTicket = interrupt.token();
                 add(ui.pills(ui.pill("지금 전달", R.drawable.ic_send, true, () -> send(new Intent(this, AssistantService.class).setAction(AssistantService.WORK_STEER_NOW)
                     .putExtra("thread", id).putExtra("run", expectedRun).putExtra("ticket", expectedTicket)))), 4);
-                add(ui.text("Claude의 현재 응답만 멈추고 추가 지시로 이어가요. 이미 끝난 도구 결과는 보존해요.", 12, 400, MUTED), 8);
+                add(ui.text("현재 AI의 응답만 멈추고 추가 지시를 바로 반영해요. 이미 완료한 도구 결과는 유지하고 실행 중인 외부 작업은 중복 요청하지 않아요.", 12, 400, MUTED), 8);
             } else if (WorkBook.RUNNING.equals(thread.optString("state"))) {
                 add(ui.text(recovering ? "읽기 전용 복구 중에는 추가 지시를 전달하거나 자동 실행하지 않아요." : interrupting ? "현재 응답을 멈추고 추가 지시를 반영하고 있어요." : liveDelivery
                     ? "지금 요청을 끊지 않고 AI가 다음 도구를 쓰기 전이나 지금 답을 마치면 바로 전해요. 실행 중인 도구·팀 작업은 그 처리가 끝난 뒤예요."
@@ -3906,28 +3909,34 @@ public final class MainActivity extends Activity {
             workSummaryHead.setVisibility(View.GONE);
             workSummaryBody.setVisibility(View.GONE);
             workSummaryHead.setActivated(false);
+            workSummaryBody.setTag(null);
             if (workSummaryHead.length() != 0) workSummaryHead.setText("");
             if (workSummaryBody.length() != 0) workSummaryBody.setText("");
             return;
         }
         boolean open = workSummaryHead.isActivated();
+        // 진행 시간만 바뀐 경우 같은 요약을 다시 파싱하거나 선택 영역을 초기화하지 않는다.
+        if (summary.equals(workSummaryBody.getTag()) && open == (workSummaryBody.getVisibility() == View.VISIBLE)) return;
         String label;
         if (open) {
             label = "추론 요약 · 접기";
+            // 서버의 문단 구분과 도구 호출 사이 빈 줄은 화면에서만 한 줄로 정리한다.
+            String compact = summary.replace("\r\n", "\n").replace('\r', '\n').strip().replaceAll("\n[\n\t ]*\n", "\n");
+            workSummaryBody.setText(RichText.inline(compact));
         } else {
-            String recent = summary.stripTrailing();
-            int start = Math.max(0, recent.length() - 90);
-            if (start > 0 && Character.isLowSurrogate(recent.charAt(start))) start++;
-            String preview = recent.substring(start).replaceAll("\\s+", " ").strip();
-            label = "추론 요약 · 펼치기\n" + (start > 0 ? "… " : "") + preview;
+            // 강조 표식 중간에서 잘리지 않도록 서식을 먼저 풀고 최근 내용을 표시한다.
+            String recent = dev.jun.gyeot.core.Markdown.plain(summary).replaceAll("\\s+", " ").strip();
+            int count = recent.codePointCount(0, recent.length());
+            int start = count > 180 ? recent.offsetByCodePoints(recent.length(), -180) : 0;
+            label = "추론 요약 · 펼치기\n" + (start > 0 ? "… " : "") + recent.substring(start).stripLeading();
         }
+        workSummaryBody.setTag(summary);
         if (!TextUtils.equals(workSummaryHead.getText(), label)) {
             workSummaryHead.setText(label);
             ui.foldArrow(workSummaryHead, open);
         }
         workSummaryHead.setVisibility(View.VISIBLE);
         workSummaryHead.setStateDescription(open ? "펼쳐짐" : "접힘");
-        if (open && !TextUtils.equals(workSummaryBody.getText(), summary)) workSummaryBody.setText(summary);
         workSummaryBody.setVisibility(open ? View.VISIBLE : View.GONE);
     }
     private void refreshWorkProgress() {
