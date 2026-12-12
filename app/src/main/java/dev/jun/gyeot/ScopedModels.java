@@ -76,6 +76,19 @@ final class ScopedModels {
         }
         return new ScopedModels(store, "", "keyboardFixModels");
     }
+    /** 첫 사용 시 메인 대화의 설정만 복사하고 이후에는 텍스트 답변 팝업에서 독립적으로 선택한다. */
+    static ScopedModels voiceText(AppStore store) {
+        String key = "voiceTextAnswerModels";
+        synchronized (store) {
+            if (!store.settings.contains(key)) {
+                JSONObject value = main(store).snapshot();
+                value.remove("team");
+                if (!store.settings.edit().putString(key, value.toString()).commit())
+                    throw new IllegalStateException("텍스트 답변 모델을 저장하지 못했어요.");
+            }
+        }
+        return new ScopedModels(store, "", key);
+    }
     static ScopedModels recording(AppStore store) { return new ScopedModels(store, "", RECORDING); }
     /**
      * A screen's choice to read only (API 맵: ApiMapUi): its saved selection as it is, nothing made or written when it was never

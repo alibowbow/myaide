@@ -24,6 +24,7 @@ public final class QuickVoiceActivity extends Activity {
      * mode: the voice assistant, as the shortcut, the tile and the assist gesture always started.
      */
     static final String MODE = "gyeot.quick_mode", CONTROL = "control", VOICE = "voice", SWITCH = "gyeot.quick_switch";
+    static final String TEXT = "text_answer";
     /** Long enough for the service to start; if voice fails, the error shows in 들퍼레's notification. */
     private static final long WAIT_MS = 4000;
     private final Handler main = new Handler(Looper.getMainLooper());
@@ -43,6 +44,7 @@ public final class QuickVoiceActivity extends Activity {
         // '다시 켜기' on the notice an update left (RunningWork): start only. A mode already on stays on, and neither mode is
         // turned off by it (a second tap, or one after 준 turned it on with the edge handle, never ends anything).
         if (RunningWork.rearmed(this, getIntent()) && (store.voiceActive || store.voiceControlActive)) { close(); return; }
+        if (TEXT.equals(mode)) { control(true); return; }
         if (CONTROL.equals(mode)) { control(switching); return; }
         // The Gemini key, or on GPT·Grok (음성 비서 엔진) that voice's sign-in or key.
         boolean ready = VoiceCredentials.assistantUsable(store) && checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED;
@@ -69,8 +71,9 @@ public final class QuickVoiceActivity extends Activity {
     private void control(boolean switching) {
         controlling = true;
         try {
+            boolean text = TEXT.equals(getIntent().getStringExtra(MODE));
             if (switching) {
-                if (store.voiceControlActive) { close(); return; }
+                if (store.voiceControlActive && !text) { close(); return; }
                 if (store.voiceActive) startService(new Intent(this, AssistantService.class).setAction(AssistantService.END_LIVE));
             } else switch (dev.jun.gyeot.core.VoiceControl.edge(store.voiceControlActive, store.voiceActive)) {
                 case END_VOICE -> { startService(new Intent(this, AssistantService.class).setAction(AssistantService.END_LIVE)); close(); return; }
@@ -81,7 +84,10 @@ public final class QuickVoiceActivity extends Activity {
                 startActivity(new Intent(this, MainActivity.class).putExtra(MainActivity.SETTINGS_PAGE, "control").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP));
                 close(); return;
             }
-            startForegroundService(new Intent(this, VoiceControlService.class).setAction(VoiceControlService.START));
+            Intent start = new Intent(this, VoiceControlService.class).setAction(VoiceControlService.START);
+            if (text) start.putExtra(MODE, TEXT);
+            startForegroundService(start);
+            if (store.voiceControlActive) { close(); return; }
         } catch (Exception e) { store.error("음성조작 모드를 시작하지 못했어요: " + e.getClass().getSimpleName()); close(); return; }
         store.observe(observer);
         main.postDelayed(this::close, WAIT_MS);

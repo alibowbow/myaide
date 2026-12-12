@@ -231,12 +231,18 @@ final class EdgeButton implements AutoCloseable {
 
     private void showMenu() {
         if (!attached) return;
-        LinearLayout row = new LinearLayout(context); row.setOrientation(LinearLayout.HORIZONTAL);
+        LinearLayout row = new LinearLayout(context); row.setOrientation(LinearLayout.VERTICAL);
+        row.setGravity(Gravity.CENTER_HORIZONTAL);
         int pad = dp(6); row.setPadding(pad, pad, pad, pad);
         GradientDrawable panel = new GradientDrawable(); panel.setColor(MENU); panel.setCornerRadius(24 * density); row.setBackground(panel); row.setElevation(12 * density);
         row.addView(pill(Brand.NAME + " 열기", ACCENT, () -> {
             hideMenu();
             try { context.startActivity(new Intent(context, MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP)); } catch (RuntimeException ignored) {}
+        }));
+        row.addView(pill("텍스트 답변 모드", ACCENT, () -> {
+            hideMenu();
+            if (!unlocked()) return;
+            VoiceControlService.switchTo(context, QuickVoiceActivity.TEXT);
         }));
         row.addView(pill(right() ? "왼쪽으로" : "오른쪽으로", MENU_TEXT, () -> {
             hideMenu(); boolean side = !right();
@@ -255,7 +261,12 @@ final class EdgeButton implements AutoCloseable {
         WindowManager.LayoutParams menuParams = new WindowManager.LayoutParams(WindowManager.LayoutParams.WRAP_CONTENT, WindowManager.LayoutParams.WRAP_CONTENT,
             WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY, WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE | WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL
             | WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH, PixelFormat.TRANSLUCENT);
-        menuParams.gravity = params.gravity; menuParams.x = width + dp(4); menuParams.y = Math.max(0, Math.min(params.y, screen().height() - dp(64)));
+        Rect bounds = screen(); android.graphics.Insets safe = bars();
+        int availableWidth = Math.max(1, bounds.width() - safe.left - safe.right - width - dp(12));
+        row.measure(View.MeasureSpec.makeMeasureSpec(availableWidth, View.MeasureSpec.AT_MOST), View.MeasureSpec.UNSPECIFIED);
+        int availableHeight = Math.max(1, bounds.height() - safe.top - safe.bottom - dp(8));
+        menuParams.gravity = params.gravity; menuParams.x = width + dp(4);
+        menuParams.y = Math.max(0, Math.min(params.y - safe.top + (height - row.getMeasuredHeight()) / 2, availableHeight - row.getMeasuredHeight()));
         row.setOnTouchListener((v, event) -> { if (event.getActionMasked() == MotionEvent.ACTION_OUTSIDE) { hideMenu(); return true; } return false; });
         try { manager.addView(row, menuParams); menu = row; main.postDelayed(closeMenu, 6000); } catch (RuntimeException ignored) {}
     }

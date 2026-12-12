@@ -225,6 +225,9 @@
                 <category android:name="android.intent.category.DEFAULT" />
             </intent-filter>
         </activity>
+        <activity android:name=".VoiceTextAnswerActivity" android:exported="false" android:theme="@style/QuickTheme"
+            android:taskAffinity="" android:excludeFromRecents="true" android:noHistory="true"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout" />
         <!-- 음성조작 모드's model menu, from its own model button or by voice: a see-through window holding only the model menu. -->
         <activity android:name=".VoiceControlModelActivity" android:exported="false" android:theme="@style/QuickTheme"
             android:taskAffinity="" android:excludeFromRecents="true" android:noHistory="true" />

@@ -236,6 +236,7 @@ def test(jars):
     run(['java', '-ea', '-cp', str(output) + os.pathsep + classpath, 'dev.jun.gyeot.core.ScreenConversationTests'])
     run(['java', '-ea', '-cp', str(output) + os.pathsep + classpath, 'dev.jun.gyeot.core.VoiceNetworkTests'])
     run(['java', '-ea', '-cp', str(output) + os.pathsep + classpath, 'dev.jun.gyeot.core.SpeechTextTests'])
+    run(['java', '-ea', '-cp', str(output) + os.pathsep + classpath, 'dev.jun.gyeot.core.VoiceTextAnswerTests'])
     run(['java', '-ea', '-cp', str(output) + os.pathsep + classpath, 'dev.jun.gyeot.core.GreetingTests'])
     run(['java', '-ea', '-cp', str(output) + os.pathsep + classpath, 'dev.jun.gyeot.core.ConnectedVoiceTests'])
     run(['java', '-ea', '-cp', str(output) + os.pathsep + classpath, 'dev.jun.gyeot.core.VoiceWorkTests'])
