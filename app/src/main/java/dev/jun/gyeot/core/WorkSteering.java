@@ -10,6 +10,8 @@ public interface WorkSteering {
     /** The lead's explicitly requested safe-response interruption, never Stop. */
     default WorkInterrupt interrupt() { return null; }
     default void interrupted(String retainedText) throws Exception {}
+    /** 모델 API가 제공하는 공개 추론 요약의 누적 스냅샷. 답변 본문과 분리하며 미지원 경로는 요청하지 않는다. */
+    default java.util.function.Consumer<String> reasoningSummary() { return null; }
     /** Durably move accepted instructions to the conversation before returning user turns. */
     JSONArray take() throws Exception;
     WorkSteering NONE = new WorkSteering() {
