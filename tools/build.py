@@ -1065,6 +1065,11 @@ if __name__ == '__main__':
     work_room.mkdir(parents=True, exist_ok=True)
     javac(['-encoding', 'UTF-8', '-d', work_room, '-cp', jars[-1], '-sourcepath', ROOT / 'app/src/main/java', ROOT / 'tools/WorkRoomRegression.java'])
     run(['java', '-ea', '-Dstdout.encoding=UTF-8', '-cp', os.pathsep.join(map(str, (work_room, jars[-1]))), 'dev.jun.gyeot.core.WorkRoomRegression'])
+    # 휴대폰 기본 촬영과 Colab 노트북 준비의 분리, 50초 시간축 및 입력 검증. 외부 연결은 하지 않는다.
+    engine3d_checks = BUILD / 'engine3d-shot-checks'
+    engine3d_checks.mkdir(parents=True, exist_ok=True)
+    javac(['-encoding', 'UTF-8', '-d', engine3d_checks, '-cp', jars[-1], '-sourcepath', ROOT / 'app/src/main/java', ROOT / 'tools/Engine3dShotRegression.java'])
+    run(['java', '-ea', '-Dstdout.encoding=UTF-8', '-cp', os.pathsep.join(map(str, (engine3d_checks, jars[-1]))), 'dev.jun.gyeot.core.Engine3dShotRegression'])
     test_board(jars[-1])
     # The optional larger suites run when their tests folder is present.
     if (ROOT / 'tests/CoreTests.java').is_file(): test(jars)
