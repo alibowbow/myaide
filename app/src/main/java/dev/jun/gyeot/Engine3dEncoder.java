@@ -35,9 +35,12 @@ import java.util.function.IntConsumer;
  * WebView와 코덱을 분리해 인코딩 중 UI 스레드가 기다리지 않도록 한다.
  */
 final class Engine3dEncoder implements AutoCloseable {
-    private static final int W = Engine3dShot.WIDTH, H = Engine3dShot.HEIGHT, FPS = Engine3dShot.FPS;
+    private static final int FPS = Engine3dShot.FPS;
+    private final int width, height;
     private static final int RECORDABLE_ANDROID = 0x3142;
-    private static final int BITRATE = 20_000_000;
+    private static int bitrate(Engine3dShot.Shot shot) {
+        return shot.width == 720 ? 10_000_000 : 20_000_000;
+    }
     private static final long EOS_TIMEOUT_MS = 30_000L;
     private static final String AVC = MediaFormat.MIMETYPE_VIDEO_AVC;
 
@@ -56,7 +59,10 @@ final class Engine3dEncoder implements AutoCloseable {
     private final MediaCodec.BufferInfo info = new MediaCodec.BufferInfo();
     private final FloatBuffer vertices = ByteBuffer.allocateDirect(16 * 4).order(ByteOrder.nativeOrder()).asFloatBuffer();
 
-    private Engine3dEncoder() {}
+    private Engine3dEncoder(Engine3dShot.Shot shot) {
+        width = shot.width;
+        height = shot.height;
+    }
 
     /** 작업 스레드에서 호출한다. 실패하거나 취소하면 임시 결과를 남기지 않는다. */
     static File render(Context context, Engine3dShot.Shot shot, Frames source, Runnable guard, IntConsumer progress) throws Exception {
@@ -64,7 +70,7 @@ final class Engine3dEncoder implements AutoCloseable {
         guard.run();
         File dir = new File(context.getCacheDir(), "engine3d-render");
         if (!dir.isDirectory() && !dir.mkdirs()) throw new IOException("3D 촬영 임시 폴더를 만들지 못했어요.");
-        long needed = shot.still() ? 32L << 20 : (64L << 20) + (long) shot.frames * BITRATE / FPS / 4;
+        long needed = shot.still() ? 32L << 20 : (64L << 20) + (long) shot.frames * bitrate(shot) / FPS / 4;
         if (dir.getUsableSpace() < needed) throw new IOException("3D 촬영에 필요한 휴대폰 저장 공간이 부족해요.");
         File output = File.createTempFile("shot-", shot.still() ? ".png" : ".mp4", dir);
         boolean complete = false;
@@ -74,14 +80,14 @@ final class Engine3dEncoder implements AutoCloseable {
             if (shot.still()) {
                 Bitmap b = source.draw(shot.time(0));
                 try {
-                    guard.run(); checkBitmap(b);
+                    guard.run(); checkBitmap(b, shot);
                     try (BufferedOutputStream out = new BufferedOutputStream(new FileOutputStream(output))) {
                         if (!b.compress(Bitmap.CompressFormat.PNG, 100, out)) throw new IOException("3D 미리보기 그림을 저장하지 못했어요.");
                     }
                 } finally { if (b != null && !b.isRecycled()) b.recycle(); }
             } else {
-                try (Engine3dEncoder encoder = new Engine3dEncoder()) {
-                    encoder.open(output);
+                try (Engine3dEncoder encoder = new Engine3dEncoder(shot)) {
+                    encoder.open(output, bitrate(shot));
                     int shown = 0;
                     for (int i = 0; i < shot.frames; i++) {
                         guard.run();
@@ -89,7 +95,7 @@ final class Engine3dEncoder implements AutoCloseable {
                         encoder.drain(false, guard);
                         Bitmap b = source.draw(shot.time(i));
                         try {
-                            guard.run(); checkBitmap(b);
+                            guard.run(); checkBitmap(b, shot);
                             encoder.submit(b, shot.presentationUs(i));
                         } finally { if (b != null && !b.isRecycled()) b.recycle(); }
                         encoder.drain(false, guard);
@@ -116,16 +122,16 @@ final class Engine3dEncoder implements AutoCloseable {
         }
     }
 
-    private static void checkBitmap(Bitmap bitmap) throws IOException {
-        if (bitmap == null || bitmap.isRecycled() || bitmap.getWidth() != W || bitmap.getHeight() != H)
-            throw new IOException("3D 프레임의 크기가 1080×1920과 일치하지 않아요.");
+    private static void checkBitmap(Bitmap bitmap, Engine3dShot.Shot shot) throws IOException {
+        if (bitmap == null || bitmap.isRecycled() || bitmap.getWidth() != shot.width || bitmap.getHeight() != shot.height)
+            throw new IOException("3D 프레임의 크기가 요청한 " + shot.width + "×" + shot.height + "과 일치하지 않아요.");
         if (bitmap.getConfig() != Bitmap.Config.ARGB_8888) throw new IOException("3D 프레임의 색상 형식을 확인해 주세요.");
     }
 
-    private void open(File output) throws IOException {
-        MediaFormat format = MediaFormat.createVideoFormat(AVC, W, H);
+    private void open(File output, int bitrate) throws IOException {
+        MediaFormat format = MediaFormat.createVideoFormat(AVC, width, height);
         format.setInteger(MediaFormat.KEY_COLOR_FORMAT, MediaCodecInfo.CodecCapabilities.COLOR_FormatSurface);
-        format.setInteger(MediaFormat.KEY_BIT_RATE, BITRATE);
+        format.setInteger(MediaFormat.KEY_BIT_RATE, bitrate);
         format.setInteger(MediaFormat.KEY_FRAME_RATE, FPS);
         format.setInteger(MediaFormat.KEY_I_FRAME_INTERVAL, 1);
         format.setInteger(MediaFormat.KEY_MAX_B_FRAMES, 0);
@@ -180,12 +186,12 @@ final class Engine3dEncoder implements AutoCloseable {
         GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_MAG_FILTER, GLES20.GL_LINEAR);
         GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_WRAP_S, GLES20.GL_CLAMP_TO_EDGE);
         GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_WRAP_T, GLES20.GL_CLAMP_TO_EDGE);
-        GLES20.glTexImage2D(GLES20.GL_TEXTURE_2D, 0, GLES20.GL_RGBA, W, H, 0, GLES20.GL_RGBA, GLES20.GL_UNSIGNED_BYTE, null);
+        GLES20.glTexImage2D(GLES20.GL_TEXTURE_2D, 0, GLES20.GL_RGBA, width, height, 0, GLES20.GL_RGBA, GLES20.GL_UNSIGNED_BYTE, null);
         // Android Bitmap의 첫 행은 위쪽이다. 영상에 뒤집혀 들어가지 않도록 UV만 뒤집는다.
         vertices.put(new float[]{-1,-1,0,1, 1,-1,1,1, -1,1,0,0, 1,1,1,0}); vertices.position(0);
         GLES20.glEnableVertexAttribArray(0);
         GLES20.glVertexAttribPointer(0, 4, GLES20.GL_FLOAT, false, 0, vertices);
-        GLES20.glViewport(0, 0, W, H);
+        GLES20.glViewport(0, 0, width, height);
         checkGL();
     }
 
@@ -260,8 +266,8 @@ final class Engine3dEncoder implements AutoCloseable {
             extractor.setDataSource(output.getAbsolutePath());
             if (extractor.getTrackCount() != 1) throw new IOException("3D 영상 트랙 구성이 맞지 않아요.");
             MediaFormat format = extractor.getTrackFormat(0);
-            if (!AVC.equals(format.getString(MediaFormat.KEY_MIME)) || format.getInteger(MediaFormat.KEY_WIDTH) != W
-                    || format.getInteger(MediaFormat.KEY_HEIGHT) != H) throw new IOException("3D 영상의 해상도 또는 코덱이 맞지 않아요.");
+            if (!AVC.equals(format.getString(MediaFormat.KEY_MIME)) || format.getInteger(MediaFormat.KEY_WIDTH) != shot.width
+                    || format.getInteger(MediaFormat.KEY_HEIGHT) != shot.height) throw new IOException("3D 영상의 해상도 또는 코덱이 맞지 않아요.");
             extractor.selectTrack(0);
             int frame = 0;
             while (extractor.getSampleTime() >= 0) {
