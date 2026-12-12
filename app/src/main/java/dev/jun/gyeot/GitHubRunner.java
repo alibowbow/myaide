@@ -447,11 +447,18 @@ final class GitHubRunner extends WorkTools {
 
     /** 고정된 장면 묶음을 준비하는 작업 스레드에서만 호출한다. */
     byte[] engine3dSource(String path) throws Exception {
+        return engine3dSource(path, false);
+    }
+
+    byte[] engine3dSource(String path, boolean summer) throws Exception {
         if (stopped.getAsBoolean() || Thread.currentThread().isInterrupted())
             throw new java.util.concurrent.CancellationException("3D 촬영 준비를 멈췄어요.");
         if (!offersEngine3d()) throw new IllegalStateException("이 작업창에서 engine 저장소를 선택하고 GitHub 읽기 연결을 확인해 주세요.");
-        if (!Engine3dPage.allowedPath(path)) throw new IllegalArgumentException("촬영용으로 허용하지 않은 3D 모듈이에요.");
-        String source = raw(Engine3dShot.REPO, path, Engine3dShot.REVISION);
+        if (!Engine3dPage.allowedPath(path, summer) || Engine3dShot.SUMMER_PAGE.equals(path))
+            throw new IllegalArgumentException("촬영용으로 허용하지 않은 3D 모듈이에요.");
+        // 같은 장면에 쓰이는 엔진과 작품 모듈은 모두 같은 고정 커밋에서 받는다.
+        String revision = summer ? Engine3dShot.SUMMER_REVISION : Engine3dShot.REVISION;
+        String source = raw(Engine3dShot.REPO, path, revision);
         if (stopped.getAsBoolean() || Thread.currentThread().isInterrupted())
             throw new java.util.concurrent.CancellationException("3D 촬영 준비를 멈췄어요.");
         if (source == null || source.isBlank()) throw new IllegalStateException("3D 촬영에 필요한 모듈이 비어 있어요: " + path);
