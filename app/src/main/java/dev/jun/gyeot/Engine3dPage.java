@@ -44,12 +44,12 @@ import org.json.JSONTokener;
  * 페이지가 직접 인터넷에 접속하거나 파일·콘텐츠 URI를 열지 못하게 한다.
  * 모델이 보낸 HTML, 자바스크립트, 주소를 실행하는 기능은 제공하지 않는다.
  *
- * engine.html이 내놓은 window.READY, window.renderAt(t)를 그대로 쓴다.
- * WebGL 캔버스와 표시선 캔버스를 같은 시각에 합성하고 무손실 PNG로 읽어 온다.
+ * 각 작품이 내놓은 window.READY, window.renderAt(t)를 그대로 쓴다.
+ * WebGL 캔버스와 표시선 또는 자막 캔버스를 같은 시각에 합성하고 무손실 PNG로 읽어 온다.
  * 프레임을 기다리는 일과 PNG 해제는 작업 스레드, WebView API만 메인 스레드다.
  */
 final class Engine3dPage implements Engine3dEncoder.Frames, AutoCloseable {
-    private static final int W = Engine3dShot.WIDTH, H = Engine3dShot.HEIGHT;
+    private final int width, height;
     private static final long READY_MS = 10 * 60_000L, FRAME_MS = 90_000L;
     private static final int CHUNK = 192 * 1024, MAX_BASE64 = 16 * 1024 * 1024;
     private static final Semaphore SLOT = new Semaphore(1, true);
@@ -72,34 +72,48 @@ final class Engine3dPage implements Engine3dEncoder.Frames, AutoCloseable {
     private Engine3dPage(Context context, Engine3dShot.Shot shot, Map<String, byte[]> bundle, Runnable guard) throws IOException {
         this.app = context.getApplicationContext();
         this.shot = shot;
+        this.width = shot.width;
+        this.height = shot.height;
         this.guard = guard;
-        if (bundle == null || !bundle.containsKey(Engine3dShot.PAGE) || bundle.size() > 96)
+        if (bundle == null || !bundle.containsKey(shot.page()) || bundle.size() > 96)
             throw new IOException("3D 촬영에 필요한 장면 파일을 찾지 못했어요.");
         Map<String, byte[]> checked = new HashMap<>();
         long total = 0;
         for (Map.Entry<String, byte[]> e : bundle.entrySet()) {
             String path = e.getKey(); byte[] data = e.getValue();
-            if (!allowedPath(path) || data == null || data.length == 0 || data.length > 4 * 1024 * 1024)
+            if (!allowedPath(path, shot.summer()) || data == null || data.length == 0 || data.length > 4 * 1024 * 1024)
                 throw new IOException("3D 장면 묶음에 허용하지 않은 파일이 있어요.");
             total += data.length;
             if (total > 16L * 1024 * 1024) throw new IOException("3D 장면 모듈 묶음이 너무 커요.");
             checked.put(path, data.clone());
         }
         modules = Collections.unmodifiableMap(checked);
-        pageUrl = new Uri.Builder().scheme("https").authority(host).encodedPath("/" + Engine3dShot.PAGE)
+        pageUrl = new Uri.Builder().scheme("https").authority(host).encodedPath("/" + shot.page())
                 .appendQueryParameter("dur", Double.toString(shot.seconds))
                 .appendQueryParameter("p", shot.cues().toString())
-                .appendQueryParameter("w", Integer.toString(W))
-                .appendQueryParameter("h", Integer.toString(H)).build().toString();
+                .appendQueryParameter("w", Integer.toString(width))
+                .appendQueryParameter("h", Integer.toString(height)).build().toString();
     }
 
-    /** 촬영 페이지 하나와 그 페이지가 쓰는 엔진·Three.js 모듈만 허용한다. */
-    static boolean allowedPath(String path) {
+    /** 기존 역추진 장면의 허용 목록을 다른 작품으로 넓히지 않는다. */
+    static boolean allowedPath(String path) { return allowedPath(path, false); }
+
+    /** 작품마다 고정된 진입점과 모듈만 사용한다. 단편의 진입점은 앱 내부에서 만든다. */
+    static boolean allowedPath(String path, boolean summer) {
         if (path == null || path.length() > 256 || path.contains("..") || path.contains("//")
                 || !path.matches("[A-Za-z0-9_./-]+")) return false;
-        if (path.equals(Engine3dShot.PAGE)) return true;
-        if (path.equals(Engine3dShot.VIZ + "turbofan.js") || path.equals(Engine3dShot.VIZ + "airflow.js")
-                || path.equals(Engine3dShot.VIZ + "reverser.js")) return true;
+        if (summer) {
+            if (path.equals(Engine3dShot.SUMMER_PAGE)) return true;
+            if (path.startsWith(Engine3dShot.SUMMER_DIR)) {
+                String file = path.substring(Engine3dShot.SUMMER_DIR.length());
+                return file.equals("episode.js") || file.equals("character.js")
+                        || file.equals("facial.js") || file.equals("street.js");
+            }
+        } else {
+            if (path.equals(Engine3dShot.PAGE)) return true;
+            if (path.equals(Engine3dShot.VIZ + "turbofan.js") || path.equals(Engine3dShot.VIZ + "airflow.js")
+                    || path.equals(Engine3dShot.VIZ + "reverser.js")) return true;
+        }
         if (path.equals("story/shorts/viz/studio3d.js") || path.equals("story/shorts/viz/model3d.js")
                 || path.equals("story/core/lib/three-0.170.0.module.min.js")) return true;
         return path.matches("story/engine3d/[A-Za-z0-9_-]+\\.js")
@@ -152,8 +166,8 @@ final class Engine3dPage implements Engine3dEncoder.Frames, AutoCloseable {
             try { Thread.sleep(100); }
             catch (InterruptedException stop) { Thread.currentThread().interrupt(); throw new CancellationException("3D 촬영을 멈췄어요."); }
         }
-        Object installed = evaluate(INSTALL_CAPTURE, deadline);
-        if (!"ready".equals(installed)) throw new IOException("3D 장면의 WebGL 2 화면이나 부품 표시선을 확인하지 못했어요.");
+        Object installed = evaluate(INSTALL_CAPTURE + "(" + width + "," + height + "," + shot.summer() + ")", deadline);
+        if (!"ready".equals(installed)) throw new IOException("3D 장면의 WebGL 2 화면과 합성 레이어 또는 요청 해상도를 확인하지 못했어요.");
     }
 
     @SuppressLint("SetJavaScriptEnabled")
@@ -195,11 +209,11 @@ final class Engine3dPage implements Engine3dEncoder.Frames, AutoCloseable {
                 if ("/favicon.ico".equals(path)) return new WebResourceResponse("image/x-icon", null, 204, "No Content", Collections.emptyMap(), new ByteArrayInputStream(new byte[0]));
                 if (path == null || !path.startsWith("/")) return denied();
                 path = path.substring(1);
-                boolean document = Engine3dShot.PAGE.equals(path);
+                boolean document = shot.page().equals(path);
                 if (document ? !request.isForMainFrame() || !pageUrl.equals(uri.toString())
                         : request.isForMainFrame() || uri.getQuery() != null) return denied();
                 byte[] bytes = modules.get(path);
-                if (bytes == null || !allowedPath(path)) {
+                if (bytes == null || !allowedPath(path, shot.summer())) {
                     fail("촬영에 필요한 3D 모듈이 없거나 허용 목록과 달라요.");
                     return denied();
                 }
@@ -223,8 +237,8 @@ final class Engine3dPage implements Engine3dEncoder.Frames, AutoCloseable {
                 return true;
             }
         });
-        v.measure(View.MeasureSpec.makeMeasureSpec(W, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(H, View.MeasureSpec.EXACTLY));
-        v.layout(0, 0, W, H);
+        v.measure(View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(height, View.MeasureSpec.EXACTLY));
+        v.layout(0, 0, width, height);
         v.loadUrl(pageUrl);
     }
 
@@ -234,11 +248,12 @@ final class Engine3dPage implements Engine3dEncoder.Frames, AutoCloseable {
 
     /** 앱에 고정된 촬영 코드다. 장면 설정은 검사를 거친 숫자와 정해진 카메라 이름뿐이다. */
     private static final String INSTALL_CAPTURE = """
-        (() => {
-          const scene = document.querySelector('canvas:not(#leaders)');
-          const labels = document.getElementById('leaders');
-          if (!scene || !labels || scene.width !== 1080 || scene.height !== 1920 ||
-              labels.width !== 1080 || labels.height !== 1920) return 'size';
+        ((width, height, summer) => {
+          const layers = document.querySelectorAll('body > canvas');
+          const scene = summer ? layers[0] : document.querySelector('canvas:not(#leaders)');
+          const labels = summer ? layers[layers.length - 1] : document.getElementById('leaders');
+          if (!scene || !labels || scene === labels || scene.width !== width || scene.height !== height ||
+              labels.width !== width || labels.height !== height || !labels.getContext('2d')) return 'size';
           const gl = scene.getContext('webgl2');
           if (!gl || gl.isContextLost() || !gl.getContextAttributes()?.preserveDrawingBuffer) return 'webgl';
           let lost = false, png = '';
@@ -278,7 +293,7 @@ final class Engine3dPage implements Engine3dEncoder.Frames, AutoCloseable {
             release() { png = ''; return true; }
           };
           return 'ready';
-        })()
+        })
         """;
 
     @Override public Bitmap draw(double seconds) throws Exception {
@@ -312,7 +327,7 @@ final class Engine3dPage implements Engine3dEncoder.Frames, AutoCloseable {
         byte[] raw = data.toByteArray();
         BitmapFactory.Options bounds = new BitmapFactory.Options(); bounds.inJustDecodeBounds = true;
         BitmapFactory.decodeByteArray(raw, 0, raw.length, bounds);
-        if (bounds.outWidth != W || bounds.outHeight != H || !"image/png".equals(bounds.outMimeType))
+        if (bounds.outWidth != width || bounds.outHeight != height || !"image/png".equals(bounds.outMimeType))
             throw new IOException("3D 프레임 해상도 또는 형식이 맞지 않아요.");
         BitmapFactory.Options options = new BitmapFactory.Options(); options.inScaled = false;
         options.inPreferredConfig = Bitmap.Config.ARGB_8888;
