@@ -33,6 +33,50 @@ final class GitHubRunner extends WorkTools {
     private final Map<String, String> defaults = new LinkedHashMap<>();
     private final Map<String, Integer> openedPulls = new LinkedHashMap<>();
 
+    // 자동 병합 후보의 출처만 기록한다. 후보라고 해서 병합 권한이 생기는 것은 아니다.
+    // 다른 실행의 브랜치, 모델이 언급한 PR 번호, 협업 알림으로는 이 기록을 만들 수 없다.
+    private record LocalHead(String root, String tip, java.util.Set<String> paths) {}
+    private record LocalPull(String repo, int number, String head, String base, LocalHead commits) {
+        boolean matches(JSONObject pr) {
+            return number > 0 && pr != null && pr.optInt("number") == number
+                && refMatches(pr.optJSONObject("head"), head, commits.tip())
+                && refMatches(pr.optJSONObject("base"), base, commits.root());
+        }
+        private boolean refMatches(JSONObject ref, String branch, String sha) {
+            if (ref == null || ref.optJSONObject("repo") == null) return false;
+            return repo.equalsIgnoreCase(ref.optJSONObject("repo").optString("full_name"))
+                && branch.equals(ref.optString("ref")) && sha.equalsIgnoreCase(ref.optString("sha"));
+        }
+    }
+    private final Map<String, LocalHead> localHeads = new LinkedHashMap<>();
+    private final Map<Integer, LocalPull> localPulls = new LinkedHashMap<>();
+
+    private void noteLocalCommit(String repo, String branch, String path, JSONObject result) {
+        if (!chosen || !repo.equalsIgnoreCase(github.repo)) return;
+        LocalHead previous = localHeads.remove(branch);
+        localPulls.values().removeIf(pr -> pr.head().equals(branch));
+        if (previous == null) return;
+        JSONObject commit = result == null ? null : result.optJSONObject("commit");
+        JSONArray parents = commit == null ? null : commit.optJSONArray("parents");
+        if (parents == null || parents.length() != 1 || parents.optJSONObject(0) == null
+                || !previous.tip().equalsIgnoreCase(parents.optJSONObject(0).optString("sha"))) return;
+        String tip = commit.optString("sha").toLowerCase(java.util.Locale.ROOT);
+        if (!tip.matches("[0-9a-f]{40}") || tip.equals(previous.tip())) return;
+        java.util.Set<String> paths = new java.util.LinkedHashSet<>(previous.paths());
+        paths.add(path);
+        localHeads.put(branch, new LocalHead(previous.root(), tip, java.util.Set.copyOf(paths)));
+    }
+
+    private void noteLocalPull(String repo, String head, String base, JSONObject made) {
+        if (!chosen || !repo.equalsIgnoreCase(github.repo) || head.equals(base)) return;
+        LocalHead commits = localHeads.get(head);
+        if (commits == null || commits.paths().isEmpty()) return;
+        LocalPull candidate = new LocalPull(repo, made.optInt("number"), head, base, commits);
+        if (candidate.matches(made) && "open".equals(made.optString("state"))
+                && Boolean.FALSE.equals(made.opt("draft")) && !made.optBoolean("merged"))
+            localPulls.put(candidate.number(), candidate);
+    }
+
     private MergeTask mergeTask = MergeTask.from(null, "");
     private MergeTask lastRequest = mergeTask;
     private String reviewedHead = "", reviewedBase = "";
@@ -246,6 +290,7 @@ final class GitHubRunner extends WorkTools {
         JSONObject made = (JSONObject) call("POST", GitHubFunctions.API + "/repos/" + repo + "/pulls", body.toString(), "application/json").json;
         int number = made.optInt("number");
         if (number > 0) openedPulls.merge(repo.toLowerCase(java.util.Locale.ROOT), number, (one, two) -> one.equals(two) ? one : -1);
+        noteLocalPull(repo, head, base, made);
         return ok().put("number", made.optInt("number")).put("url", made.optString("html_url"));
     }
     /** App-owned proposal application: one new branch/ref, never an update to an existing branch. */
@@ -395,8 +440,16 @@ final class GitHubRunner extends WorkTools {
         Reply found = call("GET", GitHubFunctions.API + "/repos/" + repo + "/branches/" + GitHubFunctions.encodePath(branch), null, null, true);
         if (found.status == 404) {
             String from = base == null || base.isBlank() ? main : base.strip(), sha = startPoint(repo, from);
-            call("POST", GitHubFunctions.API + "/repos/" + repo + "/git/refs", new JSONObject().put("ref", "refs/heads/" + branch).put("sha", sha).toString(), "application/json");
+            Reply created = call("POST", GitHubFunctions.API + "/repos/" + repo + "/git/refs", new JSONObject().put("ref", "refs/heads/" + branch).put("sha", sha).toString(), "application/json");
             createdFrom = from + " @ " + sha;
+            if (chosen && repo.equalsIgnoreCase(github.repo)) {
+                localHeads.remove(branch);
+                localPulls.values().removeIf(pr -> pr.head().equals(branch));
+                if (created.status == 201 && created.json instanceof JSONObject ref
+                        && ("refs/heads/" + branch).equals(ref.optString("ref"))
+                        && ref.optJSONObject("object") != null && sha.equalsIgnoreCase(ref.optJSONObject("object").optString("sha")))
+                    localHeads.put(branch, new LocalHead(sha, sha, java.util.Set.of()));
+            }
         } else if (found.status >= 300) throw new IllegalStateException(found.error);
         return branch;
     }
@@ -421,7 +474,9 @@ final class GitHubRunner extends WorkTools {
     private JSONObject put(String repo, String path, String branch, String content, String sha, String message) throws Exception {
         JSONObject body = new JSONObject().put("message", message).put("branch", branch).put("content", Base64.getEncoder().encodeToString(content.getBytes(StandardCharsets.UTF_8)));
         if (sha != null && !sha.isBlank()) body.put("sha", sha);
-        return (JSONObject) call("PUT", GitHubFunctions.contents(repo, path, null), body.toString(), "application/json").json;
+        JSONObject result = (JSONObject) call("PUT", GitHubFunctions.contents(repo, path, null), body.toString(), "application/json").json;
+        noteLocalCommit(repo, branch, path, result);
+        return result;
     }
     private <T> T readWithReconnect(java.util.concurrent.Callable<T> operation) throws Exception {
         for (int attempt = 0; ; attempt++) {
