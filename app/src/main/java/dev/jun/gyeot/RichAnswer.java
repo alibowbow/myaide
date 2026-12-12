@@ -57,6 +57,8 @@ final class RichAnswer {
         default void cite(String url) { open(url); }
         /** The visual block, full screen. */
         void expand(RichBlocks.Block block);
+        /** HTML 자동 실행 여부. 작업창은 사용자가 직접 열기 전까지 WebView를 만들지 않는다. */
+        default boolean inlineHtml() { return true; }
         /** A long press anywhere on the answer: the message menu, dropping from at (the part held). */
         void menu(View at);
         /** Loads a drawn picture's private copy into the view, off the main thread; a missing one shows a placeholder. */
@@ -588,7 +590,9 @@ final class RichAnswer {
         card.addView(header);
         WebView web = null;
         // A phone without a working WebView (being updated, disabled) still shows the answer: the visual's source instead.
-        if (live) try { web = sandbox(context, host, false); } catch (RuntimeException unavailable) { return code(context, ui, new RichBlocks.Block(RichBlocks.Kind.CODE, block.lang(), block.text(), List.of()), host); }
+        // 저장된 답과 스트리밍 중인 답에 동일하게 적용한다. 수동 열기는 기존 전체 화면 샌드박스를 사용한다.
+        boolean inline = live && (block.kind() != RichBlocks.Kind.HTML || host.inlineHtml());
+        if (inline) try { web = sandbox(context, host, false); } catch (RuntimeException unavailable) { return code(context, ui, new RichBlocks.Block(RichBlocks.Kind.CODE, block.lang(), block.text(), List.of()), host); }
         if (web != null) {
             card.addView(web, new LinearLayout.LayoutParams(-1, ui.dp(START_VISUAL_DP)));
             fit(web, ui);
