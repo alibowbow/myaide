@@ -12,6 +12,18 @@ public final class Reasoning {
         "default_reasoning_level", "default_reasoning_effort", "defaultReasoningEffort", "supports_reasoning"};
     private static final List<String> ORDER = List.of("none", "minimal", "low", "medium", "high", "xhigh", "max", "ultra");
     private Reasoning() {}
+    /**
+     * GPT-6.3 Astra's persistent reasoning (2026-12-11, 준: "6.3은 persistant모드가 추가됐어"): not a depth but up to 24 hours
+     * for a turn, tools' waiting included. Offered as one more choice beside the levels of the models that have it; sent as
+     * reasoning.experimental.persistent.deadline "24h" with no effort and the hosted clock tool (openai-python's Reasoning
+     * type: "set deadline to "24h", enable the clock tool, and omit reasoning.effort"; OpenAiProtocol.request).
+     */
+    public static final String PERSISTENT = "persistent";
+    /** The models that take it: GPT-6.3 Astra and its dated snapshots. */
+    public static boolean persistentModel(String id) {
+        String family = id == null ? "" : id.toLowerCase(Locale.ROOT).replaceFirst("-\\d{4}-\\d{2}-\\d{2}$", "");
+        return family.equals("gpt-6.3-astra");
+    }
     /** How deep a level thinks: none 0 … ultra 7 (unknown and the model default -1), for listing them shallow to deep. */
     public static int rank(String effort) { return ORDER.indexOf(effort == null ? "" : effort); }
     /**
@@ -22,7 +34,8 @@ public final class Reasoning {
     public static String forVoice(Profile p, String chosen) {
         if (p == null) return chosen == null ? "" : chosen;
         String c = p.normalize(chosen == null ? "" : chosen);
-        if (!c.isEmpty()) return c;
+        // A spoken turn never thinks for hours: persistent (GPT-6.3 Astra's 24-hour mode) is taken as no choice here.
+        if (!c.isEmpty() && !PERSISTENT.equals(c)) return c;
         int d = rank(p.defaultEffort);
         return p.efforts.contains("low") && (d < 0 || d > rank("low")) ? "low" : "";
     }
@@ -71,6 +84,7 @@ public final class Reasoning {
             case "xhigh" -> "Extra High";
             case "max" -> "Max";
             case "ultra" -> "Ultra";
+            case PERSISTENT -> "Persistent";
             default -> "기본";
         };
     }
@@ -91,6 +105,7 @@ public final class Reasoning {
             case "xhigh" -> "Extra high · 매우 높음";
             case "max" -> "Max · 최대";
             case "ultra" -> "Ultra · 최고";
+            case PERSISTENT -> "Persistent · 지속 추론";
             default -> "모델 기본값";
         };
     }
@@ -102,6 +117,13 @@ public final class Reasoning {
         return profile(id, (JSONObject) null);
     }
     public static Profile profile(String id, JSONObject model) {
+        Profile p = levels(id, model);
+        // Persistent beside the levels where the model has it (an advertised list rarely names it: it is no level).
+        if (!persistentModel(id) || p.efforts.isEmpty() || p.efforts.contains(PERSISTENT)) return p;
+        List<String> with = new ArrayList<>(p.efforts); with.add(PERSISTENT);
+        return new Profile(with, p.defaultEffort, p.advertised, p.known);
+    }
+    private static Profile levels(String id, JSONObject model) {
         if (model != null) {
             if (model.has("supports_reasoning") && !model.optBoolean("supports_reasoning", true)) return new Profile(List.of(), "", true, true);
             for (String key : new String[]{"supported_reasoning_levels", "supported_reasoning_efforts", "supportedReasoningEfforts", "reasoningEfforts"}) {
@@ -122,7 +144,8 @@ public final class Reasoning {
         String family = id == null ? "" : id.toLowerCase(Locale.ROOT).replaceFirst("-\\d{4}-\\d{2}-\\d{2}$", "");
         Profile fallback = switch (family) {
             // GPT-6.2 Astra and Sol: their model pages say only that none is rejected, so each keeps the levels of the model it follows.
-            case "gpt-6-astra", "gpt-6.2-astra" -> fallback("", "low", "medium", "high", "xhigh", "max");
+            // GPT-6.3 Astra (2026-12-11) follows 6.2 Astra; advertised levels still win.
+            case "gpt-6-astra", "gpt-6.2-astra", "gpt-6.3-astra" -> fallback("", "low", "medium", "high", "xhigh", "max");
             case "gpt-6.1-sol", "gpt-6.2-sol" -> fallback("medium", "low", "medium", "high", "xhigh", "max");
             case "gpt-6.1-terra" -> fallback("medium", "none", "low", "medium", "high", "xhigh", "max"); // API model page, 2026-10-27; advertised levels still win.
             case "gpt-6-sol", "gpt-6-luna", "gpt-5.6", "gpt-5.6-sol", "gpt-5.6-terra", "gpt-5.6-luna" -> fallback("medium", "none", "low", "medium", "high", "xhigh", "max");
@@ -175,8 +198,10 @@ public final class Reasoning {
         if (status != 400 && status != 422) return false;
         JSONObject error = body.optJSONObject("error"); if (error == null) error = body;
         String param = error.optString("param"), message = OpenAiProtocol.message(body, "").toLowerCase(Locale.ROOT);
-        return param.equals("reasoning.effort") || param.equals("reasoning_effort") || param.equals("reasoning")
-            || message.contains("reasoning_effort") || message.contains("reasoning.effort") || (message.contains("reasoning") && message.contains("effort"));
+        return param.equals("reasoning.effort") || param.equals("reasoning_effort") || param.equals("reasoning") || param.startsWith("reasoning.experimental")
+            || message.contains("reasoning_effort") || message.contains("reasoning.effort") || (message.contains("reasoning") && message.contains("effort"))
+            // Persistent refused (a connection or plan without it, or its clock tool): the model's default, said under the answer.
+            || message.contains("persistent") || message.contains("reasoning.experimental") || message.matches("(?s).*\\bclock\\b.*");
     }
     /** A level at most 낮음 (low) when the model takes low; a lighter one (none, minimal, low) as it is. Plain Java. */
     public static String atMostLow(String chosen, List<String> levels) {

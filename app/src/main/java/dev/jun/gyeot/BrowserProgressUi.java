@@ -140,22 +140,44 @@ final class BrowserProgressUi {
 
     /** Same toolbar footprint; an indeterminate arc conveys activity, never percentage complete. */
     static final class Indicator extends ImageView {
-        private final Paint ring = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint ring = new Paint(Paint.ANTI_ALIAS_FLAG), dot = new Paint(Paint.ANTI_ALIAS_FLAG);
         private boolean running;
+        /** 0 for none; otherwise the color of the small dot at the AI mark's upper right (확인 필요 or 오류), so the mark itself never changes. */
+        private int badge;
         Indicator(Context context) {
             super(context);
             ring.setStyle(Paint.Style.STROKE);
             ring.setStrokeCap(Paint.Cap.ROUND);
+            dot.setStyle(Paint.Style.FILL);
         }
         void running(boolean value) { if (running != value) { running = value; invalidate(); } }
         boolean running() { return running; }
+        void badge(int color) {
+            if (badge == color) return;
+            boolean appears = badge == 0 && color != 0;
+            badge = color; invalidate();
+            // A small pop when the dot first shows, so the change is noticed; still when animations are off.
+            if (appears && ValueAnimator.areAnimatorsEnabled()) {
+                animate().cancel(); setScaleX(0.86f); setScaleY(0.86f);
+                animate().scaleX(1f).scaleY(1f).setDuration(320).setInterpolator(new android.view.animation.OvershootInterpolator(3f)).start();
+            }
+        }
+        int badge() { return badge; }
         @Override protected void onDraw(Canvas canvas) {
             super.onDraw(canvas);
+            float d = getResources().getDisplayMetrics().density;
+            if (badge != 0) {
+                // On the bubble's upper-right corner (24-unit grid ~ 19.4, 5.4), cut out of the toolbar with a ring of its color.
+                float w = getWidth() - getPaddingLeft() - getPaddingRight(), h = getHeight() - getPaddingTop() - getPaddingBottom();
+                float s = Math.min(w, h) / 24f, ox = getPaddingLeft() + (w - 24 * s) / 2f, oy = getPaddingTop() + (h - 24 * s) / 2f;
+                float cx = ox + 19.6f * s, cy = oy + 5.2f * s, r = 3.4f * d;
+                dot.setColor(Ui.CARD); canvas.drawCircle(cx, cy, r + 1.6f * d, dot);
+                dot.setColor(badge); canvas.drawCircle(cx, cy, r, dot);
+            }
             if (!running) return;
-            float density = getResources().getDisplayMetrics().density;
-            float radius = Math.max(0, Math.min(getWidth(), getHeight()) / 2f - 5 * density);
+            float radius = Math.max(0, Math.min(getWidth(), getHeight()) / 2f - 5 * d);
             ring.setColor(Ui.ACCENT);
-            ring.setStrokeWidth(1.8f * density);
+            ring.setStrokeWidth(1.8f * d);
             float angle = ValueAnimator.areAnimatorsEnabled() ? (SystemClock.uptimeMillis() % 1600L) * 360f / 1600f : -90;
             float x = getWidth() / 2f, y = getHeight() / 2f;
             canvas.drawArc(x - radius, y - radius, x + radius, y + radius, angle, 80, false, ring);

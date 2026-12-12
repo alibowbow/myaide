@@ -13,7 +13,8 @@ import javax.crypto.spec.GCMParameterSpec;
 
 /** Credentials encrypted with an Android Keystore AES-GCM key; preferences are excluded from backup. */
 final class SecretStore {
-    static final String GROK = "grokOAuth", NIM = "nvidiaNim";
+    // 기존 Grok 로그인은 기존 키에 그대로 보존한다. 두 번째 계정도 Android Keystore로 별도 암호화한다.
+    static final String GROK = "grokOAuth", GROK_SECOND = "grokOAuthSecond", NIM = "nvidiaNim";
     /** Groq's API key (console.groq.com), sent only to api.groq.com (GroqAccount). */
     static final String GROQ = "groq";
     /** Typecast's API key (typecast.ai), sent only to api.typecast.ai for 퍼레's voice (TypecastAccount). */

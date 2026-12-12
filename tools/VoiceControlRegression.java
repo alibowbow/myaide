@@ -686,6 +686,51 @@ final class VoiceControlRegression {
     }
 
     /** 2026-12-11 13:14: split screen said is done with no AI (one app beside the front one, or two), each name an installed app. */
+    /**
+     * 2026-12-11 (준: "클로드앱과 클로드듀엣앱을 구분못해", "클로드듀엣앱을 자꾸 클로드를 열어서 음성대화를 켜"): Claude Duet is
+     * Anthropic's second app, shown as "Claude Duet". No label was "클로드듀엣" nor began with it nor sounded like it (Hangul
+     * against Latin), so the model chose, and 클로드 was all it heard: Claude, its voice chat on. Each word said now meets a
+     * word of the label: the alias (클로드 claude) or the loanword's sound (듀엣 duet, 뮤직 music).
+     */
+    private static void duet1211() {
+        java.util.Map<String, String> al = java.util.Map.of("클로드", "claude", "유튜브", "youtube", "크롬", "chrome", "카톡", "카카오톡");
+        List<String> apps = List.of("Claude", "Claude Duet", "ChatGPT", "Gemini", "YouTube", "YouTube Music", "Chrome", "카카오톡", "카카오맵", "Netflix", "Telegram", "Discord", "TMAP", "X");
+        for (String[] w : new String[][]{{"클로드", "Claude"}, {"클로드 앱", "Claude"}, {"클로드 듀엣", "Claude Duet"}, {"클로드듀엣", "Claude Duet"},
+                {"클로드 듀엣 앱", "Claude Duet"}, {"클로드듀엣앱", "Claude Duet"}, {"듀엣", "Claude Duet"}, {"Claude 듀엣", "Claude Duet"},
+                {"유튜브 뮤직", "YouTube Music"}, {"유튜브", "YouTube"}, {"넷플릭스", "Netflix"}, {"텔레그램", "Telegram"}, {"디스코드", "Discord"}})
+            same(w[1], dev.jun.gyeot.core.AppNames.one(w[0], apps, al, false), "the app said: " + w[0]);
+        for (String w : new String[]{"클로드", "클로드 듀엣", "클로드듀엣앱", "유튜브 뮤직"})
+            same(dev.jun.gyeot.core.AppNames.one(w, apps, al, false), dev.jun.gyeot.core.AppNames.one(w, apps, al, true), "while a song plays too: " + w);
+        same(null, dev.jun.gyeot.core.AppNames.one("듀엣", apps, al, true), "while a song plays a lone 듀엣 is a lyric's");
+        for (String w : new String[]{"다크 모드", "모델 변경 메뉴", "티비", "에어컨", "노래", "하늘", "듀엣 곡", "클로드 모네", "카카오"})
+            same(null, dev.jun.gyeot.core.AppNames.one(w, apps, al, false), "no app: " + w);
+        // Claude alone installed: 클로드 듀엣 is not Claude.
+        same(null, dev.jun.gyeot.core.AppNames.one("클로드 듀엣", List.of("Claude", "Chrome"), al, false), "no Claude Duet, not Claude");
+        // Were it shown as Duet: the maker's name then the app's own word.
+        List<String> duet = List.of("Claude", "Duet", "YouTube");
+        for (String w : new String[]{"클로드 듀엣", "클로드듀엣", "듀엣"}) same("Duet", dev.jun.gyeot.core.AppNames.one(w, duet, al, false), "shown as Duet: " + w);
+        same("Claude", dev.jun.gyeot.core.AppNames.one("클로드", duet, al, false), "클로드 is still Claude");
+        // The model's open_app "Claude" for "클로드 듀엣 열어 줘": the owner's words win; "클로드 열어 줘" keeps Claude.
+        same("Claude Duet", dev.jun.gyeot.core.AppNames.insteadOf("Claude", "클로드 듀엣", apps, al), "the words said, not the model's Claude");
+        same(null, dev.jun.gyeot.core.AppNames.insteadOf("Claude", "클로드", apps, al), "클로드 said: Claude stays");
+        same(null, dev.jun.gyeot.core.AppNames.insteadOf("Claude Duet", "클로드 듀엣", apps, al), "already the one said");
+        same("YouTube Music", dev.jun.gyeot.core.AppNames.insteadOf("YouTube", "유튜브 뮤직", apps, al), "유튜브 뮤직 said, YouTube chosen");
+        check(dev.jun.gyeot.core.AppNames.sameName("클로드 듀엣", "Claude Duet", al), "word for word the label");
+        check(!dev.jun.gyeot.core.AppNames.sameName("클로드", "Claude Duet", al), "half the label is not it");
+        // Two apps shown by one name: the package says which.
+        check(dev.jun.gyeot.core.AppNames.namedBy("클로드 듀엣", "Claude com anthropic duet", al), "듀엣 in the package");
+        check(!dev.jun.gyeot.core.AppNames.namedBy("클로드 듀엣", "Claude com anthropic claude", al), "not in Claude's");
+        // Whole orders, no model asked.
+        java.util.function.BiFunction<String, Boolean, String> app = (n, exact) -> dev.jun.gyeot.core.AppNames.one(n, apps, al, exact);
+        for (String[] w : new String[][]{{"클로드 듀엣 앱 열어 줘", "Claude Duet"}, {"클로드듀엣 켜 줘", "Claude Duet"}, {"클로드 듀엣 열어줄래?", "Claude Duet"},
+                {"클로드 듀엣 앱 들어가 줘", "Claude Duet"}, {"듀엣 열어 줘", "Claude Duet"}, {"클로드 열어 줘", "Claude"}}) {
+            dev.jun.gyeot.core.VoiceWords.Local l = dev.jun.gyeot.core.VoiceWords.local(w[0], false, false, false, List.of(), app);
+            same("open_app", l.act() == null ? null : l.act().optString("tool"), "opened with no model: " + w[0]);
+            same(w[1], l.act() == null ? null : l.act().optString("app"), "the app: " + w[0]);
+        }
+        dev.jun.gyeot.core.VoiceWords.Local shut = dev.jun.gyeot.core.VoiceWords.local("클로드 듀엣 꺼 줘", false, false, false, List.of(), app);
+        same("Claude Duet", shut.act() == null ? null : shut.act().optString("app"), "and closed by its name");
+    }
     private static void split1211() {
         java.util.Map<String, String> apps = java.util.Map.of("트레이딩뷰", "TradingView", "네이버 지도", "네이버 지도", "네이버지도", "네이버 지도", "유튜브", "YouTube", "카톡", "카카오톡", "크롬", "Chrome");
         java.util.function.BiFunction<String, Boolean, String> app = (n, exact) -> apps.get(n.strip());
@@ -833,7 +878,7 @@ final class VoiceControlRegression {
         drive1202();
         review1202();
         drive1203();
-        drive1204(); neon1204(); brief1204(); ask1204(); record0129(); reach1204(); dial1205(); day1205(); quiet1205(); front1205(); noise1205(); reroute1205(); lp1206(); chart1206(); web1206(); hints1206(); scribe1626(); selfControl1207(); record1208(); talk1909(); width1909(); room1930(); record1932(); width2139(); log2139(); record0233(); screen1209(); hold0919(); shot1210(); width0616(); split1211();
+        drive1204(); neon1204(); brief1204(); ask1204(); record0129(); reach1204(); dial1205(); day1205(); quiet1205(); front1205(); noise1205(); reroute1205(); lp1206(); chart1206(); web1206(); hints1206(); scribe1626(); selfControl1207(); record1208(); talk1909(); width1909(); room1930(); record1932(); width2139(); log2139(); record0233(); screen1209(); hold0919(); shot1210(); width0616(); split1211(); duet1211();
         System.out.println("Voice control regression checks passed: " + checked);
     }
 

@@ -1,5 +1,6 @@
 package dev.jun.gyeot;
 
+import dev.jun.gyeot.core.Engine3dShot;
 import dev.jun.gyeot.core.GitHubFunctions;
 import dev.jun.gyeot.core.GitHubTools;
 import dev.jun.gyeot.core.MergeTask;
@@ -32,6 +33,50 @@ final class GitHubRunner extends WorkTools {
     private final Map<String, String> defaults = new LinkedHashMap<>();
     private final Map<String, Integer> openedPulls = new LinkedHashMap<>();
 
+    // 자동 병합 후보의 출처만 기록한다. 후보라고 해서 병합 권한이 생기는 것은 아니다.
+    // 다른 실행의 브랜치, 모델이 언급한 PR 번호, 협업 알림으로는 이 기록을 만들 수 없다.
+    private record LocalHead(String root, String tip, java.util.Set<String> paths) {}
+    private record LocalPull(String repo, int number, String head, String base, LocalHead commits) {
+        boolean matches(JSONObject pr) {
+            return number > 0 && pr != null && pr.optInt("number") == number
+                && refMatches(pr.optJSONObject("head"), head, commits.tip())
+                && refMatches(pr.optJSONObject("base"), base, commits.root());
+        }
+        private boolean refMatches(JSONObject ref, String branch, String sha) {
+            if (ref == null || ref.optJSONObject("repo") == null) return false;
+            return repo.equalsIgnoreCase(ref.optJSONObject("repo").optString("full_name"))
+                && branch.equals(ref.optString("ref")) && sha.equalsIgnoreCase(ref.optString("sha"));
+        }
+    }
+    private final Map<String, LocalHead> localHeads = new LinkedHashMap<>();
+    private final Map<Integer, LocalPull> localPulls = new LinkedHashMap<>();
+
+    private void noteLocalCommit(String repo, String branch, String path, JSONObject result) {
+        if (!chosen || !repo.equalsIgnoreCase(github.repo)) return;
+        LocalHead previous = localHeads.remove(branch);
+        localPulls.values().removeIf(pr -> pr.head().equals(branch));
+        if (previous == null) return;
+        JSONObject commit = result == null ? null : result.optJSONObject("commit");
+        JSONArray parents = commit == null ? null : commit.optJSONArray("parents");
+        if (parents == null || parents.length() != 1 || parents.optJSONObject(0) == null
+                || !previous.tip().equalsIgnoreCase(parents.optJSONObject(0).optString("sha"))) return;
+        String tip = commit.optString("sha").toLowerCase(java.util.Locale.ROOT);
+        if (!tip.matches("[0-9a-f]{40}") || tip.equals(previous.tip())) return;
+        java.util.Set<String> paths = new java.util.LinkedHashSet<>(previous.paths());
+        paths.add(path);
+        localHeads.put(branch, new LocalHead(previous.root(), tip, java.util.Set.copyOf(paths)));
+    }
+
+    private void noteLocalPull(String repo, String head, String base, JSONObject made) {
+        if (!chosen || !repo.equalsIgnoreCase(github.repo) || head.equals(base)) return;
+        LocalHead commits = localHeads.get(head);
+        if (commits == null || commits.paths().isEmpty()) return;
+        LocalPull candidate = new LocalPull(repo, made.optInt("number"), head, base, commits);
+        if (candidate.matches(made) && "open".equals(made.optString("state"))
+                && Boolean.FALSE.equals(made.opt("draft")) && !made.optBoolean("merged"))
+            localPulls.put(candidate.number(), candidate);
+    }
+
     private MergeTask mergeTask = MergeTask.from(null, "");
     private MergeTask lastRequest = mergeTask;
     private String reviewedHead = "", reviewedBase = "";
@@ -50,7 +95,35 @@ final class GitHubRunner extends WorkTools {
         this.github = github; this.cancel = cancel; this.stopped = stopped; this.transport = transport;
     }
     boolean write() { return github.write; }
-    @Override JSONArray declarations() { return GitHubFunctions.declarations(github.write); }
+    // 설정에서 발급한 허용은 작업 시작 시 한 번 연결한다. 모델 인수나 다른 방의 알림으로 설정할 수 없다.
+    private String autoBase = "";
+    private java.util.function.BooleanSupplier autoGrant;
+    private final java.util.Set<Integer> autoRead = new java.util.HashSet<>();
+    private final Map<Integer, Map<String, String>> autoDiffs = new LinkedHashMap<>();
+    private final java.util.Set<Integer> autoSent = new java.util.HashSet<>();
+
+    void enableWorkAutoMerge(String base, java.util.function.BooleanSupplier stillAllowed) {
+        if (!chosen || !github.write || autoGrant != null || stillAllowed == null || base == null || base.isBlank()) return;
+        String checked = GitHubFunctions.branch(base);
+        if (!checked.equals(base) || checked.startsWith("refs/") || checked.contains("//") || checked.endsWith(".")) return;
+        autoBase = checked;
+        autoGrant = stillAllowed;
+    }
+    private boolean autoAllowed() {
+        if (autoGrant == null || autoBase.isEmpty() || !github.write || !chosen || mergeTask.requested || lastRequest.requested
+                || stopped.getAsBoolean() || Thread.currentThread().isInterrupted()) return false;
+        try { return autoGrant.getAsBoolean(); }
+        catch (RuntimeException unavailable) { return false; }
+    }
+    @Override JSONArray declarations() {
+        JSONArray functions = GitHubFunctions.declarations(github.write);
+        if (autoAllowed()) for (int i = 0; i < functions.length(); i++) {
+            JSONObject f = functions.optJSONObject(i);
+            if (f != null && GitHubFunctions.MERGE.equals(f.optString("name")))
+                dev.jun.gyeot.core.Jsons.put(f, "description", "설정에서 허용한 대상에 이 실행이 직접 만든 PR만 병합합니다. PR과 전체 diff를 실제로 읽고 검토한 뒤 호출하세요. 현재 커밋과 GitHub 검사를 앱이 재확인합니다. 사용자 보류 지시가 있으면 호출하지 마세요.");
+        }
+        return functions;
+    }
     boolean inspectMerge(JSONArray turns) {
         MergeTask next = MergeTask.from(turns, github.repo);
         next = next.withOpenedPr(openedPulls.getOrDefault(next.repo.toLowerCase(java.util.Locale.ROOT), 0));
@@ -79,13 +152,43 @@ final class GitHubRunner extends WorkTools {
     /** The repository is the one on the conversation's own picker (a 작업창 room): what the user asks about is looked for there first. */
     private boolean chosen;
     GitHubRunner chosen() { chosen = true; return this; }
+
+    /** 설정의 사전 허용을 좁히는 조건이다. 이 함수의 결과만으로 권한을 발급하지 않는다.
+     * WorkBook.authority가 표시한 현재 실행의 사용자 지시만 받는다. 명시적인 병합 요청은
+     * 기존 MergeTask 경로에서 따로 처리하고, 애매한 표현은 자동 병합에서 제외한다. */
+    static boolean workChangeAllowsAutoMerge(String authority) {
+        if (authority == null || authority.isBlank() || authority.length() > 4000) return false;
+        String prefix = dev.jun.gyeot.core.AutomationGate.AUTHORITY_LINE;
+        StringBuilder original = new StringBuilder();
+        for (String line : authority.split("\n")) {
+            if (line.isBlank()) continue;
+            if (!line.startsWith(prefix)) return false;
+            original.append(line.substring(prefix.length()).strip()).append(' ');
+        }
+        String text = java.text.Normalizer.normalize(original.toString(), java.text.Normalizer.Form.NFKC)
+            .strip().toLowerCase(java.util.Locale.ROOT);
+        if (text.isBlank() || text.matches("(?s).*[?`\"“”‘’<>].*") || text.contains("://")) return false;
+        String compact = text.replaceAll("[\\s\\p{Z}]+", "");
+        if (compact.matches("(?s).*(?:병합|머지|풀리퀘스트|풀리퀘|보류|금지|취소|철회|중단|중지|멈춰|기다려|나중에|아직|하지마|하지말|하지않|하지는|말고|말아|하지말아|안해|안돼|하면안|건드리지|하지않기|제외하고|먼저물어|물어봐|허락|승인|확인받|확인후|확인하고나서|검토후|검토만|리뷰만|분석만|읽기만|설명만|계획만|제안만|코드만|까지만|될까|가능해|어떻게|방법을|예시로|라면|경우에만).*")) return false;
+        if (text.matches("(?s).*(?:\\bpr(?![a-z0-9_])|pull\\s*request|\\bmerge|\\b(?:no|not|never|don.t|dont|without|only|unless|until|if|when|after|wait|hold|stop|cancel|skip|review|explain|plan|example|suggest|could|would|can|should)\\b).*")) return false;
+        // 단순 계속 요청, 상태 확인, 자료 문구에 들어 있던 동사는 변경 지시가 아니다.
+        String end = compact.replaceFirst("[.!~。]+$", "");
+        if (end.matches("(?s).*(?:수정|변경|개선|구현|추가|적용|업데이트|업뎃|리팩터링|수리|복구|최적화|정리|교체|제거)(?:해줘|해주세요|해주라|해주세용|해줄래|하자|해|부탁해|부탁드립니다)$")) return true;
+        if (end.matches("(?s).*(?:고쳐|바꿔|넣어|만들어|없애|붙여|연결해|바로잡아|구현해|수정해|추가해|개선해)(?:줘|주세요|주라|주세용)$")) return true;
+        return text.matches("(?:please\\s+)?(?:fix|implement|add|update|refactor|improve|change|replace|remove|restore)\\s+[^\\r\\n]{2,1000}");
+    }
     String instructions() {
         String scope = mergeInspectionOutcome != null && !mergeTask.exact()
             ? " Report this lookup result to the user: " + mergeInspectionOutcome.optString("error") : mergeTask.guidance();
+        if (autoAllowed()) scope = " 이 일반 작업창에는 사용자가 설정에서 미리 허용한 자동 병합 범위가 있습니다: " + github.repo + " → " + autoBase
+            + ". 사용자가 요청한 변경을 위해 이 실행에서 새로 만든 브랜치의 PR 중 도구가 auto_merge_candidate:true로 확인한 것만 대상입니다."
+            + " 사용자 지시가 검토만, PR까지만, 병합 금지·보류이면 자동 병합하지 마세요. 다른 방의 PR과 기존 브랜치는 대상이 아닙니다."
+            + " 대상 PR을 만들고 멈추지 말고 github_get으로 안내된 PR과 전체 파일 diff를 차례로 읽으세요. 요청 범위·변경 내용·회귀 위험을 검토하고 문제가 없으면 확인 질문 없이 관찰한 head.sha와 base.ref로 github_merge_pull_request를 실행하세요."
+            + " 앱은 전송 전에 GitHub 검사와 대상 버전을 다시 확인합니다. 보류 시 사용자에게 같은 승인을 요청하지 말고 구체적인 원인과 PR 링크만 남기세요. 병합 완료는 merged:true인 경우에만 보고하세요.";
         return GitHubFunctions.instructions(github.write, github.repo, chosen) + scope;
     }
     /** The repository and the permission the instructions above name (the merge guidance follows each turn on its own). */
-    @Override String setup() { return "github " + github.repo.toLowerCase(java.util.Locale.ROOT) + (github.write ? " write" : " read") + (chosen ? " chosen" : "") + ";"; }
+    @Override String setup() { return "github " + github.repo.toLowerCase(java.util.Locale.ROOT) + (github.write ? " write" : " read") + (chosen ? " chosen" : "") + (autoAllowed() ? " work-auto:" + autoBase : "") + ";"; }
     boolean mergeNeedsAction() { return github.write && mergeTask.exact() && !mergeAttempted && mergeOutcome == null && mergeInspectionOutcome == null; }
     JSONObject mergeInspectionResult() { return mergeInspectionOutcome; }
 
@@ -104,6 +207,7 @@ final class GitHubRunner extends WorkTools {
                 case GitHubFunctions.WRITE -> writeFile(args);
                 case GitHubFunctions.PULL -> pull(args);
                 case GitHubFunctions.MERGE -> {
+                    if (!mergeTask.requested && autoGrant != null) yield automaticMerge(args);
                     JSONObject result = merge(args);
                     if (!mergeAttempted && !result.optBoolean("merged")) yield result.put("unchanged", true);
                     mergeOutcome = result;
@@ -170,7 +274,10 @@ final class GitHubRunner extends WorkTools {
                     mergeInspectionOutcome = GitHubFunctions.failure("PR의 GitHub 검사가 진행 중이거나 성공하지 않았어요. 검사 결과를 확인한 뒤 다시 요청해 주세요.");
             }
         }
-        JSONObject answer = ok().put("data", GitHubFunctions.clip(String.valueOf(GitHubFunctions.compactGet(route, reply.json))));
+        String rawData = String.valueOf(GitHubFunctions.compactGet(route, reply.json));
+        String visible = GitHubFunctions.clip(rawData);
+        JSONObject answer = ok().put("data", visible);
+        if (!localPulls.isEmpty() && autoAllowed()) observeAutoReview(path, reply.json, rawData.equals(visible), answer);
         return already.isEmpty() ? answer : answer.put("note", already);
     }
     /** The PR of the request now being merged (the first, then each next one after a merge). */
@@ -245,7 +352,19 @@ final class GitHubRunner extends WorkTools {
         JSONObject made = (JSONObject) call("POST", GitHubFunctions.API + "/repos/" + repo + "/pulls", body.toString(), "application/json").json;
         int number = made.optInt("number");
         if (number > 0) openedPulls.merge(repo.toLowerCase(java.util.Locale.ROOT), number, (one, two) -> one.equals(two) ? one : -1);
-        return ok().put("number", made.optInt("number")).put("url", made.optString("html_url"));
+        noteLocalPull(repo, head, base, made);
+        JSONObject result = ok().put("number", made.optInt("number")).put("url", made.optString("html_url"));
+        if (autoAllowed() && repo.equalsIgnoreCase(github.repo)) {
+            LocalPull p = localPulls.get(number);
+            boolean candidate = p != null && p.base().equals(autoBase) && p.head().equals(head) && p.matches(made);
+            result.put("auto_merge_candidate", candidate);
+            if (candidate) {
+                String route = "repos/" + repo + "/pulls/" + number;
+                result.put("review_pr", route).put("review_files", route + "/files?per_page=100")
+                    .put("note", "현재 실행의 자동 병합 후보예요. 지정한 두 경로를 순서대로 읽고 변경 내용을 검토하세요. 검토를 통과하면 다시 묻지 말고 병합 도구를 호출하세요.");
+            } else result.put("note", "현재 실행이 만든 브랜치·커밋 연결 또는 허용 대상이 일치하지 않아 자동 병합에서 제외했어요.");
+        }
+        return result;
     }
     /** App-owned proposal application: one new branch/ref, never an update to an existing branch. */
     JSONObject commitFiles(String repo, String branch, JSONArray files, String message) throws Exception {
@@ -295,6 +414,117 @@ final class GitHubRunner extends WorkTools {
             .put("note", "팀 제안을 새 브랜치의 한 커밋으로 반영했습니다. PR을 열고 검사 결과를 확인하세요. main은 변경하지 않았습니다.");
     }
 
+    private static boolean openLocal(LocalPull p, JSONObject pr) {
+        return p.matches(pr) && "open".equals(pr.optString("state")) && Boolean.FALSE.equals(pr.opt("draft"))
+            && Boolean.FALSE.equals(pr.opt("merged")) && pr.optInt("changed_files", -1) == p.commits().paths().size();
+    }
+
+    // 파일명만 받은 compare 요약, 잘린 응답, 바이너리, 다른 실행이 섞인 변경은 검토 근거로 인정하지 않는다.
+    private static Map<String, String> localDiff(LocalPull p, Object value) {
+        if (!(value instanceof JSONArray files) || files.length() == 0 || files.length() > 100
+                || files.length() != p.commits().paths().size()) return null;
+        Map<String, String> patches = new LinkedHashMap<>();
+        for (int i = 0; i < files.length(); i++) {
+            JSONObject file = files.optJSONObject(i);
+            if (file == null || !(file.opt("patch") instanceof String patch) || patch.isBlank()) return null;
+            String path = file.optString("filename"), status = file.optString("status");
+            if (!p.commits().paths().contains(path) || patches.containsKey(path)
+                    || !("added".equals(status) || "modified".equals(status)) || path.startsWith(".github/workflows/")) return null;
+            int adds = 0, removes = 0;
+            for (String line : patch.split("\n")) {
+                if (line.startsWith("+")) adds++;
+                if (line.startsWith("-")) removes++;
+            }
+            if (adds != file.optInt("additions", -1) || removes != file.optInt("deletions", -1) || adds + removes == 0) return null;
+            patches.put(path, status + "\n" + patch);
+        }
+        return patches;
+    }
+    private void observeAutoReview(String path, Object payload, boolean complete, JSONObject answer) throws Exception {
+        for (LocalPull p : localPulls.values()) {
+            if (!p.base().equals(autoBase) || autoSent.contains(p.number())) continue;
+            String url = GitHubFunctions.API + "/repos/" + p.repo() + "/pulls/" + p.number();
+            if (url.equalsIgnoreCase(path)) {
+                autoRead.remove(p.number()); autoDiffs.remove(p.number());
+                if (complete && payload instanceof JSONObject pr && openLocal(p, pr)) autoRead.add(p.number());
+                answer.put("auto_pr_verified", autoRead.contains(p.number()));
+            } else if ((url + "/files?per_page=100").equalsIgnoreCase(path)) {
+                autoDiffs.remove(p.number());
+                Map<String, String> changes = complete && autoRead.contains(p.number()) ? localDiff(p, payload) : null;
+                if (changes != null) autoDiffs.put(p.number(), changes);
+                answer.put("auto_diff_verified", changes != null);
+                if (changes == null) answer.put("auto_hold", "현재 PR에 포함된 변경 전체를 확인하지 못했어요. 일부만 읽은 상태로 자동 병합하지 않아요.");
+            }
+        }
+    }
+
+    private static JSONObject autoHold(String reason) throws Exception {
+        return GitHubFunctions.failure(reason).put("unchanged", true).put("auto_merge_held", true);
+    }
+
+    // GitHub의 빈 status 응답은 pending일 수 있다. 성공한 검사 0건을 통과로 해석하지 않는다.
+    static String autoCheckBlocker(String sha, JSONObject status, JSONObject checks) {
+        if (status == null || checks == null || !sha.equalsIgnoreCase(status.optString("sha"))) return "현재 커밋의 검사 응답을 확인하지 못했어요.";
+        JSONArray statuses = status.optJSONArray("statuses"), runs = checks.optJSONArray("check_runs");
+        if (statuses == null || runs == null || status.optInt("total_count", -1) != statuses.length()
+                || checks.optInt("total_count", -1) != runs.length()) return "GitHub 검사 목록이 불완전해요.";
+        if (statuses.length() > 0 && !"success".equals(status.optString("state"))) return "커밋 검사가 진행 중이거나 실패했어요.";
+        for (int i = 0; i < statuses.length(); i++) {
+            JSONObject item = statuses.optJSONObject(i);
+            if (item == null || !"success".equals(item.optString("state"))) return "성공하지 않은 커밋 검사가 있어요.";
+        }
+        int passed = statuses.length();
+        for (int i = 0; i < runs.length(); i++) {
+            JSONObject item = runs.optJSONObject(i);
+            if (item == null || !sha.equalsIgnoreCase(item.optString("head_sha"))) return "다른 커밋의 검사 결과가 섞여 있어요.";
+            if (!"completed".equals(item.optString("status"))) return "GitHub 검사가 아직 진행 중이에요.";
+            String conclusion = item.optString("conclusion");
+            if ("success".equals(conclusion)) passed++;
+            else if (!"neutral".equals(conclusion) && !"skipped".equals(conclusion)) return "성공하지 않은 GitHub 검사가 있어요: " + conclusion;
+        }
+        return passed > 0 ? "" : "현재 커밋에서 성공한 검사가 0건이라 자동 병합을 보류했어요.";
+    }
+
+    private JSONObject automaticMerge(JSONObject args) throws Exception {
+        if (!autoAllowed()) return autoHold("자동 병합 허용이 꺼졌거나 작업 범위가 바뀌었어요.");
+        String repo = GitHubFunctions.repo(args), text = String.valueOf(args.opt("number"));
+        if (!repo.equalsIgnoreCase(github.repo) || !text.matches("[1-9][0-9]{0,8}")) return autoHold("허용된 저장소와 PR 번호가 아니에요.");
+        int n = Integer.parseInt(text);
+        LocalPull p = localPulls.get(n);
+        if (p == null || !p.repo().equalsIgnoreCase(repo) || !autoBase.equals(p.base()) || !autoBase.equals(args.optString("base"))
+                || !p.commits().tip().equalsIgnoreCase(args.optString("expected_head_sha"))) return autoHold("현재 실행에서 만든 PR·커밋·대상 브랜치와 일치하지 않아요.");
+        if (autoSent.contains(n)) return GitHubFunctions.failure("이미 전송한 병합 요청이에요. PR 상태만 조회하세요.").put("outcome", "unknown");
+        if (!autoRead.contains(n) || !autoDiffs.containsKey(n)) return autoHold("PR과 전체 변경 내역을 먼저 읽고 검토해야 해요.");
+        String root = GitHubFunctions.API + "/repos/" + p.repo(), url = root + "/pulls/" + n, sha = p.commits().tip();
+        String method = args.optString("merge_method").strip();
+        try {
+            JSONObject info = (JSONObject) call("GET", root, null, null).json;
+            if (method.isEmpty()) method = info.optBoolean("allow_merge_commit") ? "merge" : info.optBoolean("allow_squash_merge") ? "squash" : info.optBoolean("allow_rebase_merge") ? "rebase" : "";
+            boolean allowed = switch (method) {
+                case "merge" -> info.optBoolean("allow_merge_commit");
+                case "squash" -> info.optBoolean("allow_squash_merge");
+                case "rebase" -> info.optBoolean("allow_rebase_merge");
+                default -> false;
+            };
+            if (!allowed) return autoHold("저장소에서 허용한 병합 방식이 아니에요.");
+            Object files = call("GET", url + "/files?per_page=100", null, null).json;
+            if (!autoDiffs.get(n).equals(localDiff(p, files))) return autoHold("검토 후 변경 내역이 달라졌어요.");
+            JSONObject status = (JSONObject) call("GET", root + "/commits/" + sha + "/status?per_page=100", null, null).json;
+            JSONObject checks = (JSONObject) call("GET", root + "/commits/" + sha + "/check-runs?per_page=100", null, null).json;
+            String blocked = autoCheckBlocker(sha, status, checks);
+            if (!blocked.isEmpty()) return autoHold(blocked);
+            JSONObject pr = (JSONObject) call("GET", url, null, null).json;
+            if (!openLocal(p, pr) || !Boolean.TRUE.equals(pr.opt("mergeable")) || !"clean".equals(pr.optString("mergeable_state")))
+                return autoHold("커밋·기준 브랜치가 변경됐거나 충돌·필수 리뷰 등 병합 조건이 충족되지 않았어요.");
+            if (!autoAllowed() || localPulls.get(n) != p) return autoHold("전송 전에 작업 또는 자동 병합 허용이 변경됐어요.");
+            return submitMerge(url, pr, n, sha, p.base(), method, true);
+        } catch (java.util.concurrent.CancellationException cancelled) { throw cancelled; }
+        catch (Exception failure) {
+            if (autoSent.contains(n)) return GitHubFunctions.failure("병합 전송 뒤 결과를 확정하지 못했어요. PR 상태만 조회하세요.").put("outcome", "unknown");
+            return autoHold("자동 병합 사전 검증 실패: " + (failure.getMessage() == null ? "GitHub 응답을 확인할 수 없어요." : failure.getMessage()));
+        }
+    }
+
     /** Merge only the reviewed head into the requested base; GitHub enforces protection, permissions and required checks. */
     private JSONObject merge(JSONObject args) throws Exception {
         if (!mergeTask.exact()) {
@@ -334,9 +564,16 @@ final class GitHubRunner extends WorkTools {
             method = info.optBoolean("allow_merge_commit") ? "merge" : info.optBoolean("allow_squash_merge") ? "squash" : info.optBoolean("allow_rebase_merge") ? "rebase" : "";
             if (method.isEmpty()) return GitHubFunctions.failure("저장소에서 허용한 병합 방식을 확인하지 못했어요. 저장소 설정을 읽고 merge_method를 지정하세요.");
         }
+        return submitMerge(url, pr, number, expected, base, method, false);
+    }
+
+    private JSONObject submitMerge(String url, JSONObject pr, int number, String expected, String base, String method, boolean automatic) throws Exception {
         JSONObject body = new JSONObject().put("sha", expected).put("merge_method", method);
         Reply reply;
-        mergeAttempted = true;
+        if (automatic) {
+            if (!autoAllowed()) return autoHold("자동 병합 허용이 철회됐어요.");
+            if (!autoSent.add(number)) return GitHubFunctions.failure("이미 병합 요청을 보냈어요. 상태만 조회하세요.").put("outcome", "unknown");
+        } else mergeAttempted = true;
         try { reply = call("PUT", url + "/merge", body.toString(), "application/json", true); }
         catch (java.util.concurrent.CancellationException e) { throw e; }
         catch (Exception e) {
@@ -394,8 +631,16 @@ final class GitHubRunner extends WorkTools {
         Reply found = call("GET", GitHubFunctions.API + "/repos/" + repo + "/branches/" + GitHubFunctions.encodePath(branch), null, null, true);
         if (found.status == 404) {
             String from = base == null || base.isBlank() ? main : base.strip(), sha = startPoint(repo, from);
-            call("POST", GitHubFunctions.API + "/repos/" + repo + "/git/refs", new JSONObject().put("ref", "refs/heads/" + branch).put("sha", sha).toString(), "application/json");
+            Reply created = call("POST", GitHubFunctions.API + "/repos/" + repo + "/git/refs", new JSONObject().put("ref", "refs/heads/" + branch).put("sha", sha).toString(), "application/json");
             createdFrom = from + " @ " + sha;
+            if (chosen && repo.equalsIgnoreCase(github.repo)) {
+                localHeads.remove(branch);
+                localPulls.values().removeIf(pr -> pr.head().equals(branch));
+                if (created.status == 201 && created.json instanceof JSONObject ref
+                        && ("refs/heads/" + branch).equals(ref.optString("ref"))
+                        && ref.optJSONObject("object") != null && sha.equalsIgnoreCase(ref.optJSONObject("object").optString("sha")))
+                    localHeads.put(branch, new LocalHead(sha, sha, java.util.Set.of()));
+            }
         } else if (found.status >= 300) throw new IllegalStateException(found.error);
         return branch;
     }
@@ -420,7 +665,9 @@ final class GitHubRunner extends WorkTools {
     private JSONObject put(String repo, String path, String branch, String content, String sha, String message) throws Exception {
         JSONObject body = new JSONObject().put("message", message).put("branch", branch).put("content", Base64.getEncoder().encodeToString(content.getBytes(StandardCharsets.UTF_8)));
         if (sha != null && !sha.isBlank()) body.put("sha", sha);
-        return (JSONObject) call("PUT", GitHubFunctions.contents(repo, path, null), body.toString(), "application/json").json;
+        JSONObject result = (JSONObject) call("PUT", GitHubFunctions.contents(repo, path, null), body.toString(), "application/json").json;
+        noteLocalCommit(repo, branch, path, result);
+        return result;
     }
     private <T> T readWithReconnect(java.util.concurrent.Callable<T> operation) throws Exception {
         for (int attempt = 0; ; attempt++) {
@@ -432,6 +679,38 @@ final class GitHubRunner extends WorkTools {
                 catch (InterruptedException stop) { Thread.currentThread().interrupt(); throw new java.util.concurrent.CancellationException(); }
             }
         }
+    }
+
+    /**
+     * 전용 3D 촬영은 이 작업창에서 engine 저장소를 선택했을 때만 제공한다.
+     * 기존 GitHub 읽기 연결을 사용하므로 토큰을 WebView나 모델에 넘길 필요가 없다.
+     * 저장소·커밋·모듈 경로를 임의로 지정하는 새 도구는 공개하지 않는다.
+     */
+    boolean offersEngine3d() {
+        return chosen && Engine3dShot.REPO.equalsIgnoreCase(github.repo)
+                && github.token != null && !github.token.isBlank() && !stopped.getAsBoolean();
+    }
+
+    /** 고정된 장면 묶음을 준비하는 작업 스레드에서만 호출한다. */
+    byte[] engine3dSource(String path) throws Exception {
+        return engine3dSource(path, false);
+    }
+
+    byte[] engine3dSource(String path, boolean summer) throws Exception {
+        if (stopped.getAsBoolean() || Thread.currentThread().isInterrupted())
+            throw new java.util.concurrent.CancellationException("3D 촬영 준비를 멈췄어요.");
+        if (!offersEngine3d()) throw new IllegalStateException("이 작업창에서 engine 저장소를 선택하고 GitHub 읽기 연결을 확인해 주세요.");
+        if (!Engine3dPage.allowedPath(path, summer) || Engine3dShot.SUMMER_PAGE.equals(path))
+            throw new IllegalArgumentException("촬영용으로 허용하지 않은 3D 모듈이에요.");
+        // 같은 장면에 쓰이는 엔진과 작품 모듈은 모두 같은 고정 커밋에서 받는다.
+        String revision = summer ? Engine3dShot.SUMMER_REVISION : Engine3dShot.REVISION;
+        String source = raw(Engine3dShot.REPO, path, revision);
+        if (stopped.getAsBoolean() || Thread.currentThread().isInterrupted())
+            throw new java.util.concurrent.CancellationException("3D 촬영 준비를 멈췄어요.");
+        if (source == null || source.isBlank()) throw new IllegalStateException("3D 촬영에 필요한 모듈이 비어 있어요: " + path);
+        byte[] bytes = source.getBytes(StandardCharsets.UTF_8);
+        if (bytes.length > 4 * 1024 * 1024) throw new IllegalStateException("촬영 모듈 크기 제한을 넘었어요: " + path);
+        return bytes;
     }
 
     /** A file's text at a ref, any size up to 10 MB (the raw media type). */

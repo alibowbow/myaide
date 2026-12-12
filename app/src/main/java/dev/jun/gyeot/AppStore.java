@@ -431,7 +431,7 @@ final class AppStore {
         try { groq.refreshModelsIfDue(); } catch (RuntimeException ignored) {}
     }
     /** The model lists' shape: read again once when it changes (refreshModelListsIfDue). */
-    static final int MODEL_LISTS = 2;
+    static final int MODEL_LISTS = 3;   // 3: GPT-6.3 Astra came out 2026-12-11, a list read the day before lacked it
     /** The saved Live thinking level: LOW · MEDIUM · HIGH, or MINIMAL (Gemini 4 Live's fast mode; Extended Thinking reads it as LOW). */
     String liveThinkingLevel() {
         String saved = settings.getString("liveThinkingLevel", "MEDIUM");
@@ -736,10 +736,12 @@ final class AppStore {
     /**
      * Gemini text-to-speech (gemini-*-tts): off by default. Its free tier allows a few requests a minute
      * and ten a day, which reading aloud and the start greeting used up. Off, reading aloud uses the phone's own voice, the
-     * greeting plays a clip saved earlier or its short tick, and 작업창 offers no voice-file tool. Turning it back on is this
-     * setting alone.
+     * greeting plays a clip saved earlier or its short tick. Work narration has its own setting below.
      */
     boolean geminiSpeech() { return settings.getBoolean("geminiSpeech", false); }
+    /** 작업창 음성 파일 만들기. 따로 선택하기 전에는 이전 버전의 사용 여부를 유지한다.
+     * 한 번 선택하면 인사·읽어 주기 설정과 독립적으로 켜고 끌 수 있다. */
+    boolean workSpeech() { return settings.getBoolean("workSpeech", geminiSpeech()); }
     /** 음성으로 작업창에 일 시키기: the voice assistant may start, follow and stop 작업창 jobs; off by default. */
     boolean voiceWork() { return settings.getBoolean("voiceWork", false); }
     /** Minutes without speech before the voice connection ends on its own; 0 keeps it open. */
@@ -1211,7 +1213,7 @@ final class AppStore {
             : WorkBook.NIM.equals(engine) ? secrets.get(SecretStore.NIM)
             : WorkBook.ANTIGRAVITY.equals(engine) ? (antigravity.connected() ? "antigravity-cli-signed-in" : "")
             : WorkBook.GROQ.equals(engine) ? secrets.get(SecretStore.GROQ)
-            : WorkBook.GROK.equals(engine) ? secrets.get(SecretStore.GROK) : WorkBook.OPENAI.equals(engine) ? secrets.get(SecretStore.OPENAI_API) : secrets.get(SecretStore.OPENAI);
+            : WorkBook.GROK.equals(engine) ? secrets.get(grok.activeSecretKey()) : WorkBook.OPENAI.equals(engine) ? secrets.get(SecretStore.OPENAI_API) : secrets.get(SecretStore.OPENAI);
     }
     /**
      * The connection behind engine for the usage ledger: 16 hex characters of a SHA-256 over the account or key without its
@@ -1220,10 +1222,13 @@ final class AppStore {
      * is stored for its credential changes (SecretStore.stamp), so a redraw decrypts nothing.
      */
     String usageIdentity(String engine) {
+        // Grok 계정 전환 중 다른 구독의 사용량 식별자가 이전 계정의 캐시에 들어가지 않도록 한다.
+        String grokEpoch = WorkBook.GROK.equals(engine) ? grok.connectionEpoch() : null;
         String stamp = credentialStamp(engine); String[] known = usageIdentities.get(engine);
         if (known != null && known[0].equals(stamp)) return known[1];
         try {
             String credential = connectionCredential(engine), identity = "";
+            if (grokEpoch != null && !grokEpoch.equals(grok.connectionEpoch())) return "";
             if (credential != null && !credential.isBlank()) {
                 byte[] digest = java.security.MessageDigest.getInstance("SHA-256").digest(("gyeot-usage\n" + engine + "\n" + dev.jun.gyeot.core.ConnectionIdentity.stable(credential)).getBytes(StandardCharsets.UTF_8));
                 StringBuilder hex = new StringBuilder(); for (int i = 0; i < 8; i++) hex.append(String.format(java.util.Locale.ROOT, "%02x", digest[i] & 255));
@@ -1242,7 +1247,7 @@ final class AppStore {
             : WorkBook.NIM.equals(engine) ? secrets.stamp(SecretStore.NIM)
             : WorkBook.ANTIGRAVITY.equals(engine) ? "agy:" + antigravity.connected()
             : WorkBook.GROQ.equals(engine) ? secrets.stamp(SecretStore.GROQ)
-            : WorkBook.GROK.equals(engine) ? secrets.stamp(SecretStore.GROK) : WorkBook.OPENAI.equals(engine) ? secrets.stamp(SecretStore.OPENAI_API) : secrets.stamp(SecretStore.OPENAI);
+            : WorkBook.GROK.equals(engine) ? secrets.stamp(grok.activeSecretKey()) : WorkBook.OPENAI.equals(engine) ? secrets.stamp(SecretStore.OPENAI_API) : secrets.stamp(SecretStore.OPENAI);
     }
     /** How engine's requests are paid: a subscription sign-in (ChatGPT plan, Grok) or an API key. */
     String usageRoute(String engine) {

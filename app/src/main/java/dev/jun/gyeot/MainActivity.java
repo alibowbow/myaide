@@ -3424,7 +3424,7 @@ public final class MainActivity extends Activity {
         String model = selection.model(engine);
         if (model.isBlank()) return new String[]{"모델 고르기", ""};
         Reasoning.Profile profile = engineProfile(engine, model); String effort = selection.effort(engine, model);
-        String name = modelLabel(engine, model) + (WorkBook.CHATGPT.equals(engine) && "fast".equals(selection.speed(model)) ? " Fast" : "");
+        String name = modelLabel(engine, model) + (WorkBook.gpt(engine) && "fast".equals(selection.speedFor(engine, model)) ? " Fast" : "");
         if (profile.efforts.isEmpty()) return new String[]{name, ""};
         // 생각 깊이 자동 (core/EffortJudge): a free model picks the level per request.
         if (selection.autoEffort()) return new String[]{name, ModelPopover.AUTO_DEPTH};
@@ -3441,7 +3441,7 @@ public final class MainActivity extends Activity {
             @Override public String effortLabel(String engine, String effort) { return effortWord(engine, effort); }
             @Override public String effortHint(String effort, String fallback) { return MainActivity.effortHint(effort, fallback); }
             @Override public String team() { return teamUi().word(); }
-        }, engine -> chooseEngine(selection, engine), this::pickWorkModel, () -> teamUi().show(anchor), () -> { lastEngines = ""; updateComposer(); store.changed(); }).autoDepth().show(anchor);
+        }, engine -> chooseEngine(selection, engine), this::pickWorkModel, () -> teamUi().show(anchor), () -> { lastEngines = ""; updateComposer(); store.changed(); }).autoDepth().workModes().show(anchor);
     }
     private void pickWorkProvider() {
         ScopedModels selection = workModels();
@@ -3488,7 +3488,7 @@ public final class MainActivity extends Activity {
         if (model.isBlank()) return "모델 고르기";
         Reasoning.Profile profile = engineProfile(engine, model);
         String effort = selection.effort(engine, model);
-        return modelLabel(engine, model) + (WorkBook.CHATGPT.equals(engine) && "fast".equals(selection.speed(model)) ? " · Fast 요청" : "") + (profile.efforts.isEmpty() ? "" : " · " + (effort.isEmpty() ? "기본" + (profile.defaultEffort.isEmpty() ? "" : "(" + (WorkBook.gpt(engine) ? Reasoning.gptShortLabel(profile.defaultEffort) : effortName(profile.defaultEffort)) + ")") : (WorkBook.gpt(engine) ? Reasoning.gptShortLabel(effort) : effortName(effort))));
+        return modelLabel(engine, model) + (WorkBook.gpt(engine) && "fast".equals(selection.speedFor(engine, model)) ? " · Fast 요청" : "") + (profile.efforts.isEmpty() ? "" : " · " + (effort.isEmpty() ? "기본" + (profile.defaultEffort.isEmpty() ? "" : "(" + (WorkBook.gpt(engine) ? Reasoning.gptShortLabel(profile.defaultEffort) : effortName(profile.defaultEffort)) + ")") : (WorkBook.gpt(engine) ? Reasoning.gptShortLabel(effort) : effortName(effort))));
     }
     /**
      * A model's name from the engine's catalog, without the "Claude " or "Gemini " the capsule already says. A Gemini model
@@ -3504,7 +3504,8 @@ public final class MainActivity extends Activity {
     static String effortName(String effort) {
         return switch (effort) {
             case "none" -> "추론 끔"; case "minimal" -> "최소"; case "low" -> "낮음"; case "medium" -> "보통"; case "high" -> "높음";
-            case "xhigh" -> "매우 높음"; case "max" -> "최대"; case "ultra" -> "최고"; default -> "기본";
+            case "xhigh" -> "매우 높음"; case "max" -> "최대"; case "ultra" -> "최고";
+            case Reasoning.PERSISTENT -> "Persistent"; default -> "기본";
         };
     }
     /** What a thinking level means for the answer; "" is the model's own choice, usually fallback. */
@@ -3517,6 +3518,7 @@ public final class MainActivity extends Activity {
             case "high" -> "깊게 생각해요. 어려운 문제에 좋지만 조금 느려요.";
             case "xhigh" -> "아주 깊게 생각해요. 느리고 사용량이 늘어요.";
             case "max", "ultra" -> "할 수 있는 만큼 오래 생각해요. 가장 느리고 사용량이 많아요.";
+            case Reasoning.PERSISTENT -> "복잡한 작업을 위해 지속 추론을 요청해요. 작업 시간과 사용량이 늘어날 수 있어요.";
             default -> fallback.isEmpty() ? "모델이 알아서 깊이를 정해요." : "기본으로 두면 ‘" + effortName(fallback) + "’ 깊이로 생각해요.";
         };
     }
@@ -3589,20 +3591,48 @@ public final class MainActivity extends Activity {
             TextView currentName = ui.text(modelLabel(engine, current), 16, 650, TEXT); currentName.setPadding(0, ui.dp(4), 0, 0); currentWords.addView(currentName);
             selected.addView(currentWords, new LinearLayout.LayoutParams(0, -2, 1)); selected.addView(ui.text("✓", 19, 700, ACCENT)); sheet.body.addView(selected);
             Reasoning.Profile profile = engineProfile(engine, current);
+            boolean astraWork = !recording && WorkBook.gpt(engine) && Reasoning.persistentModel(current);
             if (!current.isBlank() && !profile.efforts.isEmpty()) {
-                TextView heading = ui.text("생각 깊이", 12, 600, MUTED); heading.setPadding(ui.dp(2), ui.dp(14), 0, ui.dp(8)); sheet.body.addView(heading);
-                String[] values = profile.values(), names = new String[values.length]; String saved = selection.effort(engine, current); int chosen = 0;
-                for (int i = 0; i < values.length; i++) { names[i] = i == 0 ? (WorkBook.GEMINI.equals(engine) ? "기본 · " + (WorkBook.gpt(engine) ? Reasoning.gptShortLabel(profile.defaultEffort) : effortName(profile.defaultEffort)) : "기본") : (WorkBook.gpt(engine) ? Reasoning.gptShortLabel(values[i]) : effortName(values[i])); if (values[i].equals(saved)) chosen = i; }
+                TextView heading = ui.text(astraWork ? "추론 모드 · 생각 깊이" : "생각 깊이", 12, 600, MUTED);
+                heading.setPadding(ui.dp(2), ui.dp(14), 0, ui.dp(8)); sheet.body.addView(heading);
+                String[] values = profile.values(), names = new String[values.length + (astraWork ? 1 : 0)];
+                String saved = selection.effort(engine, current); int chosen = 0;
+                for (int i = 0; i < values.length; i++) {
+                    names[i] = i == 0 ? (WorkBook.GEMINI.equals(engine) ? "기본 · " + (WorkBook.gpt(engine) ? Reasoning.gptShortLabel(profile.defaultEffort) : effortName(profile.defaultEffort)) : "기본") : (WorkBook.gpt(engine) ? Reasoning.gptShortLabel(values[i]) : effortName(values[i]));
+                    if (values[i].equals(saved)) chosen = i;
+                }
+                if (astraWork) {
+                    names[values.length] = ModelPopover.AUTO_DEPTH;
+                    if (selection.autoEffort()) chosen = values.length;
+                }
                 sheet.body.addView(ui.pills(names, chosen, index -> {
-                    if (values[index].equals(selection.effort(engine, current))) return;
-                    try { selection.effort(engine, current, values[index]); } catch (Exception e) { store.error(e.getMessage()); }
+                    try {
+                        if (astraWork && index == values.length) {
+                            if (selection.autoEffort()) return;
+                            selection.autoEffort(true);
+                        } else {
+                            boolean wasAuto = astraWork && selection.autoEffort();
+                            if (!wasAuto && values[index].equals(selection.effort(engine, current))) return;
+                            selection.effort(engine, current, values[index]);
+                            if (wasAuto) selection.autoEffort(false);
+                        }
+                    } catch (Exception e) { store.error(e.getMessage()); }
                     fill[0].run();
                 }));
+                if (astraWork && profile.efforts.contains(Reasoning.PERSISTENT)) {
+                    TextView hint = ui.text("Persistent는 지속 추론 모드예요. Fast는 별도로 선택하는 처리 속도예요.", 12, 450, MUTED);
+                    hint.setPadding(ui.dp(2), ui.dp(8), ui.dp(2), ui.dp(4));
+                    sheet.body.addView(hint);
+                }
             }
-            if (WorkBook.CHATGPT.equals(engine) && !current.isBlank()) GptSpeedUi.add(this, ui, sheet.body, store.openai, current, selection.speed(current), value -> {
-                try { selection.speed(current, value); } catch (Exception e) { store.error(e.getMessage()); }
-                fill[0].run();
-            });
+            if (astraWork) {
+                GptSpeedUi.addWork(this, ui, sheet.body, store, selection, engine, current, fill[0]);
+            } else if (WorkBook.CHATGPT.equals(engine) && !current.isBlank()) {
+                GptSpeedUi.add(this, ui, sheet.body, store.openai, current, selection.speed(current), value -> {
+                    try { selection.speed(current, value); } catch (Exception e) { store.error(e.getMessage()); }
+                    fill[0].run();
+                });
+            }
             String query = search.getText().toString().strip().toLowerCase(Locale.ROOT);
             TextView listTitle = ui.text(query.isEmpty() ? "모든 모델" : "검색 결과", 12, 600, MUTED); listTitle.setPadding(ui.dp(2), ui.dp(18), 0, ui.dp(8)); sheet.body.addView(listTitle);
             LinearLayout list = ui.group(); int found = 0;
@@ -4506,42 +4536,67 @@ public final class MainActivity extends Activity {
     private void pageGrok() {
         grokBox = ui.column(); add(grokBox, 0); lastGrok = ""; refreshGrok();
         add(ui.footer("메인 대화·작업창의 Grok 4.7 대화와 + 메뉴·갤러리·음성의 영상 만들기에 써요. GPT로 만든 그림도 영상의 첫 장면이 될 수 있어요."), 0);
-        add(ui.footer("되는 기능과 한도는 연결한 Grok 계정에 따라 달라요. 로그인 정보는 이 기기에만 암호화해 둬요."), 16);
+        add(ui.footer("Grok 구독 계정을 두 개까지 등록할 수 있어요. 로그인 정보는 이 기기에 각각 암호화해 보관해요. 계정은 직접 선택할 때만 전환되며, 사용 한도에 도달해도 다른 계정을 자동으로 사용하지 않아요."), 16);
     }
     private void refreshGrok() {
         if (grokBox == null) return;
-        String fingerprint = store.grok.connected() + "\u0000" + store.grok.signingIn + "\u0000" + store.grok.notice + "\u0000" + store.grok.userCode;
+        String fingerprint = store.grok.activeSlot() + "|" + store.grok.connected(1) + "|" + store.grok.connected(2)
+            + "|" + store.grok.signingSlot + "|" + store.grok.signingIn + "\u0000" + store.grok.notice + "\u0000" + store.grok.userCode;
         if (fingerprint.equals(lastGrok)) return; lastGrok = fingerprint; grokBox.removeAllViews();
         boolean connected = store.grok.connected(), signingIn = store.grok.signingIn;
-        // A sign-in under way says so, also when it replaces a connected account; the connected rows come back once it ends.
-        grokBox.addView(ui.statusCard(R.drawable.ic_sparkle, Ui.GRAY, signingIn ? "로그인하는 중…" : connected ? "연결됨" : "연결 안 됨",
-            signingIn ? "아래 코드로 연결을 승인해 주세요" : connected ? "구독 계정 · Grok 4.7" : "Grok 구독 계정으로 로그인해요", null));
-        if ((signingIn || !connected) && !store.grok.notice.isBlank()) { TextView notice = ui.label(store.grok.notice, 13, TEXT); notice.setPadding(ui.dp(16), ui.dp(10), ui.dp(16), 0); grokBox.addView(notice); }
+        int selected = store.grok.activeSlot();
+        int count = (store.grok.connected(1) ? 1 : 0) + (store.grok.connected(2) ? 1 : 0);
+        grokBox.addView(ui.statusCard(R.drawable.ic_sparkle, Ui.GRAY,
+            signingIn ? "Grok 계정 " + store.grok.signingSlot + " 로그인 중…"
+                : connected ? "Grok 계정 " + selected + " 사용 중" : "사용할 Grok 계정을 선택해 주세요",
+            signingIn ? "브라우저에서 등록할 구독 계정을 확인하고 승인해 주세요."
+                : "구독 계정 " + count + "/2개 등록" + (connected ? " · 대화·영상에 적용" : count > 0 ? " · 아래에서 계정 선택" : " · 로그인 필요"), null));
+        if (!store.grok.notice.isBlank()) {
+            TextView notice = ui.label(store.grok.notice, 13, TEXT);
+            notice.setPadding(ui.dp(16), ui.dp(10), ui.dp(16), 0); grokBox.addView(notice);
+        }
         if (signingIn) {
             if (!store.grok.userCode.isBlank()) {
                 TextView code = ui.text(store.grok.userCode, 26, 700, ACCENT); code.setTextIsSelectable(true); code.setGravity(android.view.Gravity.CENTER); code.setPadding(0, ui.dp(18), 0, ui.dp(18)); grokBox.addView(code);
                 grokBox.addView(ui.actions(ui.chip("코드 복사", () -> copy(store.grok.userCode)), ui.chip("로그인 페이지 열기", store.grok::openVerification)));
             }
             grokBox.addView(ui.actions(ui.chip("로그인 취소", store.grok::cancelSignIn)));
-        } else if (!connected) {
-            LinearLayout.LayoutParams first = new LinearLayout.LayoutParams(-1, -2); first.topMargin = ui.dp(16);
-            grokBox.addView(ui.button("Grok 구독 계정으로 로그인", true, store.grok::signIn), first);
-            TextView how = ui.label("누르면 코드가 나와요. 브라우저에서 로그인하고 그 코드로 연결을 승인해 주세요.", 12, MUTED); how.setPadding(ui.dp(16), ui.dp(8), ui.dp(16), 0); grokBox.addView(how);
         } else {
+            grokSubscriptionRow(1);
+            grokSubscriptionRow(2);
+            TextView how = ui.label("두 번째 계정을 등록할 때는 브라우저에서 기존 계정이 아닌 다른 Grok 구독 계정으로 로그인해 주세요. 새 계정을 등록해도 현재 선택한 계정은 바뀌지 않아요.", 12, MUTED);
+            how.setPadding(ui.dp(16), ui.dp(10), ui.dp(16), 0); grokBox.addView(how);
+            if (!connected) return;
             grokBox.addView(ui.sectionHeader("바로 가기"));
             LinearLayout go = ui.group();
             ui.addRow(go, ui.listRow(0, 0, "Grok 4.7로 작업창 열기", null, ui.chevron(), () -> { chooseEngine(WorkBook.GROK); showTab(3); }), false);
             ui.addRow(go, ui.listRow(0, 0, "갤러리에서 영상 만들기", "그림을 영상의 첫 장면으로 써요", ui.chevron(), () -> showTab(4)), false);
             ui.addRow(go, ui.listRow(0, 0, "남은 한도 보기", "주간 사용량", ui.chevron(), () -> openSettings("usage")), false);
             grokBox.addView(go);
-            grokBox.addView(ui.sectionHeader("연결 관리"));
-            LinearLayout manage = ui.group();
-            ui.addRow(manage, ui.listRow(0, 0, "Grok 다시 로그인", "계정을 바꾸거나 다시 승인해요", null, store.grok::signIn), false);
-            grokBox.addView(manage);
-            LinearLayout off = ui.group();
-            ui.addRow(off, ui.dangerRow("연결 해제", "이 기기의 Grok 로그인을 지워요", () -> confirm("이 기기의 Grok 연결을 해제할까요?", "해제", store.grok::disconnect)), false);
-            LinearLayout.LayoutParams gap = new LinearLayout.LayoutParams(-1, -2); gap.topMargin = ui.dp(16); grokBox.addView(off, gap);
         }
+    }
+    /** 두 구독 로그인의 연결 상태를 따로 표시한다. 모든 동작은 누른 슬롯에만 적용한다. */
+    private void grokSubscriptionRow(int slot) {
+        boolean connected = store.grok.connected(slot);
+        boolean active = connected && store.grok.activeSlot() == slot;
+        String name = "Grok 계정 " + slot;
+        String state = active ? "✓ 사용 중" : connected ? "등록됨" : "미등록";
+        grokBox.addView(ui.sectionHeader(name + " · " + state));
+        LinearLayout group = ui.group();
+        if (!connected) {
+            ui.addRow(group, ui.listRow(0, 0, slot == 1 ? "Grok 구독 계정으로 로그인" : "두 번째 구독 계정 등록",
+                "브라우저에서 로그인하고 연결을 승인해요", ui.chevron(), () -> store.grok.signIn(slot)), false);
+        } else {
+            if (!active) {
+                ui.addRow(group, ui.listRow(0, 0, "이 계정 사용", "다음 요청부터 계정 " + slot + "을 사용해요",
+                    ui.chevron(), () -> store.grok.selectSlot(slot)), false);
+            }
+            ui.addRow(group, ui.listRow(0, 0, "다시 로그인", "이 계정의 로그인만 다시 등록해요", null,
+                () -> store.grok.signIn(slot)), !active);
+            ui.addRow(group, ui.dangerRow("계정 " + slot + " 연결 해제", "다른 구독 계정은 그대로 유지해요",
+                () -> confirm(name + "의 로그인만 이 기기에서 지울까요?", "해제", () -> store.grok.disconnect(slot))), true);
+        }
+        grokBox.addView(group);
     }
     /**
      * 설정's home: the search on top, a 「확인이 필요해요」 group only while something blocks the voice
@@ -5105,6 +5160,10 @@ public final class MainActivity extends Activity {
         LinearLayout work = ui.group();
         ui.addRow(work, ui.switchRow("작업창에서 코드 실행 (파일 만들기)", "계산하고 엑셀·그래프·문서를 들퍼레 폴더로 보내요", store.workCode(), value -> store.settings.edit().putBoolean("workCode", value).apply()), false);
         ui.addRow(work, ui.switchRow("작업창에서 그림 그리기", "그려 달라고 할 때만 그려요 · 음성 비서의 그림도 따라요", store.workImages(), value -> store.settings.edit().putBoolean("workImages", value).apply()), false);
+        ui.addRow(work, ui.switchRow("작업창에서 내레이션 만들기", store.gemini.hasKey()
+            ? "음성 파일을 만들 때 원고를 Gemini에 보내요 · 요금이 붙을 수 있어요"
+            : "Gemini API 키가 필요해요 · 음성 파일을 만들 때 원고를 보내며 요금이 붙을 수 있어요",
+            store.workSpeech(), value -> { store.settings.edit().putBoolean("workSpeech", value).apply(); store.changed(); }), false);
         ui.addRow(work, ui.switchRow("작업창 대화 자동 분류 (AI)", "첫 답이 오면 분류·제목·태그를 붙여요", store.autoSort(), value -> { store.settings.edit().putBoolean("autoSort", value).apply(); store.changed(); }), false);
         boolean refused = store.chatgptSearchRefused || store.claudeSearchRefused;
         LinearLayout search = ui.switchRow("웹 검색 사용 (최신 정보·출처)", refused ? "이번 실행에서는 연결이 검색을 거부했어요 · 껐다 켜면 다시 시도해요" : "작업창과 분석에서 웹을 찾고 출처를 붙여요",
@@ -5126,6 +5185,7 @@ public final class MainActivity extends Activity {
         add(ui.footer("API 키로 연결했다면 코드 실행·그림·검색마다 요금이 붙을 수 있어요. 자동 분류는 대화마다 짧은 요청이 한두 번 더 가요."), 0);
         add(ui.details("자세히", "코드 · ChatGPT·Claude는 각자의 격리된 공간에서 코드를 돌려 계산하고 엑셀·그래프·문서 파일을 휴대폰 다운로드 → 들퍼레 폴더로 보내요. Gemini·Grok은 코드로 계산·확인만 하고 파일은 보내지 못해요. 휴대폰에서 코드를 실행하지는 않고, 쓸 수 없는 연결이면 코드 없이 답해요.\n"
             + "그림 · “고양이 일러스트 그려 줘”, “이 사진 배경을 바다로 바꿔 줘”처럼 말하면 선택한 이미지 도구로 그려 사진 → 들퍼레 폴더에 저장하고 대화에 보여 줘요. Claude·Gemini·Grok·NIM도 같은 이미지 연결로 그리고 앞에서 만든 그림을 고쳐요. “더 밝게”처럼 이어서 고치거나 Claude로 바꿔 평가받을 수 있고, 연결 방식에 따라 거부될 수 있어요.\n"
+            + "내레이션 · 다음 작업부터 영상 해설이나 음성 파일을 만들 수 있어요. Gemini API 키의 사용 한도를 쓰지만, 음성 비서의 인사와 읽어 주기 설정은 바뀌지 않아요.\n"
             + "분류 · 그 작업창에서 고른 모델과 생각 깊이로 대화를 읽어요. 대화가 길어지면 한 번 더 정리하고, 직접 지은 이름과 분류는 바꾸지 않아요. 끄면 키워드로만 추정해요.\n"
             + "다른 곳 · 메인 대화의 검색은 입력창 위 ‘검색’에서, 그림은 메인 대화의 대화 설정에서, 음성 비서의 검색은 음성 대화 · 조작 → 검색에서 따로 정해요."), 0);
         TextView where = ui.label("모델과 생각 깊이는 각 작업창에서, 녹음 요약 모델은 음성 비서 화면의 ‘녹음’에서 골라요.", 12, MUTED); where.setPadding(ui.dp(16), ui.dp(4), ui.dp(16), 0); add(where, 16);
@@ -5153,11 +5213,12 @@ public final class MainActivity extends Activity {
             : ui.statusCard(R.drawable.ic_repo, Ui.INDIGO, "꺼 둠", who + " · 작업창·메인 대화에서 쓰지 않아요", null), 0);
         add(ui.sectionHeader("사용"), 0);
         LinearLayout use = ui.group();
-        ui.addRow(use, ui.switchRow("작업창·메인 대화에서 GitHub 쓰기", "끄면 두 곳 모두 GitHub를 쓰지 않아요", coding, value -> { store.settings.edit().putBoolean("githubCoding", value).apply(); store.changed(); showTab(2); }), false);
-        ui.addRow(use, ui.switchRow("저장소 바꾸기 허용 (파일 수정·PR 생성·병합)", write ? "새 브랜치에서 고쳐 PR로 올려요 · 병합은 부탁할 때만 해요" : "지금은 읽기 전용이에요 · 읽고 설명·리뷰·고칠 방법을 알려 줘요",
-            write, value -> { store.settings.edit().putBoolean("githubWrite", value).apply(); store.changed(); showTab(2); }), false);
+        ui.addRow(use, ui.switchRow("작업창·메인 대화에서 GitHub 쓰기", "끄면 두 곳 모두 GitHub를 쓰지 않아요", coding, value -> updateWorkGithubAccess("githubCoding", value)), false);
+        ui.addRow(use, ui.switchRow("저장소 바꾸기 허용 (파일 수정·PR 생성·병합)", write ? "새 브랜치에서 고치고 PR을 만들어요 · 자동 병합은 별도로 허용해요" : "지금은 읽기 전용이에요 · 읽고 설명·리뷰·고칠 방법을 알려 줘요",
+            write, value -> updateWorkGithubAccess("githubWrite", value)), false);
         add(use, 0);
-        add(ui.details("바꿀 때 지키는 것", "파일은 새 브랜치에서 고쳐 PR로 올려요. “메인에 머지해 줘”라고 하면 그 PR을 확인하고 병합해요. 이미 부탁한 일은 다시 허락을 묻지 않아요. 저장소·브랜치 삭제와 설정·비밀값 변경은 하지 않아요."), 0);
+        add(ui.details("바꿀 때 지키는 것", "파일은 새 브랜치에서 고쳐 PR로 올려요. 이미 요청한 병합은 같은 내용을 다시 묻지 않아요. 자동 병합을 허용해도 GitHub의 검사·리뷰·보호 규칙을 건너뛰지 않아요. 저장소·브랜치 삭제와 설정·비밀값 변경은 하지 않아요."), 0);
+        if (coding && write) workGithubAutoMergeSettings();
         add(ui.sectionHeader("저장소"), 0);
         LinearLayout repos = ui.group();
         // Quieter while GitHub is turned off, and it still opens (the picker says it is off).
@@ -5178,13 +5239,69 @@ public final class MainActivity extends Activity {
         add(manage, 16);
         LinearLayout leave = ui.group();
         ui.addRow(leave, ui.dangerRow("연결 해제", "이 기기의 토큰을 지워요", () -> confirm("이 기기의 GitHub 토큰을 지울까요? 토큰 자체를 막으려면 GitHub 설정에서 토큰을 삭제해 주세요.", "해제", () -> {
-            try { store.secrets.put(SecretStore.GITHUB_CODE, ""); store.settings.edit().remove("githubUser").remove("githubTokenAt").remove("githubTokenExpires").remove("githubTokenScopes").apply(); GitHubRepoList.forget(store); store.status("GitHub 연결을 해제했어요"); showTab(2); }
+            try { store.secrets.put(SecretStore.GITHUB_CODE, ""); store.settings.edit().remove("githubUser").remove("githubTokenAt").remove("githubTokenExpires").remove("githubTokenScopes").remove("githubAutoMergeGrant").remove("githubAutoMergeRepo").remove("githubAutoMergeBase").apply(); GitHubRepoList.forget(store); store.status("GitHub 연결을 해제했어요"); showTab(2); }
             catch (Exception e) { store.error("토큰을 지우지 못했어요."); }
         })), false);
         add(leave, 0);
         add(ui.footer("토큰은 이 기기에만 암호화해 두고 GitHub에만 보내요. AI 회사로는 보내지 않아요."), 0);
         add(ui.details("예시와 동작", "예: “로그인 버그 찾아서 고쳐 줘”, “최근 PR 리뷰해 줘”. GitHub 일은 이 앱이 휴대폰에서 직접 해요. AI는 필요한 줄만 읽고, 바꿀 부분만 고쳐 새 브랜치와 PR로 올려요. 메인 대화·작업창의 모든 AI(ChatGPT·Claude·Gemini·Grok·NIM)가 써요."), 16);
     }
+    private void updateWorkGithubAccess(String key, boolean value) {
+        var edit = store.settings.edit().putBoolean(key, value);
+        if (!value) edit.remove("githubAutoMergeGrant");
+        edit.apply(); store.changed(); showTab(2);
+    }
+
+    /** 자동 병합은 쓰기 설정과 별개인 사용자 선택이다. 설정 화면에서만 발급하고, 재허용할 때마다 새 세대로 바꾼다. */
+    private void workGithubAutoMergeSettings() {
+        String repo = dev.jun.gyeot.core.GitHubTools.repo(store.settings.getString("githubAutoMergeRepo", ""));
+        String base = store.settings.getString("githubAutoMergeBase", "");
+        String grant = store.settings.getString("githubAutoMergeGrant", "");
+        boolean enabled = !repo.isBlank() && !base.isBlank() && !grant.isBlank();
+        add(ui.sectionHeader("작업창 · AI 협업과 병합"), 0);
+        LinearLayout group = ui.group();
+        ui.addRow(group, ui.valueRow("자동 병합 대상", repo.isBlank() ? "저장소 선택" : repo, () -> {
+            new GitHubRepoPicker(this, ui, store, "자동 병합 대상", "저장소를 바꾸면 이전 허용은 해제돼요. 저장소를 고르는 것만으로 병합하지 않아요.", repo, null, selected -> {
+                store.settings.edit().putString("githubAutoMergeRepo", selected)
+                    .remove("githubAutoMergeBase").remove("githubAutoMergeGrant").apply();
+                store.changed(); showTab(2);
+            }).show();
+        }), false);
+        if (enabled) {
+            ui.addRow(group, ui.switchRow("AI가 직접 병합", repo + " → " + base + " · 검사 통과 시 다시 묻지 않아요", true, value -> {
+                if (!value) {
+                    store.settings.edit().remove("githubAutoMergeGrant").apply();
+                    store.status("AI 자동 병합을 껐어요"); store.changed(); showTab(2);
+                }
+            }), false);
+        }
+        add(group, 0);
+        if (!enabled && !repo.isBlank()) {
+            EditText destination = ui.input("허용할 대상 브랜치 이름", 1, 200);
+            destination.setContentDescription("AI 자동 병합을 허용할 대상 브랜치");
+            destination.setText(base);
+            add(destination, 8);
+            add(ui.button("이 브랜치에 AI 자동 병합 허용", true, () -> {
+                String branch;
+                try { branch = dev.jun.gyeot.core.GitHubFunctions.branch(destination.getText().toString().strip()); }
+                catch (IllegalArgumentException invalid) { destination.setError("정확한 대상 브랜치 이름을 입력해 주세요"); return; }
+                if (branch.startsWith("refs/") || branch.contains("//") || branch.endsWith(".")) {
+                    destination.setError("refs/heads/를 제외한 실제 브랜치 이름을 입력해 주세요"); return;
+                }
+                if (!store.githubConnected() || !store.githubWrite() || !store.settings.getBoolean("githubCoding", true)
+                        || !repo.equalsIgnoreCase(store.settings.getString("githubAutoMergeRepo", ""))) {
+                    store.error("GitHub 연결 또는 선택한 저장소가 바뀌었어요."); showTab(2); return;
+                }
+                store.settings.edit().putString("githubAutoMergeBase", branch)
+                    .putString("githubAutoMergeGrant", java.util.UUID.randomUUID().toString()).apply();
+                store.status("AI 자동 병합 허용 · " + repo + " → " + branch);
+                store.changed(); showTab(2);
+            }), 0);
+        }
+        add(ui.footer(enabled ? "다음 일반 작업창 요청부터 이 저장소와 대상 브랜치에만 적용해요. 다른 세션의 PR은 자동으로 가져와 병합하지 않아요." : "자동 병합은 꺼져 있어요. 한 번 허용하면 해당 저장소와 브랜치에서는 매번 확인하지 않아요."), 0);
+        add(ui.details("AI끼리 협업하는 방법", "같은 휴대폰에서 같은 GitHub 연결과 저장소를 사용하는 AI들이 담당 파일·버전 변경·PR 진행 상태를 공유해요. 같은 파일은 한 세션이 먼저 맡고, 다른 세션은 인계를 요청하거나 겹치지 않는 작업을 진행해요. 대화 원문과 토큰은 공유하지 않아요.\n\n자동 병합은 해당 작업에서 만든 PR의 변경 내용과 현재 커밋, 대상 브랜치, GitHub 검사 결과를 확인한 뒤 진행해요. 초안·충돌·검사 실패·확인되지 않은 결과는 보류하고 이유를 알려 줘요. 연결을 해제하거나 쓰기를 끄면 자동 병합 허용도 해제돼요."), 0);
+    }
+
     /** The GitHub token, typed only here (Ui.secretSheet): GitHub checks it before it is kept (connectGithub), then the sheet closes. */
     private void githubTokenSheet() {
         Ui.Sheet sheet = ui.secretSheet(store.githubConnected() ? "GitHub 토큰 바꾸기" : "GitHub 토큰 연결", "GitHub에 확인한 뒤 저장해요", "GitHub 토큰 (github_pat_…)", 300, "확인하고 연결",
@@ -5274,6 +5391,8 @@ public final class MainActivity extends Activity {
         new Thread(() -> {
             try {
                 String login = checkGithubToken(token);
+                // 새 연결은 이전 연결의 자동 병합 허용을 상속하지 않는다.
+                store.settings.edit().remove("githubAutoMergeGrant").remove("githubAutoMergeRepo").remove("githubAutoMergeBase").apply();
                 store.secrets.put(SecretStore.GITHUB_CODE, token);
                 store.settings.edit().putString("githubUser", login).apply(); GitHubRepoList.forget(store);
                 runOnUiThread(() -> { githubChecking = false; field.setText(""); done.run(); store.status("GitHub에 " + login + "(으)로 연결했어요 · 메인 대화와 작업창에서 저장소 일을 맡겨 보세요"); if (tab == 2) showTab(2); });

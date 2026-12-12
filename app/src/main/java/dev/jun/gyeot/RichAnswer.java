@@ -57,6 +57,8 @@ final class RichAnswer {
         default void cite(String url) { open(url); }
         /** The visual block, full screen. */
         void expand(RichBlocks.Block block);
+        /** HTML 자동 실행 여부. 작업창은 사용자가 직접 열기 전까지 WebView를 만들지 않는다. */
+        default boolean inlineHtml() { return true; }
         /** A long press anywhere on the answer: the message menu, dropping from at (the part held). */
         void menu(View at);
         /** Loads a drawn picture's private copy into the view, off the main thread; a missing one shows a placeholder. */
@@ -588,7 +590,9 @@ final class RichAnswer {
         card.addView(header);
         WebView web = null;
         // A phone without a working WebView (being updated, disabled) still shows the answer: the visual's source instead.
-        if (live) try { web = sandbox(context, host, false); } catch (RuntimeException unavailable) { return code(context, ui, new RichBlocks.Block(RichBlocks.Kind.CODE, block.lang(), block.text(), List.of()), host); }
+        // 저장된 답과 스트리밍 중인 답에 동일하게 적용한다. 수동 열기는 기존 전체 화면 샌드박스를 사용한다.
+        boolean inline = live && (block.kind() != RichBlocks.Kind.HTML || host.inlineHtml());
+        if (inline) try { web = sandbox(context, host, false); } catch (RuntimeException unavailable) { return code(context, ui, new RichBlocks.Block(RichBlocks.Kind.CODE, block.lang(), block.text(), List.of()), host); }
         if (web != null) {
             card.addView(web, new LinearLayout.LayoutParams(-1, ui.dp(START_VISUAL_DP)));
             fit(web, ui);
@@ -656,6 +660,12 @@ final class RichAnswer {
     /** Full screen: the visual with zoom, or its source; 완료 closes and the WebView is destroyed with the dialog. */
     static Dialog viewer(Activity activity, Ui ui, RichBlocks.Block block, Host host) {
         Dialog dialog = new Dialog(activity, DARK ? android.R.style.Theme_Material_NoActionBar : android.R.style.Theme_Material_Light_NoActionBar);
+        boolean html = block.kind() == RichBlocks.Kind.HTML;
+        String markup = html ? block.text().toLowerCase(java.util.Locale.ROOT) : "";
+        boolean graphics = html && (markup.contains("webgl") || markup.contains("three.") || markup.contains("three@") || markup.contains("babylon.js"));
+        // 작업창의 인라인 HTML은 계속 비활성화한다. 사용자가 연 대화상자에만 가속을 요청한다.
+        if (html && dialog.getWindow() != null)
+            dialog.getWindow().addFlags(android.view.WindowManager.LayoutParams.FLAG_HARDWARE_ACCELERATED);
         LinearLayout page = ui.column(); page.setBackgroundColor(BG);
         LinearLayout bar = ui.row(); bar.setPadding(ui.dp(16), ui.dp(6), ui.dp(8), ui.dp(6)); bar.setMinimumHeight(ui.dp(56));
         TextView done = ui.text("완료", HEADLINE, 650, ACCENT); done.setMinHeight(ui.dp(48)); done.setGravity(Gravity.CENTER_VERTICAL);
@@ -667,8 +677,21 @@ final class RichAnswer {
         page.addView(bar);
         FrameLayout stage = new FrameLayout(activity);
         WebView web = sandbox(activity, host, true); web.setBackgroundColor(BG);
-        web.loadDataWithBaseURL(null, RichBlocks.page(block, theme(BG)), "text/html", "utf-8", null);
+        final String document = RichBlocks.page(block, theme(BG));
+        Runnable load = () -> web.loadDataWithBaseURL(null, document, "text/html", "utf-8", null);
         stage.addView(web, new FrameLayout.LayoutParams(-1, -1));
+        if (html) {
+            // 크기가 0인 뷰에서 Three.js가 렌더러와 카메라를 초기화하지 않도록 한다.
+            // 회전이나 창 크기 변경 때 이미 재생 중인 장면을 다시 시작하지 않는다.
+            web.addOnLayoutChangeListener(new View.OnLayoutChangeListener() {
+                @Override public void onLayoutChange(View v, int left, int top, int right, int bottom,
+                        int oldLeft, int oldTop, int oldRight, int oldBottom) {
+                    if (!v.isAttachedToWindow() || right <= left || bottom <= top) return;
+                    v.removeOnLayoutChangeListener(this);
+                    load.run();
+                }
+            });
+        } else load.run();
         ScrollView source = new ScrollView(activity); source.setVisibility(View.GONE);
         HorizontalScrollView wide = new HorizontalScrollView(activity);
         TextView code = ui.text(block.text(), 13.5f, 400, TEXT); code.setTypeface(Typeface.MONOSPACE); code.setTextIsSelectable(true);
@@ -676,16 +699,86 @@ final class RichAnswer {
         wide.addView(code); source.addView(wide); stage.addView(source, new FrameLayout.LayoutParams(-1, -1));
         LinearLayout tabs = ui.row(); tabs.setPadding(ui.dp(16), 0, ui.dp(16), ui.dp(8));
         // A switcher as wide as its words (Ui.switcher), not a 48dp bar across the viewer.
-        tabs.addView(ui.switcher(new String[]{"미리보기", "코드"}, 0, index -> { web.setVisibility(index == 0 ? View.VISIBLE : View.GONE); source.setVisibility(index == 1 ? View.VISIBLE : View.GONE); }));
+        TextView diagnosis = ui.text("", FOOTNOTE, 450, MUTED);
+        diagnosis.setVisibility(View.GONE);
+        diagnosis.setPadding(ui.dp(16), 0, ui.dp(16), ui.dp(10));
+        LinearLayout controls = ui.row();
+        tabs.addView(ui.switcher(new String[]{"미리보기", "코드"}, 0, index -> {
+            boolean preview = index == 0;
+            web.setVisibility(preview ? View.VISIBLE : View.GONE);
+            source.setVisibility(preview ? View.GONE : View.VISIBLE);
+            controls.setVisibility(preview ? View.VISIBLE : View.GONE);
+            diagnosis.setVisibility(View.GONE);
+            if (preview) web.onResume(); else web.onPause();
+        }));
+        if (html) {
+            if (graphics) {
+                TextView check = ui.text("WebGL 확인", FOOTNOTE, 600, ACCENT);
+                check.setGravity(Gravity.CENTER); check.setMinHeight(ui.dp(44));
+                check.setPadding(ui.dp(8), 0, ui.dp(8), 0);
+                check.setOnClickListener(v -> checkWebGl(web, diagnosis));
+                Ui.pressable(check, true); controls.addView(check);
+            }
+            TextView retry = ui.text("다시 열기", FOOTNOTE, 600, ACCENT);
+            retry.setGravity(Gravity.CENTER); retry.setMinHeight(ui.dp(44));
+            retry.setPadding(ui.dp(8), 0, ui.dp(8), 0);
+            retry.setOnClickListener(v -> {
+                if (!web.isAttachedToWindow() || web.getWidth() <= 0 || web.getHeight() <= 0) return;
+                diagnosis.setVisibility(View.GONE);
+                web.stopLoading(); web.onResume(); load.run();
+            });
+            Ui.pressable(retry, true); controls.addView(retry);
+            tabs.addView(controls);
+        }
         page.addView(tabs);
+        if (graphics) page.addView(diagnosis);
         page.addView(stage, new LinearLayout.LayoutParams(-1, 0, 1));
         page.setOnApplyWindowInsetsListener((v, insets) -> {
             Insets bars = insets.getInsets(WindowInsets.Type.systemBars() | WindowInsets.Type.displayCutout());
             v.setPadding(bars.left, bars.top, bars.right, bars.bottom); return insets;
         });
         dialog.setContentView(page);
-        dialog.setOnDismissListener(d -> { web.stopLoading(); web.destroy(); });
+        dialog.setOnDismissListener(d -> { web.stopLoading(); web.onPause(); stage.removeView(web); web.destroy(); });
         return dialog;
+    }
+
+    /** 사용자가 요청한 경우에만 별도의 1픽셀 캔버스로 실제 그리기와 읽기를 검사한다.
+     * 장면의 캔버스나 그래픽 상태는 변경하지 않으며 기기·GPU 정보도 외부로 보내지 않는다. */
+    private static void checkWebGl(WebView web, TextView diagnosis) {
+        if (!web.isAttachedToWindow() || !web.isShown()) return;
+        diagnosis.setVisibility(View.VISIBLE);
+        if (!web.isHardwareAccelerated()) {
+            diagnosis.setText("현재 미리보기 창에서 하드웨어 가속이 작동하지 않아요.");
+            return;
+        }
+        diagnosis.setText("WebGL 렌더링 확인 중…");
+        web.evaluateJavascript("""
+            (function(){
+              function renders(kind){
+                var gl = null;
+                try {
+                  var c = document.createElement('canvas'); c.width = c.height = 1;
+                  gl = c.getContext(kind, {antialias:false, depth:false, stencil:false});
+                  if (!gl || gl.isContextLost()) return false;
+                  gl.clearColor(0,1,0,1); gl.clear(gl.COLOR_BUFFER_BIT);
+                  var p = new Uint8Array(4);
+                  gl.readPixels(0,0,1,1,gl.RGBA,gl.UNSIGNED_BYTE,p);
+                  return gl.getError() === gl.NO_ERROR && p[0] === 0 && p[1] === 255 && p[2] === 0 && p[3] === 255;
+                } catch(e) { return false; }
+                finally {
+                  try { var ext = gl && gl.getExtension('WEBGL_lose_context'); if (ext) ext.loseContext(); } catch(e) {}
+                }
+              }
+              return renders('webgl2') ? 2 : renders('webgl') ? 1 : 0;
+            })()
+            """, value -> {
+                if (!web.isAttachedToWindow() || !web.isShown()) return;
+                diagnosis.setText("2".equals(value)
+                    ? "WebGL 2 렌더링 정상 · 장면 오류가 계속되면 JavaScript 코드와 Three.js 모듈을 확인해 주세요."
+                    : "1".equals(value) ? "WebGL 1만 렌더링됐어요. 최신 Three.js 장면은 WebGL 2가 필요해요."
+                    : "0".equals(value) ? "WebGL 렌더링에 실패했어요. Android System WebView 업데이트와 기기 그래픽 상태를 확인해 주세요."
+                    : "그래픽 검사를 완료하지 못했어요. 미리보기를 다시 열어 주세요.");
+            });
     }
 
     /** Stops and frees every WebView under view; used when an answer leaves the screen. */

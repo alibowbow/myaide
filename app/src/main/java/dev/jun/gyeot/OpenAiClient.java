@@ -108,7 +108,7 @@ final class OpenAiClient {
                 Map<String, String> headers = new LinkedHashMap<>();
                 headers.put("Authorization", "Bearer " + account.bearer());
                 headers.put("Content-Type", "application/json"); headers.put("Accept", "text/event-stream"); guard.run();
-                try (OpenAiAccount.Http.Exchange response = OpenAiAccount.Http.open("POST", OpenAiProtocol.RESPONSES, headers, body, 120_000, cancel)) {
+                try (OpenAiAccount.Http.Exchange response = OpenAiAccount.Http.open("POST", OpenAiProtocol.RESPONSES, headers, body, dev.jun.gyeot.core.Reasoning.PERSISTENT.equals(level[0]) ? OpenAiProtocol.READ_PERSISTENT_MS : 120_000, cancel)) {
                     guard.run();
                     if (response.status == 401 && !refreshed && account.usesPlan()) { refreshed = true; account.expire(); continue; }
                     if (response.status >= 300) {
@@ -244,7 +244,7 @@ final class OpenAiClient {
             headers.put("Authorization", "Bearer " + account.bearer());
             headers.put("Content-Type", "application/json"); headers.put("Accept", "text/event-stream");
             guard.run();
-            try (OpenAiAccount.Http.Exchange response = OpenAiAccount.Http.open("POST", OpenAiProtocol.RESPONSES, headers, body, 120_000, cancel)) {
+            try (OpenAiAccount.Http.Exchange response = OpenAiAccount.Http.open("POST", OpenAiProtocol.RESPONSES, headers, body, dev.jun.gyeot.core.Reasoning.PERSISTENT.equals(level) ? OpenAiProtocol.READ_PERSISTENT_MS : 120_000, cancel)) {
                 if (response.status == 401 && !refreshed && account.usesPlan()) { refreshed = true; account.expire(); continue; }
                 if (response.status >= 300) {
                     String detail = OpenAiAccount.Http.read(response.body, 64 * 1024);
@@ -364,7 +364,7 @@ final class OpenAiClient {
             headers.put("Authorization", "Bearer " + account.bearer());
             headers.put("Content-Type", "application/json"); headers.put("Accept", "text/event-stream");
             guard.run();
-            try (OpenAiAccount.Http.Exchange response = OpenAiAccount.Http.open("POST", OpenAiProtocol.RESPONSES, headers, body, 120_000, cancel)) {
+            try (OpenAiAccount.Http.Exchange response = OpenAiAccount.Http.open("POST", OpenAiProtocol.RESPONSES, headers, body, OpenAiProtocol.readMs(payload, 120_000), cancel)) {
                 Limits seen = Limits.headers(response.headers, System.currentTimeMillis()); if (!seen.empty()) limits = seen;
                 if (response.status == 401 && !refreshed && account.usesPlan()) { refreshed = true; account.expire(); continue; }
                 if (response.status >= 300) {

@@ -220,12 +220,37 @@ public final class OpenAiProtocol {
         try {
             if (instructions != null && !instructions.isBlank()) body.put("instructions", instructions);
             if (webSearch) body.put("tools", arr(obj("type", "web_search")));
-            if (effort != null && !effort.isBlank()) body.put("reasoning", summary && !"none".equals(effort) ? obj("effort", effort, "summary", "auto") : obj("effort", effort));
+            if (Reasoning.PERSISTENT.equals(effort)) persistent(body, summary);
+            else if (effort != null && !effort.isBlank()) body.put("reasoning", summary && !"none".equals(effort) ? obj("effort", effort, "summary", "auto") : obj("effort", effort));
             if (webSearch && always) body.put("tool_choice", "required");
             if (cacheKey != null && !cacheKey.isBlank()) body.put("prompt_cache_key", cacheKey);
         } catch (Exception e) { throw new IllegalStateException(e); }
         return body;
     }
+    /**
+     * GPT-6.3 Astra's persistent reasoning on a request (Reasoning.PERSISTENT): no effort, reasoning.experimental.persistent
+     * .deadline "24h", and the hosted clock tool, which the server answers itself (clock_call, clock_call_output; the turn's
+     * reasoning_deadline item records the cutoff). As openai-python's Reasoning type says (2026-12-11): set deadline to "24h",
+     * enable the clock tool, and omit reasoning.effort. Other tools are added beside the clock.
+     */
+    static void persistent(JSONObject body, boolean summary) throws Exception {
+        JSONObject reasoning = obj("experimental", obj("persistent", obj("deadline", "24h")));
+        if (summary) reasoning.put("summary", "auto");
+        body.put("reasoning", reasoning);
+        JSONArray tools = body.optJSONArray("tools");
+        if (tools == null) { tools = arr(); body.put("tools", tools); }
+        tools.put(obj("type", "clock"));
+    }
+    /** Whether a request asks for persistent reasoning: a turn that may think for hours waits longer for its next piece (READ_PERSISTENT_MS). */
+    public static boolean persistent(JSONObject body) {
+        JSONObject reasoning = body == null ? null : body.optJSONObject("reasoning");
+        JSONObject experimental = reasoning == null ? null : reasoning.optJSONObject("experimental");
+        return experimental != null && experimental.optJSONObject("persistent") != null;
+    }
+    /** How long a persistent turn's stream may stay quiet before the app gives up on it (an ordinary turn waits 2 or 5 minutes). */
+    public static final int READ_PERSISTENT_MS = 60 * 60_000;
+    /** The read timeout for a request: an hour for a persistent turn, else the caller's own. */
+    public static int readMs(JSONObject body, int ordinary) { return persistent(body) ? READ_PERSISTENT_MS : ordinary; }
     /**
      * The main chat's request with the app's own functions: the conversation so far as input (the
      * user's turn, then each round's output and function results), the functions after any web search, one call at a time,
@@ -274,7 +299,8 @@ public final class OpenAiProtocol {
         JSONObject body = request(model, instructions, "", false, effort);
         try {
             body.put("input", input);
-            JSONArray tools = arr();
+            // The clock of a persistent turn stays (persistent): the work tools go beside it.
+            JSONArray tools = body.optJSONArray("tools") != null ? body.optJSONArray("tools") : arr();
             if (webSearch) tools.put(obj("type", "web_search"));
             if (code != null && !code.isBlank()) tools.put(obj("type", "code_interpreter", "container", "auto".equals(code) ? obj("type", "auto") : code));
             if (images) tools.put(obj("type", "image_generation"));
@@ -750,7 +776,10 @@ public final class OpenAiProtocol {
         if (status < 400 || status >= 500 || status == 401 || status == 429) return false;
         JSONObject error = body == null ? null : body.optJSONObject("error");
         String param = error == null ? "" : error.optString("param");
-        return param.startsWith("tools") || message(body, "").toLowerCase(Locale.ROOT).matches("(?s).*(web[ _]search|\\btools?\\b).*");
+        String lower = message(body, "").toLowerCase(Locale.ROOT);
+        // The clock of a persistent turn refused is the persistent choice's (Reasoning.rejected), not the search's.
+        if (lower.matches("(?s).*\\bclock\\b.*") && !lower.matches("(?s).*web[ _]search.*")) return false;
+        return param.startsWith("tools") || lower.matches("(?s).*(web[ _]search|\\btools?\\b).*");
     }
     /**
      * A failed request's reason for the user and for choosing what to drop: the parsed message, else the start of the raw
@@ -832,7 +861,7 @@ public final class OpenAiProtocol {
     /** Account catalog remains authoritative; this only names a known ID when no useful label is supplied. */
     private static String modelName(String id, String advertised) {
         if (advertised != null && !advertised.isBlank() && !advertised.equals(id)) return advertised;
-        return switch (id == null ? "" : id) { case "gpt-6.1-terra" -> "GPT-6.1 Terra"; case "gpt-6.2-sol" -> "GPT-6.2 Sol"; case "gpt-6.2-astra" -> "GPT-6.2 Astra"; default -> id; };
+        return switch (id == null ? "" : id) { case "gpt-6.1-terra" -> "GPT-6.1 Terra"; case "gpt-6.2-sol" -> "GPT-6.2 Sol"; case "gpt-6.2-astra" -> "GPT-6.2 Astra"; case "gpt-6.3-astra" -> "GPT-6.3 Astra"; default -> id; };
     }
     /**
      * The voice models either catalog offers, newest first ({id, name}), kept beside the text list for the voice pickers (준:
