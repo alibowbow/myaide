@@ -10,6 +10,12 @@ public interface WorkSteering {
     /** The lead's explicitly requested safe-response interruption, never Stop. */
     default WorkInterrupt interrupt() { return null; }
     default void interrupted(String retainedText) throws Exception {}
+    /** 지속 추론 요청별 상태를 전달한다. 응답 내용·추론 원문·인증 정보는 전달하지 않는다. */
+    default void beginPersistentResponse() {}
+    /** 실제 출력 진척과 서버의 지속 추론 확인 신호를 단순 연결 유지 활동과 구분한다. */
+    default void persistentSignal(boolean advanced, boolean reported) {}
+    /** 성공·실패·중단·기본 추론 전환을 포함해 해당 요청의 대기 상태를 해제한다. */
+    default void endPersistentResponse() {}
     /** Durably move accepted instructions to the conversation before returning user turns. */
     JSONArray take() throws Exception;
     WorkSteering NONE = new WorkSteering() {
