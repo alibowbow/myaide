@@ -28,6 +28,7 @@ import dev.jun.gyeot.core.WorkBook;
 import dev.jun.gyeot.core.SpokenModels;
 import dev.jun.gyeot.core.VoiceControl;
 import dev.jun.gyeot.core.VoiceBrief;
+import dev.jun.gyeot.core.VoiceTextAnswer;
 import java.io.ByteArrayOutputStream;
 import java.util.ArrayList;
 import java.util.List;
@@ -214,6 +215,10 @@ public final class VoiceControlService extends Service {
     private VoiceControlModelButton button;
     /** The model menu is open (VoiceControlModelActivity): the bubble stays away from it, the button stays as its chip. */
     private volatile boolean menuOpen;
+    // 팝업이 뜨기 전부터 음성 질문을 폰 조작 경로와 분리한다. 0이면 일반 음성조작이다.
+    private static final java.util.concurrent.atomic.AtomicLong TEXT_IDS = new java.util.concurrent.atomic.AtomicLong();
+    private volatile long textSession;
+    private VoiceTextAnswerActivity textPanel;
     private DriveWatch drive;
     private volatile boolean navSpeaking;
     private volatile long navSpokeAt = Long.MIN_VALUE / 4;
@@ -249,6 +254,7 @@ public final class VoiceControlService extends Service {
         try { startForeground(NOTIFICATION, notification(), ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE); }
         catch (RuntimeException refused) { store.error("음성조작 모드를 시작하지 못했어요. 마이크 권한을 확인해 주세요."); end(null, "시작 실패"); return START_NOT_STICKY; }
         if (!running) begin();
+        if (running && START.equals(action) && QuickVoiceActivity.TEXT.equals(intent.getStringExtra(QuickVoiceActivity.MODE))) openTextPanel();
         return START_NOT_STICKY;
     }
 
@@ -262,7 +268,7 @@ public final class VoiceControlService extends Service {
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP), PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
         PendingIntent off = PendingIntent.getService(this, NOTIFICATION + 1, new Intent(this, VoiceControlService.class).setAction(STOP).putExtra("from", "알림의 끄기"), PendingIntent.FLAG_IMMUTABLE);
         return new Notification.Builder(this, CHANNEL).setSmallIcon(R.drawable.ic_notification)
-            .setContentTitle("음성조작 모드").setContentText(line == null || line.isBlank() ? "말로 폰을 조작해요 · 소리 없이 말풍선으로 답해요" : line)
+            .setContentTitle(textSession != 0 ? "텍스트 답변 모드" : "음성조작 모드").setContentText(textSession != 0 ? "질문을 듣고 화면에만 답해요 · 폰 조작은 쉬고 있어요" : line == null || line.isBlank() ? "말로 폰을 조작해요 · 소리 없이 말풍선으로 답해요" : line)
             .setStyle(line == null || line.isBlank() ? null : new Notification.BigTextStyle().bigText(line))
             .setOnlyAlertOnce(true).setOngoing(true).setContentIntent(open).addAction(new Notification.Action.Builder(null, "끄기", off).build()).build();
     }
@@ -370,6 +376,10 @@ public final class VoiceControlService extends Service {
         });
     }
     private void recognizerUnavailable(long mine, String reason) {
+        if (textSession != 0) {
+            main.post(() -> { if (running && mine == epoch && textSession != 0) textUnavailable("받아쓰기를 사용할 수 없어 텍스트 답변을 종료했어요."); });
+            return;
+        }
         if (bubble != null && bubble.shown()) {
             blocked(true);
             show(reason + " · 버블을 눌러 글로 조작할 수 있어요", "");
@@ -381,6 +391,7 @@ public final class VoiceControlService extends Service {
     /** from: what ended it, in the phone log's line (2026-12-05 12:45 the mode ended right after a briefing, and the log said nothing of why). */
     private void end(String why, String from) {
         boolean was = running; running = false; epoch++; closeCommandEditor();
+        dismissTextPanel();
         main.post(this::closeAsker);
         Hearing h = hearing; hearing = null; if (h != null) h.close();
         ownerLevel = OwnerVoice.Level.OFF; ownerClose();
@@ -459,7 +470,74 @@ public final class VoiceControlService extends Service {
     }
     private boolean canType() {
         android.os.PowerManager power = getSystemService(android.os.PowerManager.class);
-        return running && !menuOpen && !locked() && (power == null || power.isInteractive());
+        return running && textSession == 0 && !menuOpen && !locked() && (power == null || power.isInteractive());
+    }
+
+    // ── 음성 질문 → 텍스트 답변. 화면과 세션의 소유권은 메인 스레드에서만 변경한다. ──
+    private boolean textScreenAvailable() {
+        android.os.PowerManager power = getSystemService(android.os.PowerManager.class);
+        return running && !locked() && (power == null || power.isInteractive());
+    }
+    private void textUnavailable(String reason) {
+        android.widget.Toast.makeText(this, reason, android.widget.Toast.LENGTH_LONG).show();
+        end(null, "텍스트 답변 화면을 사용할 수 없음");
+    }
+    void openTextPanel() {
+        if (!running || textSession != 0) return;
+        if (!textScreenAvailable() || PhoneService.gate.armed()) {
+            textUnavailable("잠금을 풀고 폰 조작이 끝난 뒤 텍스트 답변을 열어 주세요."); return;
+        }
+        long session = TEXT_IDS.incrementAndGet();
+        textSession = session;
+        closeCommandEditor(); closeMenu();
+        waiting = null; lastAsked = null; modelsAsked = List.of(); modelsAskedAt = 0;
+        closeAsker(); questionSaid = ""; questionAt = 0; LiveAvatarBus.quiet();
+        if (bubble != null) bubble.close();
+        if (button != null) button.hide();
+        if (hearing == null) { textUnavailable("받아쓰기를 사용할 수 없어요. 마이크와 받아쓰기 설정을 확인해 주세요."); return; }
+        told(null);
+        Intent intent = VoiceTextAnswerActivity.intent(this, session);
+        PhoneService service = PhoneService.current();
+        try { (service != null ? service : getApplicationContext()).startActivity(intent); }
+        catch (RuntimeException refused) { textUnavailable("텍스트 답변 창을 열지 못했어요."); return; }
+        // Android가 백그라운드 화면 시작을 거부해도 조작 모드로 몰래 돌아가지 않는다.
+        main.postDelayed(() -> {
+            if (running && textSession == session && textPanel == null) textUnavailable("텍스트 답변 창이 열리지 않아 마이크를 껐어요.");
+        }, 5000);
+    }
+    boolean attachTextPanel(VoiceTextAnswerActivity panel, long session) {
+        if (session <= 0 || session != textSession || textPanel != null || !textScreenAvailable()) return false;
+        textPanel = panel; return true;
+    }
+    private void dismissTextPanel() {
+        if (textSession == 0 && textPanel == null) return;
+        VoiceTextAnswerActivity panel = textPanel;
+        textPanel = null; screenSession++; voiceResumedAt = clock.getAsLong();
+        waiting = null; lastAsked = null; modelsAsked = List.of();
+        textSession = 0;
+        if (panel != null) panel.closePanel();
+    }
+    void leaveTextPanel(VoiceTextAnswerActivity panel, boolean resumeControl) {
+        if (panel == null || textPanel != panel || textSession == 0) return;
+        if (!resumeControl || !textScreenAvailable()) { end(null, "텍스트 답변 종료"); return; }
+        dismissTextPanel(); told(null); placeButton();
+        if (bubble != null) { place(bubble); bubble.back(); }
+        show("음성조작 모드로 돌아왔어요", "");
+    }
+    private void textWords(long mine, long session, VoiceTextAnswer.Command command, String words) {
+        if (!running || mine != epoch || session == 0 || textSession != session) return;
+        if (!textScreenAvailable()) { end(null, "텍스트 답변 화면 잠김"); return; }
+        VoiceTextAnswerActivity panel = textPanel;
+        if (command == VoiceTextAnswer.Command.STOP) { end(null, "말로 텍스트 답변 종료"); return; }
+        if (panel == null) return;
+        switch (command) {
+            case CONTROL -> leaveTextPanel(panel, true);
+            case VOICE -> { end(null, "텍스트 답변에서 음성 대화로 전환"); switchTo(this, QuickVoiceActivity.VOICE); }
+            case CANCEL -> panel.cancelAnswer();
+            case MODEL -> panel.chooseModel();
+            case QUESTION -> panel.ask(words);
+            case OPEN, STOP -> { }
+        }
     }
 
     private void openCommandEditor(VoiceControlBubble source) {
@@ -542,7 +620,7 @@ public final class VoiceControlService extends Service {
     private void placeButton() {
         VoiceControlModelButton b = button; if (b == null) return;
         android.os.PowerManager power = getSystemService(android.os.PowerManager.class);
-        boolean ok = running && !locked() && (power == null || power.isInteractive()) && !PhoneService.gate.armed() && !RecordControl.veiled();
+        boolean ok = running && textSession == 0 && !locked() && (power == null || power.isInteractive()) && !PhoneService.gate.armed() && !RecordControl.veiled();
         if (!ok) { b.hide(); return; }
         int[] s = spot(); b.beside(s[0] == 1, s[1], s[2], s[3]); b.show();
     }
@@ -559,6 +637,10 @@ public final class VoiceControlService extends Service {
         placeButton();
         if (!running) return;
         android.os.PowerManager power = getSystemService(android.os.PowerManager.class);
+        if (textSession != 0) {
+            if (locked() || power != null && !power.isInteractive()) end(null, "화면 잠금으로 텍스트 답변 종료");
+            return;
+        }
         if (locked() || power != null && !power.isInteractive()) { closeCommandEditor(); closeMenu(); if (bubble != null) bubble.close(); }
         else if (bubble != null && !menuOpen) {
             place(bubble); bubble.back();
@@ -597,6 +679,7 @@ public final class VoiceControlService extends Service {
      * start activities from behind, as the pull does). A second tap closes it. Main thread.
      */
     void openModelMenu() {
+        if (textSession != 0) { if (textPanel != null) textPanel.chooseModel(); return; }
         VoiceControlModelActivity open = VoiceControlModelActivity.open;
         if (open != null) { open.finish(); return; }
         // Behind the keyguard the menu's window would sit unseen and hold every answer back: said (in the notification) instead.
@@ -615,6 +698,7 @@ public final class VoiceControlService extends Service {
         VoiceControlService s = running_; if (s == null) return;
         s.main.post(() -> {
             // Closed again before this ran (a question closed it): never left "open" with no menu.
+            if (s.textSession != 0) { if (on) s.closeMenu(); return; }
             if (on && VoiceControlModelActivity.open == null) return;
             if (s.menuOpen == on) return;
             s.menuOpen = on;
@@ -668,8 +752,9 @@ public final class VoiceControlService extends Service {
     void show(String line, String who, long shownMs) { show(line, who, shownMs, false); }
     /** blocked: the line says why it cannot hear (the microphone shown off). */
     void show(String line, String who, long shownMs, boolean blocked) {
+        if (textSession != 0) return;
         main.post(() -> {
-            if (line == null || line.isBlank()) return;
+            if (textSession != 0 || line == null || line.isBlank()) return;
             store.status(line);
             store.phoneLog("  · 음성조작 · " + line);
             staged(blocked ? VoiceSteps.Stage.BLOCKED : VoiceSteps.Stage.RESULT);
@@ -774,7 +859,7 @@ public final class VoiceControlService extends Service {
         String words = VoiceControl.spoken(line);
         if (words.isEmpty()) return;
         main.post(() -> {
-            if (!running) return;
+            if (!running || textSession != 0) return;
             stopClip(); askerPending = null; live().stop();
             java.io.File clip = AskClips.saved(this, store, words);
             if (clip != null && playClip(clip, words)) return;
@@ -799,7 +884,7 @@ public final class VoiceControlService extends Service {
             @Override public void ended(String words) { briefing = false; hushUntil = SystemClock.uptimeMillis() + 400; LiveAvatarBus.quiet(); }
             @Override public void fellBack(String words, boolean brief, boolean question, String why) {
                 hushUntil = 0;
-                if (!running) return;
+                if (!running || textSession != 0) return;
                 if (question) phoneVoice(words); else phoneLine(words, brief);
             }
         });
@@ -818,11 +903,12 @@ public final class VoiceControlService extends Service {
      * voice as guidance after anything already being said; brief: the briefing (a bare 그만 stops it). Its echo is no command.
      */
     private void sayLine(String line, boolean brief) {
+        if (textSession != 0) return;
         String words = brief ? line : VoiceControl.spoken(line);
         if (words == null || words.isBlank()) return;
         voicedAt = SystemClock.uptimeMillis();
         main.post(() -> {
-            if (!running) return;
+            if (!running || textSession != 0) return;
             if (live().say(words, brief, false)) return;
             phoneLine(words, brief);
         });
@@ -973,17 +1059,17 @@ public final class VoiceControlService extends Service {
     private void blocked(boolean on) {
         micBlocked = on;
         if (on) staged(VoiceSteps.Stage.BLOCKED);
-        main.post(() -> { if (bubble != null && running) bubble.blocked(on); });
+        main.post(() -> { if (bubble != null && running && textSession == 0) bubble.blocked(on); });
     }
     /** Whether the mode now says it cannot hear (tests read it). */
     boolean micBlocked() { return micBlocked; }
     /** Hearing: 듣는 중 lit (the words heard, lyrics and radio too, are never shown; an answer showing stays). */
     private void hearing() { stage(VoiceSteps.Stage.HEARING, ""); }
-    private void rest() { staged(micBlocked ? VoiceSteps.Stage.BLOCKED : VoiceSteps.Stage.LISTENING); main.post(() -> { if (bubble != null && running) bubble.rest(); }); }
+    private void rest() { staged(micBlocked ? VoiceSteps.Stage.BLOCKED : VoiceSteps.Stage.LISTENING); main.post(() -> { if (bubble != null && running && textSession == 0) bubble.rest(); }); }
     /** The bubble shows the utterance's stage (받아쓰는 중, 생각 중 with the AI's name, 하는 중); any thread. */
     private void stage(VoiceSteps.Stage stage, String who) {
         staged(stage);
-        main.post(() -> { if (bubble != null && running && !locked() && !menuOpen) { place(bubble); bubble.show(); bubble.stage(stage, who); } });
+        main.post(() -> { if (bubble != null && running && textSession == 0 && !locked() && !menuOpen) { place(bubble); bubble.show(); bubble.stage(stage, who); } });
     }
     /** The live level for the bubble's bars (the microphone's thread). */
     private void level(double db) { VoiceControlBubble b = bubble; if (b != null) b.level(db); }
@@ -1022,8 +1108,9 @@ public final class VoiceControlService extends Service {
 
     private void enqueue(String words, boolean nav, long mine, VoiceSteps.Timing t, java.util.concurrent.Future<VoiceCheck> voice) {
         long began = t.speech >= 0 ? t.speech : t.closed;
+        long screenAtEnqueue = screenSession;
         work.execute(() -> {
-            if (mine != epoch || (t.typed ? !typedSessionActive(t)
+            if (mine != epoch || screenAtEnqueue != screenSession || (t.typed ? !typedSessionActive(t)
                     : commandEditor != null || began <= voiceResumedAt)) {
                 if (voice != null) voice.cancel(false);
                 return;
@@ -1059,13 +1146,32 @@ public final class VoiceControlService extends Service {
         if (heardWords.isEmpty()) { rest(); return; }
         // 내 목소리만 듣기: someone else's voice (a passenger, the radio, a song, the question's own voice) is dropped here, quietly,
         // before anything reads the words; a lone "응", no model or no enrolled voice goes on as before.
-        if (!ownerSpoke(voice, heardWords, nav)) { remember(heardWords, "무시함(내 목소리 아님)"); rest(); return; }
-        store.phoneLog(t.typed ? "  · 음성조작 글 입력 · " + excerpt(heardWords) : "  · 음성조작 들림 · " + heardWords);
+        long panelSession = textSession, screenBeforeCheck = screenSession;
+        if (!ownerSpoke(voice, panelSession == 0 ? heardWords : "", nav)) {
+            if (panelSession == 0) remember(heardWords, "무시함(내 목소리 아님)");
+            rest(); return;
+        }
+        if (panelSession != textSession || screenBeforeCheck != screenSession || mine != epoch) return;
+        if (panelSession == 0) store.phoneLog(t.typed ? "  · 음성조작 글 입력 · " + excerpt(heardWords) : "  · 음성조작 들림 · " + heardWords);
         // The navigation app's own sentences cut off (the microphone caught "경로 안내를 시작합니다." and the recognizer glued 준's
         // "내비게이션 종료해 줘." to it: the whole was dropped). All of it the navigation's: nothing, and a question waiting for a
         // yes still waits.
         String unprompted = t.typed ? heardWords : VoiceWords.withoutPrompts(heardWords);
-        if (unprompted.isEmpty()) { remember(heardWords, "무시함(길안내 음성)"); rest(); return; }
+        if (unprompted.isEmpty()) { if (panelSession == 0) remember(heardWords, "무시함(길안내 음성)"); rest(); return; }
+        // 확인 대기 중인 폰 작업, 앱 바로가기, 화면 조작, 모델 판단보다 먼저 분기한다.
+        VoiceTextAnswer.Command textCommand = VoiceTextAnswer.command(unprompted);
+        if (panelSession != 0 || textCommand == VoiceTextAnswer.Command.OPEN) {
+            if (!t.typed && !ownerSure && (nav || playingNow()) && textCommand != VoiceTextAnswer.Command.STOP && textCommand != VoiceTextAnswer.Command.CANCEL) { rest(); return; }
+            if (panelSession != 0) {
+                main.post(() -> textWords(mine, panelSession, textCommand, unprompted));
+            } else {
+                FrontAgent.onMain(() -> {
+                    if (running && epoch == mine && screenSession == screenBeforeCheck && textSession == 0) openTextPanel();
+                    return true;
+                });
+            }
+            rest(); return;
+        }
         // A chart's words misheard (준: "일봉으로 바꿔줘를 일본으로 바꿔줘;;;", TradingView in front): read again as the chart's
         // before anything decides (core/ChartWords; Gemini Transcribe Live takes no phrase hints).
         String words = t.typed ? unprompted : chartWords(unprompted);
