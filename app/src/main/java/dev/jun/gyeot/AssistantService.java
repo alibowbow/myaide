@@ -1796,8 +1796,35 @@ public final class AssistantService extends Service {
                     if (!main.hasCallbacks(refreshSummary)) main.postDelayed(refreshSummary, 150L);
                 };
             }
-            public dev.jun.gyeot.core.WorkInterrupt interrupt() {
-                return !recovering && WorkBook.CLAUDE.equals(engine) && engine.equals(servedEngine[0]) && model.equals(servedModel[0]) ? interrupt : null;
+            @Override public dev.jun.gyeot.core.WorkInterrupt interrupt() {
+                // 실행 중 연결이나 모델이 바뀌거나 복구 중일 때는 이전 요청을 중단하지 않는다.
+                boolean supported = WorkBook.CLAUDE.equals(engine) || WorkBook.CHATGPT.equals(engine) || WorkBook.OPENAI.equals(engine);
+                return !recovering && !destroying && !control.stopped && workRuns.get(id) == control
+                    && supported && engine.equals(servedEngine[0]) && model.equals(servedModel[0]) ? interrupt : null;
+            }
+            private boolean persistentConfirmed;
+            @Override public void beginPersistentResponse() {
+                control.check(); recoveryConnection.run();
+                if (destroying || workRuns.get(id) != control) throw new java.util.concurrent.CancellationException();
+                persistentConfirmed = false;
+                store.workProgress.beginPersistentResponse(id, control, SystemClock.elapsedRealtime());
+                main.post(refreshSummary);
+            }
+            @Override public void persistentSignal(boolean advanced, boolean reported) {
+                control.check();
+                if (destroying || workRuns.get(id) != control) throw new java.util.concurrent.CancellationException();
+                store.workProgress.persistentSignal(id, control, advanced, reported, SystemClock.elapsedRealtime());
+                // 최초 확인만 바로 화면에 알리고 이후에는 토큰마다 화면 전체를 다시 그리지 않는다.
+                if (reported && !persistentConfirmed) {
+                    persistentConfirmed = true;
+                    main.post(refreshSummary);
+                }
+            }
+            @Override public void endPersistentResponse() {
+                // 취소·오류로 끝난 요청도 정리한다. 실행 토큰이 바뀌었으면 이전 콜백은 무시된다.
+                store.workProgress.endPersistentResponse(id, control, SystemClock.elapsedRealtime());
+                persistentConfirmed = false;
+                main.post(refreshSummary);
             }
             public void interrupted(String retainedText) {
                 control.check(); recoveryConnection.run();
