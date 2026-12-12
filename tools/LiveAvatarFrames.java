@@ -187,6 +187,38 @@ public final class LiveAvatarFrames {
         }
         return part;
     }
+    /** The sheet Nano Banana would return for an expression step: each cell's eye or mouth cut from a drawing of that look,
+     *  drawn a little bigger than on the character (scale 1.4, as a model draws a sheet), centered in its cell on green, then
+     *  nudged as a generated picture is. */
+    static Img sheetPicture(LiveAvatarPlan.Step s, Random rnd) {
+        boolean eyes = "eye_sheet".equals(s.key());
+        int sw = eyes ? 512 : 768, sh = eyes ? 768 : 512, cols = LiveAvatarPlan.cols(s), rows = LiveAvatarPlan.rows(s);
+        int cw = sw / cols, ch = sh / rows;
+        BufferedImage sheet = new BufferedImage(sw, sh, BufferedImage.TYPE_INT_ARGB);
+        Graphics2D g = sheet.createGraphics();
+        g.setColor(new Color(0x00FF00)); g.fillRect(0, 0, sw, sh);
+        g.setRenderingHint(RenderingHints.KEY_INTERPOLATION, RenderingHints.VALUE_INTERPOLATION_BILINEAR);
+        String[] what = LiveAvatarPlan.cells(s);
+        for (int i = 0; i < what.length; i++) {
+            Look l = new Look();
+            if (eyes) { l.only = "eyes"; l.eyes = what[i]; } else { l.only = "mouth"; l.mouth = what[i]; }
+            BufferedImage d = draw(l);
+            int x0 = eyes ? (i % 2 == 0 ? 0 : W / 2) : 0, x1 = eyes ? (i % 2 == 0 ? W / 2 : W) : W;
+            int l0 = W, t0 = H, r0 = -1, b0 = -1;
+            for (int y = 0; y < H; y++) for (int x = x0; x < x1; x++) if ((d.getRGB(x, y) & 0xFFFFFF) != 0x00FF00) { l0 = Math.min(l0, x); t0 = Math.min(t0, y); r0 = Math.max(r0, x + 1); b0 = Math.max(b0, y + 1); }
+            if (r0 < 0) continue;
+            double k = 1.4; int pw = (int) Math.round((r0 - l0) * k), ph = (int) Math.round((b0 - t0) * k);
+            int cx = (i % cols) * cw + cw / 2 + rnd.nextInt(7) - 3, cy = (i / cols) * ch + ch / 2 + rnd.nextInt(7) - 3;
+            g.drawImage(d.getSubimage(l0, t0, r0 - l0, b0 - t0), cx - pw / 2, cy - ph / 2, pw, ph, null);
+        }
+        g.dispose();
+        Img img = img(sheet); int[] px = img.px();
+        for (int i = 0; i < px.length; i++) {
+            int c = px[i], noise = rnd.nextInt(5) - 2;
+            px[i] = 0xFF000000 | LiveLayers.clamp255(((c >> 16) & 255) + noise) << 16 | LiveLayers.clamp255(((c >> 8) & 255) + noise) << 8 | LiveLayers.clamp255((c & 255) + noise);
+        }
+        return img;
+    }
     /** 준's folder as the app saves it to 들퍼레's 아바타 확인: avatar-<id>-base.png, avatar-<id>-<step>-<try>.png, avatar-<id>-report-<time>.json. */
     static org.json.JSONObject report(File dir) throws Exception {
         if (dir == null) return null;
@@ -220,7 +252,7 @@ public final class LiveAvatarFrames {
         Map<String, LiveParts.Layer> layers = new LinkedHashMap<>();
         for (LiveAvatarPlan.Step s : LiveAvatarPlan.STEPS) {
             Img pic;
-            if (dir == null) pic = noisy(partPicture(s, full), true, rnd);
+            if (dir == null) pic = s.kind() == LiveAvatarPlan.Kind.SHEET ? sheetPicture(s, rnd) : noisy(partPicture(s, full), true, rnd);
             else { File f = found(dir, s.key(), chosen(dir, s.key())); if (f == null) { System.out.println("  " + s.key() + ": 그림 없음"); continue; } pic = img(ImageIO.read(f)); }
             LiveParts.Try t = LiveParts.measure(master, character, s, pic, key);
             System.out.printf("  %-12s %-6s score %6.1f fit %.3f %+.1f %+.1f %s%n", s.key(), s.kind(), t.score(), t.fit().scale(), t.fit().dx(), t.fit().dy(), t.why());

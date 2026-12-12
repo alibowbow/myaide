@@ -238,8 +238,14 @@ public final class LiveAvatarRegression {
         ok(LiveAvatarPlan.STEPS.size() >= 10, "the steps");
         for (LiveAvatarPlan.Step s : LiveAvatarPlan.STEPS)
             for (int key = 0; key < LiveLayers.KEYS.length; key++) { String p = LiveAvatarPlan.partPrompt(s, key); ok(p != null && p.length() > 40, "a prompt for " + s.key()); }
-        ok(LiveAvatarPlan.step("mouth_a") != null && LiveAvatarPlan.step("nope") == null, "steps by key");
-        for (String k : new String[]{"hair_back", "head", "torso", "arms", "hair_front", "eyes", "brows", "mouth", "blank_eyes", "irises", "eyes_closed", "eyes_smile", "mouth_a", "mouth_o"})
+        ok(LiveAvatarPlan.step("eye_sheet") != null && LiveAvatarPlan.step("nope") == null, "steps by key");
+        ok(LiveAvatarPlan.STEPS.size() <= 12, "12 pictures an avatar at most (준: 표정 묶기): " + LiveAvatarPlan.STEPS.size());
+        ok(LiveAvatarPlan.step("mouth_a") == null && LiveAvatarPlan.step("eyes_closed") == null, "no expression piece drawn on its own any more");
+        ok(LiveAvatarPlan.cells(LiveAvatarPlan.step("eye_sheet")).length == 6 && LiveAvatarPlan.rows(LiveAvatarPlan.step("eye_sheet")) == 3, "the eye sheet: 2 by 3");
+        ok(LiveAvatarPlan.cells(LiveAvatarPlan.step("mouth_sheet")).length == 8 && LiveAvatarPlan.rows(LiveAvatarPlan.step("mouth_sheet")) == 2, "the mouth sheet: 4 by 2");
+        ok("landscape".equals(LiveAvatarPlan.aspect(LiveAvatarPlan.step("mouth_sheet"))) && "portrait".equals(LiveAvatarPlan.aspect(LiveAvatarPlan.step("eye_sheet"))) && "portrait".equals(LiveAvatarPlan.aspect(LiveAvatarPlan.step("head"))), "each picture's shape");
+        ok(!LiveAvatarPlan.partPrompt(LiveAvatarPlan.step("mouth_sheet"), 0).contains("same canvas size"), "a sheet is not asked on the character's canvas");
+        for (String k : new String[]{"hair_back", "head", "torso", "arms", "hair_front", "eyes", "brows", "mouth", "blank_eyes", "irises", "eye_sheet", "mouth_sheet"})
             ok(LiveAvatarPlan.step(k) != null && !LiveAvatarPlan.step(k).optional(), "every part drawn on its own and none left out: " + k);
         ok(LiveAvatarPlan.step("bald") == null && LiveAvatarPlan.step("faceless") == null, "no whole-picture redraws to diff");
         for (LiveAvatarPlan.Step s : LiveAvatarPlan.STEPS) ok(LiveAvatarPlan.partPrompt(s, 0).contains("#00FF00"), "each part on the key color: " + s.key());
@@ -266,25 +272,40 @@ public final class LiveAvatarRegression {
         ok(green < 20, "no key green left on the parts' edges: " + green);
         LiveRig rig = made.rig();
         ok(rig.part(LiveRig.EYE_CLOSED, 0, "") != null && rig.part(LiveRig.EYE_CLOSED, 1, "") != null, "both eyes shut with their own pictures");
-        // a mouth shape drawn 24 px off: set back on the mouth
         LiveLayers.Img master = made.master();
         float[] character = LiveLayers.backgroundAlpha(master, LiveLayers.corner(master));
         java.util.Map<String, LiveParts.Layer> layers = new java.util.HashMap<>();
         for (java.util.Map.Entry<String, LiveParts.Try> e : tries.entrySet()) layers.put(e.getKey(), e.getValue().layer());
-        LiveLayers.Img a = pics.get("mouth_a");
-        int w = a.w(), h = a.h(); int[] off = new int[w * h];
-        for (int y = 0; y < h; y++) for (int x = 0; x < w; x++) off[y * w + x] = x >= 24 ? a.px()[y * w + x - 24] : 0xFF00FF00;
-        LiveParts.Try shifted = LiveParts.measure(master, character, LiveAvatarPlan.step("mouth_a"), new LiveLayers.Img(off, w, h), 0);
-        ok(shifted.usable(), "a mouth drawn off its place is still a mouth: " + shifted.why());
-        java.util.Map<String, LiveParts.Layer> moved = new java.util.HashMap<>(layers); moved.put("mouth_a", shifted.layer());
-        LiveCut.Result cut = LiveParts.cut(master, character, moved);
-        LiveCut.Piece closed = null, open = null;
-        for (LiveCut.Piece p : cut.pieces) if ("mouth".equals(p.role())) { if ("closed".equals(p.shape())) closed = p; if ("a".equals(p.shape())) open = p; }
+        int w = master.w(), h = master.h();
+        // the sheet pieces, drawn 1.4 times too big on the sheet, come back at the character's own size and place
+        LiveCut.Piece closed = null, open = null; LiveCut.Piece[] shut = new LiveCut.Piece[2], eye = new LiveCut.Piece[2];
+        for (LiveCut.Piece p : made.cut().pieces) {
+            if ("mouth".equals(p.role())) { if ("closed".equals(p.shape())) closed = p; if ("a".equals(p.shape())) open = p; }
+            if ("eye_closed".equals(p.role())) shut[p.side()] = p;
+            if ("eye".equals(p.role())) eye[p.side()] = p;
+        }
         ok(closed != null && open != null && Math.abs(open.box().cx() - closed.box().cx()) < 4, "the open mouth set on the closed one: " + (open == null ? "none" : open.box().cx() + " vs " + closed.box().cx()));
+        ok(open != null && open.box().top() >= closed.box().top() - closed.box().height() - 4, "the open mouth opens downward from the closed one");
+        for (int e = 0; e < 2; e++) {
+            ok(shut[e] != null && eye[e] != null, "both eyes shut: " + e);
+            if (shut[e] == null || eye[e] == null) continue;
+            float k = shut[e].box().width() / (float) eye[e].box().width();
+            ok(k > 0.75f && k < 1.25f, "the shut eye as wide as the eye, not the sheet's size: " + k);
+            ok(Math.abs(shut[e].box().cx() - eye[e].box().cx()) < eye[e].box().width() * 0.2f, "the shut eye on its eye: " + shut[e].box().cx() + " vs " + eye[e].box().cx());
+        }
+        // a sheet with a cell left empty is refused, and the cell is named
+        LiveLayers.Img sheet = pics.get("mouth_sheet"); int sw = sheet.w(), sh = sheet.h(); int[] holed = sheet.px().clone();
+        for (int y = sh / 2; y < sh; y++) for (int x = sw * 3 / 4; x < sw; x++) holed[y * sw + x] = 0xFF00FF00;
+        LiveParts.Try holedTry = LiveParts.measure(master, character, LiveAvatarPlan.step("mouth_sheet"), new LiveLayers.Img(holed, sw, sh), 0);
+        ok(!holedTry.usable() && holedTry.why().contains("시무룩"), "a mouth sheet missing its frown is refused by name: " + holedTry.why());
+        // a sheet of mouths with one drawn as big as a face is refused
+        LiveLayers.Img es = pics.get("eye_sheet"); int ew = es.w(), eh = es.h(); int[] big = es.px().clone();
+        for (int y = eh / 3 + 20; y < eh * 2 / 3 - 20; y++) for (int x = 30; x < ew / 2 - 30; x++) big[y * ew + x] = 0xFF884422;
+        ok(!LiveParts.measure(master, character, LiveAvatarPlan.step("eye_sheet"), new LiveLayers.Img(big, ew, eh), 0).usable(), "a shut eye drawn far bigger than the open one is refused");
         // a part left out stops the avatar and names the part, nothing guessed in its place
-        java.util.Map<String, LiveParts.Layer> less = new java.util.HashMap<>(layers); less.remove("eyes_smile");
+        java.util.Map<String, LiveParts.Layer> less = new java.util.HashMap<>(layers); less.remove("eye_sheet");
         String named = ""; try { LiveParts.cut(master, character, less); } catch (LiveParts.Missing m) { named = m.step; }
-        ok("eyes_smile".equals(named), "a missing part named: " + named);
+        ok("eye_sheet".equals(named), "a missing part named: " + named);
         // a picture whose background is not the key, or an empty one, is not used
         int[] gray = new int[w * h]; java.util.Arrays.fill(gray, 0xFFE6E6E6);
         ok(!LiveParts.measure(master, character, LiveAvatarPlan.step("eyes"), new LiveLayers.Img(gray, w, h), 0).usable(), "a picture with no key background is refused");

@@ -15,15 +15,17 @@ import java.util.regex.Pattern;
  * arms), and nothing is guessed from the original when a picture fails. Every step is one part alone on a flat key color, on the
  * same canvas: KEEP keeps a part exactly as the picture has it (the front hair, the eyes, the brows, the mouth, the arms, the
  * irises, the accessories), MAKE draws a part the picture hides (the back hair whole, the bare head, the body without arms, the
- * eyes without irises), SHAPE draws an expression piece in its place (the eyes shut or smiling, each mouth shape), which
- * LiveParts sets on the eyes and mouth it measured. Each step may be drawn again until it is good (tries); a step that never
+ * eyes without irises), SHEET draws the expression pieces on one sheet each (the eyes open, shut and smiling; the mouth
+ * closed and in each shape), which LiveParts cuts cell by cell, scales by the sheet's own open eye or closed mouth and sets on
+ * the eyes and mouth it measured. (SHAPE, one expression piece per picture in its place, is no step any more since 0.4.906:
+ * 19 pictures came down to 12.) Each step may be drawn again until it is good (tries); a step that never
  * is stops the avatar, and the making sheet says which part and offers to draw it again. Pure Java: tools/LiveAvatarRegression
  * checks the plan.
  */
 public final class LiveAvatarPlan {
     private LiveAvatarPlan() {}
 
-    public enum Kind { KEEP, MAKE, SHAPE }
+    public enum Kind { KEEP, MAKE, SHAPE, SHEET }
     /** One picture Nano Banana makes: one part alone on the key color. min/max: the share of the picture the part may cover;
      *  optional: the character may not have it: an empty picture is then a good answer (no step is, for now: accessories stay
      *  in the hair and the body pictures, where they are drawn, so none shows twice). */
@@ -40,15 +42,29 @@ public final class LiveAvatarPlan {
         new Step("mouth", "입", Kind.KEEP, "ONLY the mouth (the lips and their line), exactly as it is. No skin around it", 0.00003, 0.01, false),
         new Step("blank_eyes", "빈 눈", Kind.MAKE, "ONLY the two eyes with the irises and pupils taken out: the whites fill the whole eye openings, and the eyelids, the lashes and the eye shapes stay exactly as they are. No skin around them", 0.0004, 0.03, false),
         new Step("irises", "눈동자", Kind.KEEP, "ONLY the irises with their pupils and highlights, exactly as they are, whole even where the eyelids cover them a little. No whites, no lashes, no skin", 0.0001, 0.02, false),
-        new Step("eyes_closed", "감은 눈", Kind.SHAPE, "ONLY the two eyes gently closed, as in a blink: each a soft closed eyelid line with its lashes, in the picture's own line art and colors", 0.00005, 0.03, false),
-        new Step("eyes_smile", "웃는 눈", Kind.SHAPE, "ONLY the two eyes closed in a happy smile, each curved upward like ^ ^, in the picture's own line art and colors", 0.00005, 0.03, false),
-        new Step("mouth_a", "입 ‘아’", Kind.SHAPE, "ONLY the mouth open wide as when saying “ah”: the lips, the inside of the mouth and the tongue", 0.00003, 0.02, false),
-        new Step("mouth_i", "입 ‘이’", Kind.SHAPE, "ONLY the mouth wide and a little open showing the teeth, as when saying “ee”: the lips and the teeth", 0.00003, 0.02, false),
-        new Step("mouth_u", "입 ‘우’", Kind.SHAPE, "ONLY the mouth with the lips small, round and pushed forward, a little open, as when saying “oo”", 0.00003, 0.02, false),
-        new Step("mouth_e", "입 ‘에’", Kind.SHAPE, "ONLY the mouth half open and wide, as when saying “eh”: the lips and the inside of the mouth", 0.00003, 0.02, false),
-        new Step("mouth_o", "입 ‘오’", Kind.SHAPE, "ONLY the mouth open in a round O, as when saying “oh”: the lips and the inside of the mouth", 0.00003, 0.02, false),
-        new Step("mouth_smile", "미소 입", Kind.SHAPE, "ONLY the mouth in a happy open smile showing a little of the inside", 0.00003, 0.02, false),
-        new Step("mouth_frown", "시무룩 입", Kind.SHAPE, "ONLY the mouth in a small sad frown curving down", 0.00003, 0.02, false));
+        new Step("eye_sheet", "눈 표정", Kind.SHEET, "a sheet of this character's eyes in a grid of 2 columns and 3 rows, one eye in each cell: the left column is always the eye on the left side of the input picture, the right column the eye on the right side. Row 1: each eye open exactly as it is in the input picture. Row 2: each eye gently closed as in a blink, a soft closed eyelid line with its lashes. Row 3: each eye closed in a happy smile, curved upward like ^", 0.002, 0.5, false),
+        new Step("mouth_sheet", "입 모양", Kind.SHEET, "a sheet of this character's mouth in a grid of 4 columns and 2 rows, one mouth in each cell, in this order from left to right, the top row first: 1. the mouth closed exactly as it is in the input picture; 2. open wide as when saying “ah”, showing the inside and the tongue; 3. wide and a little open showing the teeth, as when saying “ee”; 4. small, round and pushed forward, a little open, as when saying “oo”; 5. half open and wide, as when saying “eh”; 6. open in a round O, as when saying “oh”; 7. a happy open smile showing a little of the inside; 8. a small sad frown curving down", 0.001, 0.5, false));
+
+    // ── the expression sheets (준, 2026-12-12: "1번 표정 묶기"): the eyes shut and smiling on one picture, the mouth shapes on
+    // another, 19 pictures down to 12. Each sheet carries the feature as the picture has it (open eyes, closed mouth) as its
+    // first cells: LiveParts scales every piece by it to the eye or mouth measured on the picture, and sets it there.
+    /** What each cell of the eye sheet is, row by row (2 columns: the left eye, the right eye). */
+    public static final String[] EYE_CELLS = {"open", "open", "closed", "closed", "smile", "smile"};
+    /** What each cell of the mouth sheet is, row by row (4 columns). */
+    public static final String[] MOUTH_CELLS = {"closed", "a", "i", "u", "e", "o", "smile", "frown"};
+    /** A sheet's cells, its columns and its rows (null for a step that is not a sheet). */
+    public static String[] cells(Step step) { return "eye_sheet".equals(step.key()) ? EYE_CELLS : "mouth_sheet".equals(step.key()) ? MOUTH_CELLS : null; }
+    public static int cols(Step step) { return "eye_sheet".equals(step.key()) ? 2 : "mouth_sheet".equals(step.key()) ? 4 : 1; }
+    public static int rows(Step step) { String[] c = cells(step); return c == null ? 1 : c.length / cols(step); }
+    /** The picture's shape asked of Nano Banana: a sheet as its grid is (2:3 for the eyes, 3:2 for the mouths); a part as the
+     *  character picture is. */
+    public static String aspect(Step step) { return "mouth_sheet".equals(step.key()) ? "landscape" : "portrait"; }
+    /** A cell's name in Korean, for the line that says which cell is missing. */
+    public static String cellName(Step step, int cell) {
+        String c = cells(step)[cell];
+        if ("eye_sheet".equals(step.key())) return (cell % 2 == 0 ? "왼" : "오른") + switch (c) { case "open" -> " 뜬 눈"; case "closed" -> " 감은 눈"; default -> " 웃는 눈"; };
+        return switch (c) { case "closed" -> "다문 입"; case "a" -> "입 ‘아’"; case "i" -> "입 ‘이’"; case "u" -> "입 ‘우’"; case "e" -> "입 ‘에’"; case "o" -> "입 ‘오’"; case "smile" -> "미소 입"; default -> "시무룩 입"; };
+    }
 
     public static Step step(String key) { for (Step s : STEPS) if (s.key().equals(key)) return s; return null; }
 
@@ -94,6 +110,7 @@ public final class LiveAvatarPlan {
             case KEEP -> "Edit the input picture. Keep " + step.ask() + "." + rest + same;
             case MAKE -> "Edit the input picture of this character. Draw " + step.ask() + ", at exactly the place and size where it is in the picture." + rest + same;
             case SHAPE -> "Edit the input picture of this character. Draw " + step.ask() + ", at exactly the place and size of that feature in the picture and in the same style, as a clean piece with no skin around it." + rest + same;
+            case SHEET -> "Using the input picture of this character as the reference, draw " + step.ask() + ". Draw every feature at the same size as it is in the input picture, centered in its own cell, all cells the same size, with wide empty space between the cells, in exactly the same line art, colors and art style. Only the features themselves: no skin, no face, no hair around them, no grid lines, no borders, no text, no labels, no numbers." + rest;
         };
     }
 
