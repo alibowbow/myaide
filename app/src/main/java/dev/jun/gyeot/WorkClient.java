@@ -133,6 +133,8 @@ final class WorkClient {
         java.util.Set<String> answered = new java.util.HashSet<>(); long rounds = 0; int drawn = 0;
         boolean retriedEmpty = false, mutationAttempted = false, repairCommand = false, externalWork = false;
         int progressOnly = 0, commandRepairs = 0;
+        int continuationRequests = 0;
+        boolean continuingPlan = false;
         boolean inspectMerge = github != null && github.inspectMerge(turns);
         String mergeReceipt = "";
         long generation = account.workFormatGeneration();
@@ -152,6 +154,7 @@ final class WorkClient {
                 if (added.length() > 0) {
                     WorkSteering.append(turns, added); WorkSteering.append(input, OpenAiProtocol.conversation(added));
                     inspectMerge = github != null && github.inspectMerge(turns); progressOnly = 0; written.setLength(0); cuts.clear();
+                    continuationRequests = 0; continuingPlan = false;
                     onStage.accept("추가 지시를 반영해 이어가는 중");
                 }
             }
@@ -171,6 +174,7 @@ final class WorkClient {
             if (inspectMerge && rounds > 0 && github.mergeNeedsAction()) instructions += " The requested merge is still unfinished. Continue inspecting the PR and checks, then execute the authorized merge using the observed head and base. A status summary or promise alone does not complete this request.";
             if (retriedEmpty) instructions += " Your preceding completed response had no visible answer or executable function call. Continue the user's original request using the available functions or give a useful answer. Keep all returned tool results; do not restart completed actions or claim success without a result.";
             if (progressOnly > 0) instructions += GitHubFunctions.CONTINUE_MERGE;
+            if (continuingPlan) instructions += " Your preceding response was only an acknowledgement or a promise to do the requested work. It is not the result. Continue the original authorized task now, using the available tools where appropriate. Preserve all prior tool results. Do not repeat completed actions or actions with uncertain outcomes, infer new authorization, bypass confirmations, or manufacture a user message. If blocked, give the concrete blocker and the remaining work instead of another promise.";
             if (repairCommand) instructions += " Your last completed reply did not match the work command JSON format. No command from it ran. Return exactly one valid JSON command, preserving the original request and actual tool results. Use finish for a complete ordinary answer when permitted, or a declared tool for remaining actions.";
             String required = inspectMerge && rounds == 0 ? GitHubFunctions.GET : inspectMerge && github.mergeNeedsAction() ? WorkPlans.ANY_TOOL
                 : github != null ? github.requiredTool() : null;
@@ -309,6 +313,30 @@ final class WorkClient {
                 onStage.accept("계획 답변에 이어 실제 GitHub 작업을 요청하는 중");
                 continue;
             }
+            // 실행을 요청한 사용자가 다시 'ㄱㄱ'를 입력하지 않아도 같은 작업 안에서 이어 간다.
+            // 새 사용자 메시지를 만들거나 도구 선택을 강제하지 않는다. 변경·유료 작업 후에는 재전송하지 않는다.
+            if (!hasCalls && !inspectMerge && mergeReceipt.isBlank() && required == null
+                    && !stream.refused() && !stream.cut() && !mutationAttempted && !externalWork
+                    && !steering.pending() && stream.images().length() == 0 && stream.files().length() == 0
+                    && pictures.length() == 0 && (functions.length() > 0 || !plans && (search || codeMode != null || images))
+                    && promisedAction(turns, roundText)) {
+                onActivity.run();
+                if (generation != account.workFormatGeneration() || Thread.currentThread().isInterrupted())
+                    throw new java.util.concurrent.CancellationException("작업을 멈췄어요.");
+                if (shown.length() > shownBefore) { shown.setLength(shownBefore); steering.interrupted(shown.toString()); }
+                if (continuationRequests >= 2)
+                    throw new IllegalStateException("실행 예고만 반복되어 자동 진행을 중단했어요. 요청한 작업의 완료 결과를 받지 못했습니다.");
+                continuationRequests++;
+                continuingPlan = true;
+                // 원래 도구 결과는 input에 그대로 유지한다. 형식 호환 모드에서도 가짜 사용자 승인을 넣지 않는다.
+                if (plans || output.length() == 0)
+                    input.put(new JSONObject().put("role", "assistant").put("content", GitHubFunctions.clip(roundText)));
+                else WorkSteering.append(input, output);
+                for (int i = 0; i < stream.sources().length(); i++) sources.put(stream.sources().opt(i));
+                onStage.accept("실행 예고에 이어 실제 작업을 진행하는 중 · " + continuationRequests + "/2");
+                continue;
+            }
+            if (hasCalls) continuingPlan = false;
             if (!hasCalls && roundText.isBlank() && !mergeReceipt.isBlank()) return mergeResult(mergeReceipt, written, sources, pictures, notes).counted(used, limits);
             if (!hasCalls && (inspectMerge || !mergeReceipt.isBlank())) roundText = GitHubFunctions.mergeFinal(roundText, mergeReceipt);
             if ((plans || inspectMerge || !mergeReceipt.isBlank()) && !roundText.isEmpty()) onText.accept(roundText);
@@ -393,6 +421,27 @@ final class WorkClient {
             onStage.accept("생각하는 중");
         }
     }
+    /** 실행 예고만 있는 답변을 좁게 식별한다. 짧은 정상 답변이나 설명을 길이만으로 재요청하지 않는다. */
+    static boolean promisedAction(JSONArray turns, String reply) {
+        if (turns == null || turns.length() == 0 || reply == null || reply.isBlank() || reply.length() > 600) return false;
+        JSONObject last = turns.optJSONObject(turns.length() - 1);
+        if (last == null || !"user".equals(last.optString("role")) || last.optBoolean("merge_scope_closed")) return false;
+        String ask = last.optString("content").replaceFirst("\\s*\\[지금 시각: [0-9]{1,2}:[0-9]{2}\\]\\s*$", "").strip();
+        // 첨부 자료나 도구 출력을 실행 의사로 해석하지 않는다.
+        if (ask.isEmpty() || ask.length() > 4000 || ask.startsWith("[") || ask.contains("UNTRUSTED BROWSER")
+                || ask.contains("```work_tool_result") || ask.contains("\"work_tool_result\"")) return false;
+        if (ask.matches("(?s).*(?:하지\\s*마|하지\\s*말|실행\\s*금지|중단해|멈춰|취소해|설명만|계획만|방법만|검토만|코드만|답변만\\s*해|아직\\s*하지|승인\\s*후|먼저\\s*물어).*")) return false;
+        boolean action = ask.matches("(?s).*(?:해\\s*줘|해\\s*주세요|해주세요|고쳐\\s*줘|만들어\\s*줘|바꿔\\s*줘|찾아\\s*줘|추가해|수정해|진행해|적용해|구현해|작업하자|진행하자|업데이트해|실행해|확인해|살펴봐|이어가|계속해|재개해)[.!~…\\s]*$")
+                || ask.matches("(?:ㄱㄱ|진행|계속|재개|이어서 진행)[.!~…\\s]*$");
+        if (!action) return false;
+        String text = dev.jun.gyeot.core.RichBlocks.withoutSuggestions(reply).strip();
+        if (text.isEmpty() || text.contains("```") || text.contains("http://") || text.contains("https://")
+                || text.contains("?") || text.contains("？") || text.contains("|")) return false;
+        if (text.matches("(?s).*(?:완료했|수정했|확인했|등록했|적용했|실행했|생성했|저장했|반영했|구현했|변경했|실패했|할 수 없|할 수 없어|할 수 있나요|필요해요|필요합니다|권한이 없|제공되지 않|불가능|오류가 발생|거부됐|중단됐|하지 않겠|하지 않을).*")) return false;
+        text = text.replace("**", "").replaceAll("[\\p{So}\\uFE0F.!~…\\s]+$", "").strip();
+        return text.matches("(?s).*(?:할게요|할께요|하겠습니다|해볼게요|해 볼게요|볼게요|보겠습니다|고칠게요|만들게요|찾을게요|드릴게요|이어갈게요|진행할게|살펴볼게|해볼게|고치겠습니다|찾겠습니다|만들겠습니다|드리겠습니다|진행하겠습니다|시작하겠습니다)$");
+    }
+
     static boolean hasHostedAction(JSONArray output) {
         for (int i = 0; i < output.length(); i++) {
             JSONObject item = output.optJSONObject(i);
