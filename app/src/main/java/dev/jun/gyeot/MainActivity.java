@@ -5213,11 +5213,12 @@ public final class MainActivity extends Activity {
             : ui.statusCard(R.drawable.ic_repo, Ui.INDIGO, "꺼 둠", who + " · 작업창·메인 대화에서 쓰지 않아요", null), 0);
         add(ui.sectionHeader("사용"), 0);
         LinearLayout use = ui.group();
-        ui.addRow(use, ui.switchRow("작업창·메인 대화에서 GitHub 쓰기", "끄면 두 곳 모두 GitHub를 쓰지 않아요", coding, value -> { store.settings.edit().putBoolean("githubCoding", value).apply(); store.changed(); showTab(2); }), false);
-        ui.addRow(use, ui.switchRow("저장소 바꾸기 허용 (파일 수정·PR 생성·병합)", write ? "새 브랜치에서 고쳐 PR로 올려요 · 병합은 부탁할 때만 해요" : "지금은 읽기 전용이에요 · 읽고 설명·리뷰·고칠 방법을 알려 줘요",
-            write, value -> { store.settings.edit().putBoolean("githubWrite", value).apply(); store.changed(); showTab(2); }), false);
+        ui.addRow(use, ui.switchRow("작업창·메인 대화에서 GitHub 쓰기", "끄면 두 곳 모두 GitHub를 쓰지 않아요", coding, value -> updateWorkGithubAccess("githubCoding", value)), false);
+        ui.addRow(use, ui.switchRow("저장소 바꾸기 허용 (파일 수정·PR 생성·병합)", write ? "새 브랜치에서 고치고 PR을 만들어요 · 자동 병합은 별도로 허용해요" : "지금은 읽기 전용이에요 · 읽고 설명·리뷰·고칠 방법을 알려 줘요",
+            write, value -> updateWorkGithubAccess("githubWrite", value)), false);
         add(use, 0);
-        add(ui.details("바꿀 때 지키는 것", "파일은 새 브랜치에서 고쳐 PR로 올려요. “메인에 머지해 줘”라고 하면 그 PR을 확인하고 병합해요. 이미 부탁한 일은 다시 허락을 묻지 않아요. 저장소·브랜치 삭제와 설정·비밀값 변경은 하지 않아요."), 0);
+        add(ui.details("바꿀 때 지키는 것", "파일은 새 브랜치에서 고쳐 PR로 올려요. 이미 요청한 병합은 같은 내용을 다시 묻지 않아요. 자동 병합을 허용해도 GitHub의 검사·리뷰·보호 규칙을 건너뛰지 않아요. 저장소·브랜치 삭제와 설정·비밀값 변경은 하지 않아요."), 0);
+        if (coding && write) workGithubAutoMergeSettings();
         add(ui.sectionHeader("저장소"), 0);
         LinearLayout repos = ui.group();
         // Quieter while GitHub is turned off, and it still opens (the picker says it is off).
@@ -5238,13 +5239,69 @@ public final class MainActivity extends Activity {
         add(manage, 16);
         LinearLayout leave = ui.group();
         ui.addRow(leave, ui.dangerRow("연결 해제", "이 기기의 토큰을 지워요", () -> confirm("이 기기의 GitHub 토큰을 지울까요? 토큰 자체를 막으려면 GitHub 설정에서 토큰을 삭제해 주세요.", "해제", () -> {
-            try { store.secrets.put(SecretStore.GITHUB_CODE, ""); store.settings.edit().remove("githubUser").remove("githubTokenAt").remove("githubTokenExpires").remove("githubTokenScopes").apply(); GitHubRepoList.forget(store); store.status("GitHub 연결을 해제했어요"); showTab(2); }
+            try { store.secrets.put(SecretStore.GITHUB_CODE, ""); store.settings.edit().remove("githubUser").remove("githubTokenAt").remove("githubTokenExpires").remove("githubTokenScopes").remove("githubAutoMergeGrant").remove("githubAutoMergeRepo").remove("githubAutoMergeBase").apply(); GitHubRepoList.forget(store); store.status("GitHub 연결을 해제했어요"); showTab(2); }
             catch (Exception e) { store.error("토큰을 지우지 못했어요."); }
         })), false);
         add(leave, 0);
         add(ui.footer("토큰은 이 기기에만 암호화해 두고 GitHub에만 보내요. AI 회사로는 보내지 않아요."), 0);
         add(ui.details("예시와 동작", "예: “로그인 버그 찾아서 고쳐 줘”, “최근 PR 리뷰해 줘”. GitHub 일은 이 앱이 휴대폰에서 직접 해요. AI는 필요한 줄만 읽고, 바꿀 부분만 고쳐 새 브랜치와 PR로 올려요. 메인 대화·작업창의 모든 AI(ChatGPT·Claude·Gemini·Grok·NIM)가 써요."), 16);
     }
+    private void updateWorkGithubAccess(String key, boolean value) {
+        var edit = store.settings.edit().putBoolean(key, value);
+        if (!value) edit.remove("githubAutoMergeGrant");
+        edit.apply(); store.changed(); showTab(2);
+    }
+
+    /** 자동 병합은 쓰기 설정과 별개인 사용자 선택이다. 설정 화면에서만 발급하고, 재허용할 때마다 새 세대로 바꾼다. */
+    private void workGithubAutoMergeSettings() {
+        String repo = dev.jun.gyeot.core.GitHubTools.repo(store.settings.getString("githubAutoMergeRepo", ""));
+        String base = store.settings.getString("githubAutoMergeBase", "");
+        String grant = store.settings.getString("githubAutoMergeGrant", "");
+        boolean enabled = !repo.isBlank() && !base.isBlank() && !grant.isBlank();
+        add(ui.sectionHeader("작업창 · AI 협업과 병합"), 0);
+        LinearLayout group = ui.group();
+        ui.addRow(group, ui.valueRow("자동 병합 대상", repo.isBlank() ? "저장소 선택" : repo, () -> {
+            new GitHubRepoPicker(this, ui, store, "자동 병합 대상", "저장소를 바꾸면 이전 허용은 해제돼요. 저장소를 고르는 것만으로 병합하지 않아요.", repo, null, selected -> {
+                store.settings.edit().putString("githubAutoMergeRepo", selected)
+                    .remove("githubAutoMergeBase").remove("githubAutoMergeGrant").apply();
+                store.changed(); showTab(2);
+            }).show();
+        }), false);
+        if (enabled) {
+            ui.addRow(group, ui.switchRow("AI가 직접 병합", repo + " → " + base + " · 검사 통과 시 다시 묻지 않아요", true, value -> {
+                if (!value) {
+                    store.settings.edit().remove("githubAutoMergeGrant").apply();
+                    store.status("AI 자동 병합을 껐어요"); store.changed(); showTab(2);
+                }
+            }), false);
+        }
+        add(group, 0);
+        if (!enabled && !repo.isBlank()) {
+            EditText destination = ui.input("허용할 대상 브랜치 이름", 1, 200);
+            destination.setContentDescription("AI 자동 병합을 허용할 대상 브랜치");
+            destination.setText(base);
+            add(destination, 8);
+            add(ui.button("이 브랜치에 AI 자동 병합 허용", true, () -> {
+                String branch;
+                try { branch = dev.jun.gyeot.core.GitHubFunctions.branch(destination.getText().toString().strip()); }
+                catch (IllegalArgumentException invalid) { destination.setError("정확한 대상 브랜치 이름을 입력해 주세요"); return; }
+                if (branch.startsWith("refs/") || branch.contains("//") || branch.endsWith(".")) {
+                    destination.setError("refs/heads/를 제외한 실제 브랜치 이름을 입력해 주세요"); return;
+                }
+                if (!store.githubConnected() || !store.githubWrite() || !store.settings.getBoolean("githubCoding", true)
+                        || !repo.equalsIgnoreCase(store.settings.getString("githubAutoMergeRepo", ""))) {
+                    store.error("GitHub 연결 또는 선택한 저장소가 바뀌었어요."); showTab(2); return;
+                }
+                store.settings.edit().putString("githubAutoMergeBase", branch)
+                    .putString("githubAutoMergeGrant", java.util.UUID.randomUUID().toString()).apply();
+                store.status("AI 자동 병합 허용 · " + repo + " → " + branch);
+                store.changed(); showTab(2);
+            }), 0);
+        }
+        add(ui.footer(enabled ? "다음 일반 작업창 요청부터 이 저장소와 대상 브랜치에만 적용해요. 다른 세션의 PR은 자동으로 가져와 병합하지 않아요." : "자동 병합은 꺼져 있어요. 한 번 허용하면 해당 저장소와 브랜치에서는 매번 확인하지 않아요."), 0);
+        add(ui.details("AI끼리 협업하는 방법", "같은 휴대폰에서 같은 GitHub 연결과 저장소를 사용하는 AI들이 담당 파일·버전 변경·PR 진행 상태를 공유해요. 같은 파일은 한 세션이 먼저 맡고, 다른 세션은 인계를 요청하거나 겹치지 않는 작업을 진행해요. 대화 원문과 토큰은 공유하지 않아요.\n\n자동 병합은 해당 작업에서 만든 PR의 변경 내용과 현재 커밋, 대상 브랜치, GitHub 검사 결과를 확인한 뒤 진행해요. 초안·충돌·검사 실패·확인되지 않은 결과는 보류하고 이유를 알려 줘요. 연결을 해제하거나 쓰기를 끄면 자동 병합 허용도 해제돼요."), 0);
+    }
+
     /** The GitHub token, typed only here (Ui.secretSheet): GitHub checks it before it is kept (connectGithub), then the sheet closes. */
     private void githubTokenSheet() {
         Ui.Sheet sheet = ui.secretSheet(store.githubConnected() ? "GitHub 토큰 바꾸기" : "GitHub 토큰 연결", "GitHub에 확인한 뒤 저장해요", "GitHub 토큰 (github_pat_…)", 300, "확인하고 연결",
@@ -5334,6 +5391,8 @@ public final class MainActivity extends Activity {
         new Thread(() -> {
             try {
                 String login = checkGithubToken(token);
+                // 새 연결은 이전 연결의 자동 병합 허용을 상속하지 않는다.
+                store.settings.edit().remove("githubAutoMergeGrant").remove("githubAutoMergeRepo").remove("githubAutoMergeBase").apply();
                 store.secrets.put(SecretStore.GITHUB_CODE, token);
                 store.settings.edit().putString("githubUser", login).apply(); GitHubRepoList.forget(store);
                 runOnUiThread(() -> { githubChecking = false; field.setText(""); done.run(); store.status("GitHub에 " + login + "(으)로 연결했어요 · 메인 대화와 작업창에서 저장소 일을 맡겨 보세요"); if (tab == 2) showTab(2); });
