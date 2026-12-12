@@ -1783,7 +1783,10 @@ public final class AssistantService extends Service {
         });
         dev.jun.gyeot.core.WorkSteering steering = new dev.jun.gyeot.core.WorkSteering() {
             public dev.jun.gyeot.core.WorkInterrupt interrupt() {
-                return !recovering && WorkBook.CLAUDE.equals(engine) && engine.equals(servedEngine[0]) && model.equals(servedModel[0]) ? interrupt : null;
+                // 최초 선택한 연결과 모델에서 실행하는 요청만 중간 지시를 받는다.
+                // 서버 도구가 실행될 수 있는 요청은 각 클라이언트가 별도로 제외한다.
+                boolean supported = WorkBook.CLAUDE.equals(engine) || WorkBook.CHATGPT.equals(engine) || WorkBook.OPENAI.equals(engine);
+                return !recovering && supported && engine.equals(servedEngine[0]) && model.equals(servedModel[0]) ? interrupt : null;
             }
             public void interrupted(String retainedText) {
                 control.check(); recoveryConnection.run();
