@@ -2949,9 +2949,11 @@ public final class MainActivity extends Activity {
         if (pending > 0) {
             boolean liveDelivery = dev.jun.gyeot.core.WorkQueue.canSteer(thread, thread.optString("activeEngine"));
             dev.jun.gyeot.core.WorkInterrupt interrupt = store.workInterrupts.get(id);
-            boolean immediate = liveDelivery && interrupt != null && interrupt.available();
-            boolean interrupting = liveDelivery && interrupt != null && interrupt.requested();
             boolean recovering = checkpoint != null && checkpoint.optBoolean("readOnly");
+            String expectedRun = checkpoint == null ? "" : checkpoint.optString("run");
+            String expectedTicket = liveDelivery && !recovering && interrupt != null ? interrupt.token() : "";
+            boolean immediate = !expectedRun.isBlank() && !expectedTicket.isBlank();
+            boolean interrupting = liveDelivery && interrupt != null && interrupt.requested();
             add(ui.text("추가 지시 " + pending + "개 · " + (recovering ? "복구 중 보관" : interrupting ? "지금 전달 중" : liveDelivery ? "다음 단계에서 바로 전달" : "다음 작업으로 실행 대기"), 13, 600, TEXT), 12);
             JSONArray queue = thread.optJSONArray("pendingInstructions");
             for (int q = 0; q < queue.length(); q++) {
@@ -2960,10 +2962,9 @@ public final class MainActivity extends Activity {
                 add(ui.text((q + 1) + ". " + WorkBook.author(item.optString("engine")) + " · " + (text.isBlank() ? "첨부 지시" : text.substring(0, Math.min(160, text.length()))), 13, 400, MUTED), 6);
             }
             if (immediate) {
-                String expectedRun = checkpoint == null ? "" : checkpoint.optString("run"), expectedTicket = interrupt.token();
                 add(ui.pills(ui.pill("지금 전달", R.drawable.ic_send, true, () -> send(new Intent(this, AssistantService.class).setAction(AssistantService.WORK_STEER_NOW)
                     .putExtra("thread", id).putExtra("run", expectedRun).putExtra("ticket", expectedTicket)))), 4);
-                add(ui.text("Claude의 현재 응답만 멈추고 추가 지시로 이어가요. 이미 끝난 도구 결과는 보존해요.", 12, 400, MUTED), 8);
+                add(ui.text(WorkBook.author(thread.optString("activeEngine")) + "의 현재 응답 수신만 멈추고 추가 지시를 반영해요. 완료된 도구 결과는 그대로 유지해요.", 12, 400, MUTED), 8);
             } else if (WorkBook.RUNNING.equals(thread.optString("state"))) {
                 add(ui.text(recovering ? "읽기 전용 복구 중에는 추가 지시를 전달하거나 자동 실행하지 않아요." : interrupting ? "현재 응답을 멈추고 추가 지시를 반영하고 있어요." : liveDelivery
                     ? "지금 요청을 끊지 않고 AI가 다음 도구를 쓰기 전이나 지금 답을 마치면 바로 전해요. 실행 중인 도구·팀 작업은 그 처리가 끝난 뒤예요."
